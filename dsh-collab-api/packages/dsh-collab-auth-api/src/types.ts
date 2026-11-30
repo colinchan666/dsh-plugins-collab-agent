@@ -44,6 +44,8 @@ export interface AuthSnapshot {
   readonly sessions: readonly SessionDirectoryEntry[]
   /** Whether the Host directory finished its initial metadata hydration. */
   readonly ready: boolean
+  /** Monotonic directory revision for change detection. */
+  readonly directoryVersion: number
 }
 
 /** Host operations the collaboration plugin provides to the Remote. */
