@@ -1814,6 +1814,9 @@ window.__ModuleLoader__.load({
         loading ? h('p', { className: 'dsh-collab-board-muted' }, t('board.loading')) : null,
         mode === 'workers'
           ? h(React.Fragment, null,
+              data?.ready === false
+                ? h('p', { className: 'dsh-collab-board-muted' }, t('board.loading'))
+                : null,
               h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
                   h('h3', { className: 'dsh-collab-board-section-title' }, t('board.workers')),
