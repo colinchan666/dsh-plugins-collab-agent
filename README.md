@@ -1,5 +1,7 @@
 # DSH Collab Sessions
 
+[English](./README.md) | [简体中文](./README.zh-CN.md)
+
 A DeepSeek Harness plugin for **collaboration between sessions**:
 
 - a **Collab** entry in the left sidebar's New-session row;
