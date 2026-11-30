@@ -1,6 +1,6 @@
 {
   "name": "@xmodelin/dsh-collab-sessions",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "type": "module",
   "description": "Left-sidebar entry that creates collaboration sessions with a private/communication workspace layout and session-to-session messaging.",
   "exports": {
