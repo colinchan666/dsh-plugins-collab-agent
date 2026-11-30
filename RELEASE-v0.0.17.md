@@ -16,6 +16,10 @@
 - Browser test cleanup uses retries for `ENOTEMPTY`.
 - The four low-level commands (`collab-auth`, `collab-base`, `collab-link`, `collab-board`) are disabled by default and require `advancedCommands: true`.
 - Documentation now uses consistent English domain terms and includes a Simplified Chinese README.
+- Startup invalid-state pruning now uses SessionDirectory metadata and no longer deletes valid relationships/grants when registry preset is absent.
+- Supervisor Task list renders parent tasks without a selected request.
+- Clicking a parent task opens a scheduling dialog with worker, subtask, status and timestamp rows.
+- Browser authorization test opens the sessions tab before asserting rows.
 
 ## Notes
 
