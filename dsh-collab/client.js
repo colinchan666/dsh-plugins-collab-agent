@@ -348,13 +348,14 @@ window.__ModuleLoader__.load({
         let changed = false
         const nextRecords = new Map()
         for (const entry of Array.isArray(entries) ? entries : []) {
-          if (typeof entry?.sessionId !== 'string' || (entry.preset !== 'collab' && entry.preset !== 'supervisor')) continue
+          if (typeof entry?.sessionId !== 'string') continue
           const next = {
             sessionId: entry.sessionId,
             title: typeof entry.title === 'string' && entry.title.length > 0 ? entry.title : null,
             preset: entry.preset,
             archived: entry.archived === true,
             online: entry.online === true,
+            metadataReady: entry.metadataReady === true,
           }
           const previous = collabDirectoryStore.records.get(next.sessionId)
           if (previous?.title === next.title && previous?.preset === next.preset && previous?.archived === next.archived) continue
@@ -648,15 +649,14 @@ window.__ModuleLoader__.load({
       const titleOf = id => sessions?.byId?.[id]?.displayTitle ?? shortId(id)
       const [pairs, setPairs] = React.useState([])
       const [pendingGrants, setPendingGrants] = React.useState([])
-      const [directorySessions, setDirectorySessions] = React.useState([])
-      const [directoryReady, setDirectoryReady] = React.useState(false)
-      const directoryVersionRef = React.useRef(-1)
-      const roots = directorySessions.map(entry => ({
+      React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
+      const roots = collabDirectoryStore.list().map(entry => ({
         id: entry.sessionId,
         displayTitle: entry.title ?? shortId(entry.sessionId),
         preset: entry.preset,
         metadataReady: entry.metadataReady === true,
       }))
+      const directoryReady = collabDirectoryStore.ready
       const sorted = [...roots].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const [activeTab, setActiveTab] = React.useState('pairs')
       const [selected, setSelected] = React.useState([])
