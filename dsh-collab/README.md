@@ -421,6 +421,19 @@ timestamps, and hashes; keep the field names and JSON types.
   rediscovered from `<workspace>/.dsh-collab/sessions/`, except ids in
   `ignored`.
 
+#### Session directory readiness
+
+`SessionDirectory` resolves `title` and `preset` from `sessionQuery` / the
+session log and caches the result. Until one entry is hydrated:
+
+- the authorization row remains visible but is disabled;
+- its checkbox is disabled;
+- hovering the row explains that the metadata is not ready yet.
+
+The board shows `board.loading` until the Host directory reports `ready`.
+Failed entries stay `metadataReady: false` and are retried when the
+authorization snapshot is refreshed or the page polls again.
+
 #### authorization.json
 
 ```json
@@ -713,3 +726,24 @@ asserts that the tasks and registration tabs are seeded.
   `cordis.patch.yml` from the installed `dsh-web-app/presets/standard.patch.yml`.
 - The plugin accepts an optional `registryPath` in its row config but does not
   declare a `Config` schema.
+
+
+## Release notes
+
+Every release must add its change notes on the `release-vX.Y.Z` branch before
+publishing.
+
+Required steps:
+
+1. create `release-vX.Y.Z` from the merged `main`;
+2. bump the package/API versions on that branch;
+3. add or update the release change description in the branch
+   (for example `RELEASE.md` or the release body);
+4. run unit and gated browser tests;
+5. stage the npm packages;
+6. publish after review;
+7. create the `vX.Y.Z` tag only after publish succeeds.
+
+Do not bump versions or publish from a feature/fix branch. Do not open a
+separate PR from the release branch back to `main`; `main` already contains
+the merged source changes.
