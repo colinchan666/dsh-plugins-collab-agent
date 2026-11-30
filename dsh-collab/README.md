@@ -740,9 +740,12 @@ Required steps:
 3. add or update the release change description in the branch
    (for example `RELEASE.md` or the release body);
 4. run unit and gated browser tests;
-5. stage the npm packages;
-6. publish after review;
-7. create the `vX.Y.Z` tag only after publish succeeds.
+5. stage the npm packages with `npx npm@latest stage publish .`;
+6. have a human approve each stage with `npx npm@latest stage approve <stage-id>`
+   (auth API first, sessions second);
+7. create the `vX.Y.Z` tag only after both approvals are published.
+
+Never run `npm publish` directly: all releases are staged and human-approved.
 
 Do not bump versions or publish from a feature/fix branch. Do not open a
 separate PR from the release branch back to `main`; `main` already contains
