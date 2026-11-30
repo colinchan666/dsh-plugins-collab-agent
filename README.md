@@ -288,6 +288,34 @@ npm view @xmodelin/dsh-collab-sessions version
 Only after both packages are visible should the release tag be created and
 pushed.
 
+## Advanced slash commands
+
+The four low-level commands are **disabled by default** so they do not appear in
+the user command list:
+
+```text
+/collab-auth   authorization list/authorize/revoke
+/collab-base   read/write a session base prompt
+/collab-board  read supervisor relationships, tasks and workers
+/collab-link   link/unlink/pin/live worker capability
+```
+
+They are intended for automation, debugging and recovery. Enable them explicitly
+in the plugin config:
+
+```json
+{ "advancedCommands": true }
+```
+
+Prefer the UI panels for normal use:
+
+| Command | UI replacement |
+|---|---|
+| `/collab-auth` | **Collaboration authorization** |
+| `/collab-base` | session prompt editor |
+| `/collab-board` | **Task list** / **Registration center** |
+| `/collab-link` | **Registration center** Offer / Pin / Live |
+
 ## Development
 
 ```sh

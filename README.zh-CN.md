@@ -108,6 +108,32 @@ registry 只保留 Collab 自有状态：
 - 恢复 registry；
 - 重新读取 title/preset。
 
+## 高级斜杠命令
+
+四个底层命令**默认不注册**，因此不会出现在用户命令列表中：
+
+```text
+/collab-auth   授权列表/授权/撤销
+/collab-base   读取/设置会话基础提示词
+/collab-board  读取 supervisor 的关系、任务和 worker
+/collab-link   建立/解除/pin/live worker 能力
+```
+
+它们用于自动化、调试和恢复。需要显式开启：
+
+```json
+{ "advancedCommands": true }
+```
+
+正常使用优先使用 UI：
+
+| 命令 | UI 替代 |
+|---|---|
+| `/collab-auth` | **协同授权** |
+| `/collab-base` | 会话提示词编辑 |
+| `/collab-board` | **任务列表** / **注册中心** |
+| `/collab-link` | **注册中心** 的 Offer / Pin / Live |
+
 ## 开发
 
 ```sh
