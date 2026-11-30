@@ -15,6 +15,7 @@ export function createSessionDirectory({
   let ready = false
 
   const cached = id => metadata.get(id)
+  const bounded = promise => Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(undefined), 1500))])
   const view = entry => {
     const meta = cached(entry.sessionId) ?? {}
     const live = sessions?.get?.(entry.sessionId)
@@ -72,7 +73,7 @@ export function createSessionDirectory({
           await Promise.all(pending.slice(index, index + 8).map(async entry => {
             const previous = cached(entry.sessionId) ?? {}
             try {
-              const title = await sessionQuery?.readTitle?.(entry.sessionId)
+              const title = await bounded(sessionQuery?.readTitle?.(entry.sessionId))
               if (title?.title !== undefined) {
                 previous.title = title.title
                 if (typeof title.eventSeq === 'number') previous.titleSeq = title.eventSeq
@@ -80,10 +81,10 @@ export function createSessionDirectory({
             } catch { /* best effort */ }
             if (typeof sessionQuery?.inspectSession === 'function') {
               try {
-                const preset = await sessionQuery.inspectSession(
+                const preset = await bounded(sessionQuery.inspectSession(
                   entry.sessionId,
                   session => agentPresets?.presetForSession?.(session) ?? session?.header?.agentPreset,
-                )
+                ))
                 if (preset !== undefined) {
                   previous.preset = preset
                   previous.presetLoaded = true
