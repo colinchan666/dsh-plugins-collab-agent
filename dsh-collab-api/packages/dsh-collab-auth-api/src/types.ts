@@ -28,7 +28,7 @@ export interface PendingGrant {
 export interface SessionDirectoryEntry {
   readonly sessionId: string
   readonly title: string | null
-  readonly preset: string
+  readonly preset: string | null
   readonly archived: boolean
   readonly online: boolean
   readonly workspace: string | null
