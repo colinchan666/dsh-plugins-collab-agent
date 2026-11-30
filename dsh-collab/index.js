@@ -177,7 +177,7 @@ export function apply(ctx, config = {}) {
       return {
         pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
         pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
-        sessions: sessionDirectory.list().filter(entry => (entry.preset === PRESET || entry.preset === SUPERVISOR) && entry.archived !== true),
+        sessions: sessionDirectory.list().filter(entry => entry.archived !== true && (entry.metadataReady === false || entry.preset === PRESET || entry.preset === SUPERVISOR)),
         ready: sessionDirectory.isReady(),
       }
     },
