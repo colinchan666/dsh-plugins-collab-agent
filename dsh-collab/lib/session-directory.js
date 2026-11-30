@@ -98,7 +98,7 @@ export function createSessionDirectory({
             metadata.set(entry.sessionId, previous)
           }))
         }
-        ready = true
+        if (!ready) { ready = true; version += 1 }
       })().finally(() => { hydrateInFlight = null })
       return hydrateInFlight
     },
