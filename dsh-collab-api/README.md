@@ -2,7 +2,7 @@
 
 Generated Typert Remote workspace for the collaboration authorization page.
 
-The plugin's **协作授权** page uses this package instead of a control-session
+The plugin's **Collaboration authorization** page uses this package instead of a control-session
 slash command. The Host service backs `ctx.remote.collabAuth` with `list`,
 `authorize`, and `revoke`.
 
