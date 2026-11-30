@@ -26,6 +26,7 @@ export interface SessionDirectoryEntry {
     readonly sessionId: string;
     readonly title: string | null;
     readonly preset: string | null;
+    readonly metadataReady: boolean;
     readonly archived: boolean;
     readonly online: boolean;
     readonly workspace: string | null;
