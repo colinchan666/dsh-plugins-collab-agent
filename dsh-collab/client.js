@@ -1918,6 +1918,16 @@ window.__ModuleLoader__.load({
                               onClick: () => setRequestPage(page => Math.min(requestPageCount - 1, page + 1)),
                             }, t('board.nextPage')))
                         : null)),
+              h('section', { className: 'dsh-collab-board-section' },
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.projects')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(parentTasks.length))),
+                parentTasks.length === 0
+                  ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyTasks'))
+                  : parentTasks.map(task => h('div', { key: task.id, className: 'dsh-collab-board-row' },
+                      h('span', { className: 'dsh-collab-board-row-main' }, task.title),
+                      h('code', { className: 'dsh-collab-board-id' }, task.id),
+                      h('span', { className: 'dsh-collab-board-status' }, statusText(task.status))))),
               selectedRequest === null
                 ? null
                 : h('section', { className: 'dsh-collab-board-section' },
