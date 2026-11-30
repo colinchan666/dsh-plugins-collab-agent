@@ -130,7 +130,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
       registerWritableRoot: () => () => {},
     }
     harness.ctx.provide('sandboxPolicy', sandboxPolicy)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     const plain = harness.makeAgent(PLAIN, 'standard')
@@ -183,7 +183,7 @@ test('collab-base persists a per-session base prompt and injects it into the pro
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
     const command = harness.commands.find(entry => entry.name === 'collab-base')
@@ -209,7 +209,7 @@ test('a supervisor links a worker, assigns a task, and the worker completes it',
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -310,7 +310,7 @@ test('a requester asks a supervisor and gets decomposed work', async () => {
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -389,7 +389,7 @@ test('an ordinary authorized peer can submit a request without an offer', async 
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json'), executionTimeoutMs: 200 })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), executionTimeoutMs: 200 })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     const requester = harness.makeAgent(E, 'collab')
@@ -501,7 +501,7 @@ test('a pending request expires and notifies the requester', async () => {
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json'), requestTimeoutMs: 150 })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), requestTimeoutMs: 150 })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const requester = harness.makeAgent(E, 'collab')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -543,7 +543,7 @@ test('communication is role-agnostic after bilateral authorization', async () =>
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     const ordinary = harness.makeAgent(E, 'collab')
@@ -604,7 +604,7 @@ test('a worker can write only its delivery subdirectory, and only while the proj
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -688,7 +688,7 @@ test('a preset selected on an existing blank session installs and then removes c
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const blank = harness.makeAgent(PLAIN, 'standard')
     await harness.emit('agent/created', { agent: blank, source: 'startup' })
     const workdir = path.join(workspace, '.dsh-collab', 'sessions', PLAIN)
@@ -710,7 +710,7 @@ test('collab_send resumes a cold target and delivers a wake notification', async
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
@@ -749,7 +749,7 @@ test('a running target is steered into its next step instead of waiting for its 
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
@@ -784,7 +784,7 @@ test('collab_send refuses a pair that is not explicitly authorized', async () =>
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
@@ -808,7 +808,7 @@ test('collab_inbox hides a queued message after the pair is revoked', async () =
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
@@ -837,7 +837,7 @@ test('a one-sided grant does not authorize communication until the other side gr
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: a, source: 'startup' })
@@ -873,7 +873,7 @@ test('the guard denies foreign workdir access through every supported tool shape
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const a = harness.makeAgent(A, PRESET)
     const b = harness.makeAgent(B, PRESET)
     const plain = harness.makeAgent(PLAIN, 'standard')
@@ -927,7 +927,7 @@ test('ordinary sessions are excluded from supervisor worker candidates and offer
       },
     }))
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath })
+    apply(harness.ctx, { advancedCommands: true, registryPath })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     const ordinary = harness.makeAgent(PLAIN, 'standard')
@@ -952,7 +952,7 @@ test('task open is explicit and task close rejects active subtasks', async () =>
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
     const open = harness.tools.find(entry => entry.definition.name === 'collab_task_open')
@@ -1005,7 +1005,7 @@ test('authorization surfaces reject ordinary sessions', async () => {
       ],
     }))
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath, authorizationPath })
+    apply(harness.ctx, { advancedCommands: true, registryPath, authorizationPath })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -1038,7 +1038,7 @@ test('cancelling an accepted request cancels its subtasks and closes the task', 
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, 'collab')
     const requester = harness.makeAgent(E, 'collab')
@@ -1093,7 +1093,7 @@ test('archiving a collaboration session removes its grants and relationships', a
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const worker = harness.makeAgent(B, PRESET)
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
@@ -1126,7 +1126,7 @@ test('the authorization snapshot exposes the complete collaboration directory', 
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     const one = harness.makeAgent(B, PRESET)
     const two = harness.makeAgent(D, PRESET)
@@ -1146,7 +1146,7 @@ test('changing a session away from a collaboration preset removes its registry e
   fs.mkdirSync(workspace, { recursive: true })
   try {
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
     const supervisor = harness.makeAgent(A, 'supervisor')
     await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
     assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8')).sessions[A])

@@ -989,6 +989,7 @@ export function apply(ctx, config = {}) {
   const tools = [...messageTools, ...requestTools, ...deliveryTools, ...taskTools]
 
 
+  if (config.advancedCommands === true) {
   ctx.commands.register({
     name: 'collab-auth',
     description: 'List, authorize, or revoke collaboration session communication pairs.',
@@ -1171,6 +1172,7 @@ export function apply(ctx, config = {}) {
       }
     },
   })
+  }
 
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
