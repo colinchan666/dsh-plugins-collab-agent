@@ -358,9 +358,12 @@ window.__ModuleLoader__.load({
             metadataReady: entry.metadataReady === true,
           }
           const previous = collabDirectoryStore.records.get(next.sessionId)
-          if (previous?.title === next.title && previous?.preset === next.preset && previous?.archived === next.archived) continue
           nextRecords.set(next.sessionId, next)
-          if (collabDirectoryStore.records.get(next.sessionId)?.title !== next.title || collabDirectoryStore.records.get(next.sessionId)?.preset !== next.preset) changed = true
+          if (previous?.title !== next.title
+            || previous?.preset !== next.preset
+            || previous?.archived !== next.archived
+            || previous?.metadataReady !== next.metadataReady
+            || previous?.online !== next.online) changed = true
         }
         changed = changed || nextRecords.size !== collabDirectoryStore.records.size
         collabDirectoryStore.records = nextRecords
