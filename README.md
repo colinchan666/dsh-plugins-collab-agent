@@ -242,31 +242,49 @@ would require a DSH core entry-token API.
 
 ## Publishing to npm
 
-The API package must be published first because the sessions package depends on
+The API package must be staged first because the sessions package depends on
 its exact version.
 
-```sh
-cd dsh-collab-api/packages/dsh-collab-auth-api
-npm publish --access public
+**Release rule:** releases are always published as staged npm packages and a
+human must approve each stage. Do not run `npm publish` directly.
 
-cd ../../../dsh-collab
-npm publish --access public
-```
-
-Before publishing:
+Before staging:
 
 - log in with an account that owns the `@xmodelin` scope;
 - bump **both** versions together;
 - update the sessions dependency to the new API version;
+- rebuild the API if its generated `lib/` changed;
 - run `npm pack --dry-run` in each package and confirm the generated `lib/`,
-  `cordis.patch.yml`, locale files, and icon are present;
-- rebuild the API if its generated `lib/` changed.
+  `cordis.patch.yml`, locale files, and icon are present.
 
-Both packages use `publishConfig.access = public`, so `npm publish` publishes a
-public scoped package. Version `0.0.15` is the current staged release. Approve the staged auth API
-version first, then the staged sessions version (it depends on the API). For
-the next release, bump both versions together and update the sessions
-dependency before publishing.
+Stage the API first, then the sessions package:
+
+```sh
+cd dsh-collab-api/packages/dsh-collab-auth-api
+npx npm@latest stage publish . --access public
+
+cd ../../../dsh-collab
+npx npm@latest stage publish . --access public
+```
+
+List the stages, then have a human approve the auth API first and the sessions
+package second:
+
+```sh
+npx npm@latest stage list
+npx npm@latest stage approve <auth-api-stage-id>
+npx npm@latest stage approve <sessions-stage-id>
+```
+
+After approval, verify the registry before installing or tagging:
+
+```sh
+npm view @xmodelin/dsh-collab-auth-api version
+npm view @xmodelin/dsh-collab-sessions version
+```
+
+Only after both packages are visible should the release tag be created and
+pushed.
 
 ## Development
 
