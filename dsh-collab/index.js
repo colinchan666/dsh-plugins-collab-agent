@@ -1468,19 +1468,26 @@ export function apply(ctx, config = {}) {
   }, 'collab:notice-outbox')
 
   const pruneInvalidCollabState = () => {
+    const invalid = (sessionId) => {
+      const entry = sessionDirectory.get(sessionId)
+      if (entry === undefined) return false
+      if (entry.metadataReady === true) return entry.preset !== PRESET && entry.preset !== SUPERVISOR
+      const legacy = registry.get(sessionId)?.preset
+      return typeof legacy === 'string' && legacy !== PRESET && legacy !== SUPERVISOR
+    }
     for (const grant of auth.listGrants()) {
-      const from = registry.get(grant.from)
-      const to = registry.get(grant.to)
-      if ((from !== undefined && from.preset !== PRESET && from.preset !== SUPERVISOR)
-        || (to !== undefined && to.preset !== PRESET && to.preset !== SUPERVISOR)) {
-        try { auth.revoke(grant.from, grant.to) } catch (error) { warn(`could not prune invalid grant ${grant.from} -> ${grant.to}: ${describeError(error)}`) }
-      }
+      if (!invalid(grant.from) && !invalid(grant.to)) continue
+      try {
+        auth.revoke(grant.from, grant.to)
+        audit.append('authorization.pruned', { from: grant.from, to: grant.to, reason: 'invalid-preset' })
+      } catch (error) { warn(`could not prune invalid grant ${grant.from} -> ${grant.to}: ${describeError(error)}`) }
     }
     for (const relationship of relationships.list()) {
-      const worker = registry.get(relationship.worker)
-      if (worker !== undefined && worker.preset !== PRESET) {
-        try { relationships.remove(relationship.supervisor, relationship.worker) } catch (error) { warn(`could not prune invalid relationship: ${describeError(error)}`) }
-      }
+      if (!invalid(relationship.worker)) continue
+      try {
+        relationships.remove(relationship.supervisor, relationship.worker)
+        audit.append('relationship.pruned', { supervisor: relationship.supervisor, worker: relationship.worker, reason: 'invalid-preset' })
+      } catch (error) { warn(`could not prune invalid relationship: ${describeError(error)}`) }
     }
   }
 
@@ -1574,7 +1581,7 @@ export function apply(ctx, config = {}) {
   })
 
   let reconciledCollabRegistry = false
-  const archivedSessionIds = () => {
+  function archivedSessionIds() {
     const domain = ctx.get('storageDomain')?.get?.('workspace')
     try {
       const global = domain?.global?.get?.()
