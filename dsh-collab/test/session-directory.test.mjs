@@ -18,7 +18,7 @@ test('the session directory is the single metadata projection', () => {
     agents: { get: () => undefined },
   })
   assert.deepEqual(directory.get('session-a'), {
-    sessionId: 'session-a', title: 'A', preset: 'supervisor', archived: false, online: false, workspace: null,
+    sessionId: 'session-a', title: null, preset: null, metadataReady: false, archived: false, online: false, workspace: null,
   })
   assert.equal(directory.get('session-b').title, 'live-session-b')
   assert.equal(directory.getMany(['session-a', 'session-missing']).size, 1)
@@ -74,3 +74,31 @@ test('the session directory hydrates presets from session queries', async () => 
   assert.equal(directory.get('session-a').preset, 'supervisor')
 })
 
+test('the directory prunes non-collaboration entries in one batch', async () => {
+  const entries = new Map([
+    ['session-a', { sessionId: 'session-a' }],
+    ['session-b', { sessionId: 'session-b' }],
+  ])
+  const batches = []
+  const registry = {
+    get: id => entries.get(id),
+    list: () => [...entries.values()],
+    ignoreMany: ids => batches.push(['ignore', ids]),
+    removeMany: ids => { batches.push(['remove', ids]); for (const id of ids) entries.delete(id) },
+  }
+  const directory = createSessionDirectory({
+    registry,
+    sessions: { get: () => undefined },
+    sessionTitle: { get: () => undefined },
+    sessionQuery: { readTitle: async () => undefined, inspectSession: async (id, read) => read({ id, header: { agentPreset: id === 'session-a' ? 'standard' : 'collab' } }) },
+    agentPresets: { presetForSession: () => null },
+    agents: { get: () => undefined },
+  })
+  await directory.hydrate()
+  assert.equal(directory.get('session-a').metadataReady, true)
+  assert.equal(directory.get('session-b').metadataReady, true)
+  assert.equal(directory.prune(), 1)
+  assert.deepEqual(batches, [['ignore', ['session-a']], ['remove', ['session-a']]])
+  assert.equal(entries.has('session-a'), false)
+  assert.equal(entries.has('session-b'), true)
+})

@@ -173,6 +173,7 @@ export function apply(ctx, config = {}) {
     isKnownCollab,
     audit: (limit = 100) => audit.tail(limit),
     listAuth: () => {
+      void hydrateDirectory()
       return {
         pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
         pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
