@@ -44,7 +44,7 @@ import { taskDetail, taskLine } from './lib/task-views.js'
 export const name = 'dsh-collab-sessions'
 
 /** Services required for session discovery, tools, prompts, and the working directory. */
-export const inject = ['tools', 'agents', 'systemPrompt', 'workingDirectory', 'commands']
+export const inject = ['tools', 'agents', 'systemPrompt', 'workingDirectory', 'commands', 'sessionQuery', 'agentPresets']
 
 const MAX_MESSAGE_BYTES = 64 * 1024
 
