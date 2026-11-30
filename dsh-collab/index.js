@@ -34,6 +34,7 @@ import { createMessageTools } from './lib/message-tools.js'
 import { createRequestTools } from './lib/request-tools.js'
 import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
+import { createSessionDirectory } from './lib/session-directory.js'
 import { collectHealth } from './lib/health.js'
 import { createAccessPolicy } from './lib/access-policy.js'
 import { promptText } from './lib/prompt.js'
@@ -106,6 +107,30 @@ export function apply(ctx, config = {}) {
     : 24 * 60 * 60 * 1000
   const perSessionSandbox = config.perSessionSandbox !== false && process.platform !== 'win32'
   const registry = new SessionRegistry(registryPath)
+  const sessionDirectory = createSessionDirectory({
+    registry,
+    sessions: ctx.get('sessions'),
+    sessionTitle: ctx.get('sessionTitle'),
+    sessionQuery: {
+      readTitle: (sessionId, signal) => ctx.get('sessionQuery')?.readTitle(sessionId, signal),
+      inspectSession: (sessionId, read) => ctx.get('sessionQuery')?.inspectSession(sessionId, read),
+    },
+    agentPresets: { presetForSession: session => ctx.get('agentPresets')?.presetForSession(session) },
+    archivedSessionIds: () => archivedSessionIds(),
+    agents: ctx.agents,
+    onPrune: ids => audit.append('session.prune', { ids }),
+  })
+  const hydrateDirectory = () => {
+    const started = Date.now()
+    return sessionDirectory.hydrate()
+      .then(() => {
+        const removed = sessionDirectory.prune()
+        const elapsed = Date.now() - started
+        if (elapsed > 1000) warn(`directory hydrate took ${elapsed}ms (${sessionDirectory.list().length} entries, ${removed} pruned)`)
+      })
+      .catch(() => {})
+  }
+  void hydrateDirectory()
   const audit = new AuditLog(path.join(path.dirname(registryPath), 'audit.jsonl'))
   const auth = new AuthorizationStore(
     typeof config.authorizationPath === 'string' && config.authorizationPath.length > 0
@@ -139,16 +164,23 @@ export function apply(ctx, config = {}) {
   const deliveryInFlight = new Set()
   let noticeFlushInFlight = false
   /** Human-facing authorization operations shared by the UI Remote and commands. */
-  const isKnownCollab = (id) => collabSessions.has(id)
-    || registry.get(id)?.preset === PRESET
-    || registry.get(id)?.preset === SUPERVISOR
+  const isKnownCollab = (id) => {
+    if (collabSessions.has(id)) return true
+    const entry = sessionDirectory.get(id)
+    return entry !== undefined && entry.archived !== true && (entry.preset === PRESET || entry.preset === SUPERVISOR)
+  }
   const collabAdmin = {
     isKnownCollab,
     audit: (limit = 100) => audit.tail(limit),
-    listAuth: () => ({
-      pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
-      pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
-    }),
+    listAuth: () => {
+      void hydrateDirectory()
+      return {
+        pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
+        pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
+        sessions: sessionDirectory.list().filter(entry => (entry.preset === PRESET || entry.preset === SUPERVISOR) && entry.archived !== true),
+        ready: sessionDirectory.isReady(),
+      }
+    },
     authorize: (a, b) => {
       if (!isKnownCollab(a) || !isKnownCollab(b)) throw new Error('authorization requires two known collaboration sessions')
       auth.authorize(a, b, 'ui')
@@ -189,7 +221,11 @@ export function apply(ctx, config = {}) {
   }
 
   const refreshRegistry = () => {
+    const started = Date.now()
     try { registry.scanWorkspaces(workspacePaths()) } catch (error) { warn(`registry scan failed: ${describeError(error)}`) }
+    const elapsed = Date.now() - started
+    if (elapsed > 250) warn(`registry scan took ${elapsed}ms`)
+    void hydrateDirectory()
   }
 
   const disposePrompt = (sessionId) => {
@@ -341,12 +377,12 @@ export function apply(ctx, config = {}) {
       try {
         registry.upsert({
           sessionId: agent.id,
-          preset: effectivePreset,
           originalCwd,
           workdir: layout.workdir,
           createdAt: layout.meta.createdAt,
           updatedAt: Date.now(),
         })
+        sessionDirectory.updatePreset(agent.id, effectivePreset)
       } catch (error) {
         warn(`could not update the collaboration registry: ${describeError(error)}`)
       }
@@ -499,13 +535,13 @@ export function apply(ctx, config = {}) {
   const deliveryRoot = (taskId) => path.join(sharedRoot, taskId ?? 'default', 'artifacts')
 
   const peersText = (self) => {
-    const entries = registry.list().filter(entry => entry.sessionId !== self.sessionId && COLLAB_PRESETS.has(entry.preset))
+    const entries = sessionDirectory.list().filter(entry => entry.sessionId !== self.sessionId && COLLAB_PRESETS.has(entry.preset) && !entry.archived)
     if (entries.length === 0) {
       return 'No other collaboration sessions are registered yet. Create another one from the left sidebar entry.'
     }
     const lines = [`This session: ${self.sessionId}`, '']
     for (const entry of entries) {
-      const online = ctx.agents.get(entry.sessionId) !== undefined
+      const online = entry.online
       const credential = readJson(credentialPath(self.workdir, entry.sessionId)) !== undefined
       const unread = inboxCount(self.workdir, entry.sessionId)
       const authorized = auth.isAuthorized(self.sessionId, entry.sessionId)
@@ -519,7 +555,7 @@ export function apply(ctx, config = {}) {
   }
 
   const infoText = (self) => {
-    const peers = registry.list().filter(entry => entry.sessionId !== self.sessionId)
+    const peers = sessionDirectory.list().filter(entry => entry.sessionId !== self.sessionId && !entry.archived)
     const lines = [
       `session id: ${self.sessionId}`,
       `preset: ${self.preset}`,
@@ -532,7 +568,7 @@ export function apply(ctx, config = {}) {
     ]
     for (const peer of peers) {
       const unread = inboxCount(self.workdir, peer.sessionId)
-      const online = ctx.agents.get(peer.sessionId) !== undefined
+      const online = peer.online
       lines.push(`- ${peer.sessionId}  ${online ? 'online' : 'offline'}  unread=${unread}`)
     }
     return lines.join('\n')
@@ -806,7 +842,8 @@ export function apply(ctx, config = {}) {
       if (typeof meta?.basePrompt === 'string') description = meta.basePrompt
       if (typeof meta?.updatedAt === 'number') updatedAt = meta.updatedAt
     } catch { /* the worker may not have a readable session yet */ }
-    const name = typeof entry.title === 'string' && entry.title.trim().length > 0 ? entry.title.trim() : worker
+    const directoryTitle = sessionDirectory.get(worker)?.title
+    const name = typeof directoryTitle === 'string' && directoryTitle.trim().length > 0 ? directoryTitle.trim() : worker
     return {
       name,
       description,
@@ -853,16 +890,16 @@ export function apply(ctx, config = {}) {
     return `- ${relationship.worker} capability=${JSON.stringify(name)} source=${source} version=${version}${capability?.changed === true ? ' changed=yes' : ''}${description.length === 0 ? '' : ` description=${JSON.stringify(description.slice(0, 500))}`}`
   })
 
-  const isFunctionalWorker = (sessionId) => registry.get(sessionId)?.preset === PRESET
+  const isFunctionalWorker = (sessionId) => sessionDirectory.get(sessionId)?.preset === PRESET
 
-  const workerCandidates = (supervisor) => registry.list()
-    .filter(entry => entry.sessionId !== supervisor && entry.preset === PRESET)
+  const workerCandidates = (supervisor) => sessionDirectory.list()
+    .filter(entry => entry.sessionId !== supervisor && entry.preset === PRESET && entry.archived !== true)
     .map(entry => {
       const capability = liveCapability(entry.sessionId)
       return {
         sessionId: entry.sessionId,
-        title: entry.title ?? null,
-        online: ctx.agents.get(entry.sessionId) !== undefined,
+        title: entry.title,
+        online: entry.online,
         authorized: auth.isAuthorized(supervisor, entry.sessionId),
         basePrompt: capability?.description ?? '',
         capability,
@@ -925,7 +962,7 @@ export function apply(ctx, config = {}) {
     ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
     sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
     effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
-    requireSelf, turnForCall, collabSessions, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
+    requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
   })
 
@@ -933,7 +970,7 @@ export function apply(ctx, config = {}) {
     requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
     collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
     inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-    collabAdmin, isSupervisorSession,
+    collabAdmin, isSupervisorSession, sessionDirectory,
   })
 
   const requestTools = createRequestTools({
@@ -1053,8 +1090,8 @@ export function apply(ctx, config = {}) {
       if (action === 'link' || action === 'unlink' || action === 'pin' || action === 'live') {
         const worker = parts[1]
         if (!isSessionId(worker) || worker === supervisor) return { kind: 'error', text: usage }
-        const entry = registry.get(worker)
-        if (entry === undefined || entry.preset !== PRESET) return { kind: 'error', text: 'worker must be a collaboration session' }
+        const candidate = sessionDirectory.get(worker)
+        if (candidate === undefined || candidate.preset !== PRESET) return { kind: 'error', text: 'worker must be a collaboration session' }
         if (action === 'unlink') {
           relationships.remove(supervisor, worker)
           auth.revoke(supervisor, worker)
@@ -1137,11 +1174,12 @@ export function apply(ctx, config = {}) {
 
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
-    if (!isSessionId(sessionId) || !collabSessions.has(sessionId)) {
-      throw new Error('not an initialized collaboration session')
-    }
+    if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')
+    const known = collabSessions.has(sessionId) || registry.get(sessionId) !== undefined
+    if (!known) throw new Error('not an initialized collaboration session')
     const op = String(operation ?? '')
-    const supervisor = isSupervisorSession(sessionId)
+    const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
+    if (op === 'directory') return sessionDirectory.list()
     if (op === 'board') {
       if (!supervisor) throw new Error('not a supervisor session')
       return {
@@ -1152,15 +1190,10 @@ export function apply(ctx, config = {}) {
           capability: effectiveCapability(relationship),
         })),
         workers: workerCandidates(sessionId),
+        ready: sessionDirectory.isReady(),
         tasks: tasks.listTasks(sessionId).map(task => TaskStore.taskSummary(task)),
-        subtasks: tasks.listForSupervisor(sessionId).map(subtask => ({
-          ...TaskStore.summary(subtask),
-          workerTitle: registry.get(subtask.worker)?.title ?? null,
-        })),
-        requests: requests.listForSupervisor(sessionId).map(request => ({
-          ...RequestStore.summary(request),
-          requesterTitle: registry.get(request.requester)?.title ?? null,
-        })),
+        subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
+        requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {
@@ -1182,8 +1215,8 @@ export function apply(ctx, config = {}) {
     if (!supervisor) throw new Error('not a supervisor session')
     const worker = typeof args?.worker === 'string' ? args.worker : ''
     if (!isSessionId(worker) || worker === sessionId) throw new Error('invalid worker id')
-    const entry = registry.get(worker)
-    if (entry === undefined || entry.preset !== PRESET) throw new Error('worker must be a collaboration session')
+    const candidate = sessionDirectory.get(worker)
+    if (candidate === undefined || candidate.preset !== PRESET) throw new Error('worker must be a collaboration session')
     const view = relationship => relationship === undefined
       ? undefined
       : { ...relationship, capability: effectiveCapability(relationship) }
@@ -1497,7 +1530,14 @@ export function apply(ctx, config = {}) {
       if (task.status !== 'open') continue
       try { cancelBoundTask(tasks, task.id, worker => releaseDeliverySandbox(worker, deliveryRoot(task.id))) } catch { /* best effort */ }
     }
-    try { registry.remove(sessionId) } catch { /* best effort */ }
+    if (eventName === 'session.archived') {
+      const entry = registry.get(sessionId)
+      if (entry !== undefined) {
+        try { registry.upsert({ ...entry, archived: true }) } catch { /* best effort */ }
+      }
+    } else {
+      try { registry.remove(sessionId) } catch { /* best effort */ }
+    }
     collabSessions.delete(sessionId)
     try { audit.append(eventName, { sessionId }) } catch { /* best effort */ }
   }
@@ -1505,6 +1545,21 @@ export function apply(ctx, config = {}) {
   ctx.on('workspace/session-archived', (request) => {
     try { cleanupArchivedSession(request?.sessionId) } catch (error) { warn(`could not clean archived session ${String(request?.sessionId)}: ${describeError(error)}`) }
   })
+
+  ctx.on('workspace/session-unarchiving', (request) => {
+    const sessionId = request?.sessionId
+    if (!isSessionId(sessionId)) return
+    restoreCollabRegistry(sessionId)
+  })
+
+  ctx.on('api-session/added', (summary) => {
+    const sessionId = summary?.sessionId
+    if (!isSessionId(sessionId)) return
+    const archived = archivedSessionIds()
+    if (archived !== undefined && !archived.has(sessionId)) restoreCollabRegistry(sessionId)
+  })
+
+  ctx.on('api-session/added', () => { void hydrateDirectory() })
 
   ctx.on('api-session/removed', (sessionId) => {
     const workspaces = ctx.get('workspaceRegistry')
@@ -1524,6 +1579,30 @@ export function apply(ctx, config = {}) {
     } catch { /* diagnostic surface unavailable */ }
     return undefined
   }
+  const restoreCollabRegistry = (sessionId) => {
+    registry.unignore?.([sessionId])
+    let entry = registry.get(sessionId)
+    if (entry === undefined) {
+      try { refreshRegistry() } catch { /* best effort */ }
+      entry = registry.get(sessionId)
+    }
+    if (entry === undefined) return
+    if (entry.archived === true) {
+      try { registry.upsert({ ...entry, archived: false }) } catch { /* best effort */ }
+    }
+  }
+  const syncArchivedFlags = () => {
+    const archived = archivedSessionIds()
+    if (archived === undefined) return
+    for (const entry of registry.list()) {
+      if (archived.has(entry.sessionId) && entry.archived !== true) {
+        try { cleanupArchivedSession(entry.sessionId, 'session.archived') } catch { /* best effort */ }
+      } else if (!archived.has(entry.sessionId) && entry.archived === true) {
+        restoreCollabRegistry(entry.sessionId)
+      }
+    }
+  }
+
   const reconcileCollabRegistry = (currentSessionId) => {
     if (reconciledCollabRegistry) return
     const workspaces = ctx.get('workspaceRegistry')
@@ -1535,10 +1614,18 @@ export function apply(ctx, config = {}) {
     reconciledCollabRegistry = true
     for (const entry of registry.list()) {
       if (entry.sessionId === currentSessionId) continue
+      const liveSession = ctx.get('sessions')?.get?.(entry.sessionId)
+      const livePreset = liveSession === undefined ? undefined : ctx.get('agentPresets')?.presetForSession?.(liveSession)
+      if (livePreset !== undefined && !COLLAB_PRESETS.has(livePreset)) {
+        try { cleanupArchivedSession(entry.sessionId, 'session.preset.changed') } catch { /* best effort */ }
+        continue
+      }
+      if (collabSessions.has(entry.sessionId) || ctx.agents.get(entry.sessionId) !== undefined) continue
       if (archived?.has(entry.sessionId) === true) {
         try { cleanupArchivedSession(entry.sessionId, 'session.archived') } catch { /* best effort */ }
         continue
       }
+      if (archived !== undefined && entry.archived === true) restoreCollabRegistry(entry.sessionId)
       if (known.size > 0 && !known.has(entry.sessionId)) {
         try { cleanupArchivedSession(entry.sessionId, 'session.orphaned') } catch { /* best effort */ }
       }
@@ -1548,6 +1635,7 @@ export function apply(ctx, config = {}) {
   ctx.on('agent/created', async ({ agent }) => {
     await setupAgent(agent)
     reconcileCollabRegistry(agent.id)
+    void hydrateDirectory()
   })
   ctx.on('agent/disposed', ({ agent }) => {
     sandboxDeliveryRoots.delete(agent.id)
@@ -1557,11 +1645,13 @@ export function apply(ctx, config = {}) {
     disposePrompt(agent.id)
   })
   ctx.on('agent-preset/selected', async (sessionId, selected) => {
+    sessionDirectory.updatePreset(sessionId, selected)
     if (COLLAB_PRESETS.has(selected)) {
       const agent = ctx.agents.get(sessionId)
       if (agent !== undefined) await setupAgent(agent, { force: true, preset: selected })
       return
     }
+    cleanupArchivedSession(sessionId, 'session.preset.changed')
     collabSessions.delete(sessionId)
     sessionPresets.delete(sessionId)
     disposePrompt(sessionId)
@@ -1584,7 +1674,7 @@ export function apply(ctx, config = {}) {
     if (entry === undefined) return
     const title = event.data?.title
     if (typeof title === 'string' && title.length > 0) {
-      registry.upsert({ ...entry, title, updatedAt: Date.now() })
+      sessionDirectory.updateTitle(session.id, title, event.seq)
     }
   })
 

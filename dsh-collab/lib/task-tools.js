@@ -9,7 +9,7 @@ export function createTaskTools({
   ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
   sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
   effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
-  requireSelf, turnForCall, collabSessions, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
+  requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
   clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
 }) {
   const taskTools = [
@@ -28,8 +28,8 @@ export function createTaskTools({
         const lines = [`supervisor: ${self.sessionId}`, '']
         for (const relationship of relationshipsForSelf) {
           if (relationship.offer !== true) continue
-          const worker = registry.get(relationship.worker)
-          const online = ctx.agents.get(relationship.worker) !== undefined
+          const worker = sessionDirectory.get(relationship.worker)
+          const online = worker?.online === true
           const authorized = auth.isAuthorized(self.sessionId, relationship.worker)
           const active = tasks.activeCount(relationship.worker)
           const capability = effectiveCapability(relationship)
@@ -240,7 +240,7 @@ export function createTaskTools({
       when: ({ agent }) => collabSessions.has(agent.id) && !isSupervisorSession(agent.id),
       execute: async (args, exec) => {
         const self = requireSelf(exec)
-        const eligible = registry.list()
+        const eligible = sessionDirectory.list()
           .filter(entry => entry.preset === SUPERVISOR && auth.isAuthorized(self.sessionId, entry.sessionId))
         if (eligible.length === 0) {
           throw new Error('no authorized supervisor; authorize a supervisor pair in the authorization page first')

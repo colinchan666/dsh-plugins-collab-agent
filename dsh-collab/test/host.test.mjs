@@ -1111,6 +1111,47 @@ test('archiving a collaboration session removes its grants and relationships', a
     assert.equal(doctor().relationships, 0)
     assert.equal(doctor().invalidGrants, 0)
     assert.equal(doctor().grants, 0)
+    const registryFile = path.join(root, 'registry.json')
+    assert.equal(JSON.parse(fs.readFileSync(registryFile, 'utf8')).sessions[B].archived, true)
+    await harness.emit('workspace/session-unarchiving', { sessionId: B })
+    assert.equal(JSON.parse(fs.readFileSync(registryFile, 'utf8')).sessions[B].archived, false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the authorization snapshot exposes the complete collaboration directory', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-directory-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const one = harness.makeAgent(B, PRESET)
+    const two = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, one, two]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const admin = harness.ctx.get('collabAdmin')
+    const snapshot = admin.listAuth()
+    assert.deepEqual(snapshot.sessions.map(entry => entry.sessionId).sort(), [A, B, D].sort())
+    assert.equal(snapshot.sessions.every(entry => entry.archived === false), true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('changing a session away from a collaboration preset removes its registry entry', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-preset-change-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
+    assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8')).sessions[A])
+    await harness.emit('agent-preset/selected', A, 'standard')
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8')).sessions[A], undefined)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

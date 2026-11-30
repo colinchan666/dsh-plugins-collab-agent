@@ -81,6 +81,7 @@ window.__ModuleLoader__.load({
       'panel.confirmRevoke': '确认撤销',
       'panel.refresh': '刷新',
       'panel.loading': '加载中…',
+      'panel.metadataUnavailable': '会话元数据尚未就绪，暂不可选择',
       'panel.selectTwo': '请选择两个协同会话。',
       'panel.authorizedNotice': '双方已授权。',
       'panel.revokedNotice': '已撤销双方授权。',
@@ -211,6 +212,7 @@ window.__ModuleLoader__.load({
       'panel.confirmRevoke': 'Confirm revoke',
       'panel.refresh': 'Refresh',
       'panel.loading': 'Loading…',
+      'panel.metadataUnavailable': 'Session metadata is not ready yet',
       'panel.selectTwo': 'Select exactly two collab sessions.',
       'panel.noControl': 'Open a collab session first.',
       'panel.authorizedNotice': 'Both sides authorized.',
@@ -324,6 +326,49 @@ window.__ModuleLoader__.load({
       const values = summary.projectionValues ?? state?.projectionsBySession?.[summary.id]?.values
       const preset = values?.agentPreset
       return preset === 'collab' || preset === 'supervisor'
+    }
+
+    const collabDirectoryStore = {
+      records: new Map(),
+      listeners: new Set(),
+      version: 0,
+      subscribe: listener => {
+        collabDirectoryStore.listeners.add(listener)
+        return () => collabDirectoryStore.listeners.delete(listener)
+      },
+      getVersion: () => collabDirectoryStore.version,
+      get: id => collabDirectoryStore.records.get(id),
+      list: () => [...collabDirectoryStore.records.values()],
+      applySnapshot: (entries) => {
+        let changed = false
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          if (typeof entry?.sessionId !== 'string' || (entry.preset !== 'collab' && entry.preset !== 'supervisor')) continue
+          const next = {
+            sessionId: entry.sessionId,
+            title: typeof entry.title === 'string' && entry.title.length > 0 ? entry.title : null,
+            preset: entry.preset,
+            archived: entry.archived === true,
+            online: entry.online === true,
+          }
+          const previous = collabDirectoryStore.records.get(next.sessionId)
+          if (previous?.title === next.title && previous?.preset === next.preset && previous?.archived === next.archived) continue
+          collabDirectoryStore.records.set(next.sessionId, next)
+          changed = true
+        }
+        if (changed) {
+          collabDirectoryStore.version += 1
+          for (const listener of collabDirectoryStore.listeners) listener()
+        }
+      },
+    }
+
+    function collabSessionSummaries(state, preset) {
+      return (state?.ids ?? [])
+        .map(id => state.byId[id])
+        .filter(summary => summary !== undefined
+          && summary.origin !== 'subagent'
+          && isCollabSummary(summary, state)
+          && (preset === undefined || (summary.projectionValues ?? state.projectionsBySession?.[summary.id]?.values)?.agentPreset === preset))
     }
 
     const CSS = [
@@ -549,6 +594,7 @@ window.__ModuleLoader__.load({
       '.dsh-collab-auth-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:8px;margin-top:2px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
       '.dsh-collab-auth-hint{flex:1 1 180px;min-width:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
       '.dsh-collab-auth-muted{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0}',
+      '.dsh-collab-auth-row[data-metadata-ready="false"]{opacity:.45;cursor:not-allowed}',
       '.dsh-collab-auth-row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;min-width:0}',
       '.dsh-collab-auth-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
       '.dsh-collab-auth-row input{flex:none;margin:0;accent-color:var(--dsw-alias-brand-primary)}',
@@ -590,12 +636,18 @@ window.__ModuleLoader__.load({
     function CollabAuthPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessions = props.useSessions(selectSnapshot)
-      const roots = (sessions?.ids ?? [])
-        .map(id => sessions.byId[id])
-        .filter(summary => summary !== undefined && summary.origin !== 'subagent' && isCollabSummary(summary, sessions))
-      const sorted = [...roots].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+      const titleOf = id => sessions?.byId?.[id]?.displayTitle ?? shortId(id)
       const [pairs, setPairs] = React.useState([])
       const [pendingGrants, setPendingGrants] = React.useState([])
+      const [directorySessions, setDirectorySessions] = React.useState([])
+      const [directoryReady, setDirectoryReady] = React.useState(false)
+      const roots = directorySessions.map(entry => ({
+        id: entry.sessionId,
+        displayTitle: entry.title ?? shortId(entry.sessionId),
+        preset: entry.preset,
+        metadataReady: entry.metadataReady === true,
+      }))
+      const sorted = [...roots].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const [activeTab, setActiveTab] = React.useState('pairs')
       const [selected, setSelected] = React.useState([])
       const [loading, setLoading] = React.useState(false)
@@ -604,8 +656,6 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [confirmRevoke, setConfirmRevoke] = React.useState(null)
 
-      const titleOf = id => sessions?.byId?.[id]?.displayTitle ?? shortId(id)
-      const presetOf = id => (sessions?.byId?.[id]?.projectionValues ?? sessions?.projectionsBySession?.[id]?.values)?.agentPreset
 
       const run = async (operation) => {
         const result = await operation()
@@ -626,6 +676,9 @@ window.__ModuleLoader__.load({
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setPairs(next.pairs)
           setPendingGrants(next.pending)
+          setDirectorySessions(next.sessions ?? [])
+          setDirectoryReady(next.ready === true)
+          collabDirectoryStore.applySnapshot(next.sessions)
         } catch (failure) {
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setError(`${t('panel.error')}: ${failure instanceof Error ? failure.message : String(failure)}`)
@@ -639,6 +692,11 @@ window.__ModuleLoader__.load({
         const onChanged = () => { void loadSnapshot(false) }
         window.addEventListener('dsh-collab-auth-changed', onChanged)
         return () => { window.removeEventListener('dsh-collab-auth-changed', onChanged) }
+      }, [])
+
+      React.useEffect(() => {
+        const timer = window.setInterval(() => { void loadSnapshot(false) }, 3000)
+        return () => window.clearInterval(timer)
       }, [])
 
       const rootIds = sorted.map(summary => summary.id).join('|')
@@ -784,22 +842,27 @@ window.__ModuleLoader__.load({
         },
       }, confirmRevoke === `pending:${grant.from}|${grant.to}` ? t('panel.confirmRevoke') : t('panel.revoke'))))
 
-      const sessionRows = sorted.length === 0
+      const sessionRows = directoryReady === false
+        ? [h('p', { key: 'loading', className: 'dsh-collab-auth-muted' }, t('panel.loading'))]
+        : sorted.length === 0
         ? [h('p', { key: 'empty', className: 'dsh-collab-auth-muted' }, t('panel.emptySessions'))]
         : sorted.map(summary => h('label', {
             key: summary.id,
             className: 'dsh-collab-auth-row',
-            'data-collab-preset': presetOf(summary.id) ?? '',
+            'data-collab-preset': summary.preset ?? '',
+            'data-metadata-ready': summary.metadataReady ? 'true' : 'false',
+            title: summary.metadataReady ? undefined : t('panel.metadataUnavailable'),
           },
           h('input', {
             type: 'checkbox',
             checked: selected.includes(summary.id),
+            disabled: !summary.metadataReady,
             onChange: () => toggle(summary.id),
           }),
           h('span', { className: 'dsh-collab-auth-title-cell' }, summary.displayTitle),
           h('code', { className: 'dsh-collab-auth-id' }, shortId(summary.id)),
-          typeof presetOf(summary.id) === 'string' && presetOf(summary.id).length > 0
-            ? h('span', { className: 'dsh-collab-auth-badge' }, presetOf(summary.id))
+          typeof summary.preset === 'string' && summary.preset.length > 0
+            ? h('span', { className: 'dsh-collab-auth-badge' }, summary.preset)
             : null,
           summary.running ? h('span', { className: 'dsh-collab-auth-dot', title: t('panel.running') }) : null))
 
@@ -1568,9 +1631,12 @@ window.__ModuleLoader__.load({
       const [requestPage, setRequestPage] = React.useState(0)
       const [selectedRequestId, setSelectedRequestId] = React.useState(null)
       const chat = typeof props.useChat === 'function' ? props.useChat(snapshot => snapshot) : undefined
+      const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
+      React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
+      const titleOf = id => collabDirectoryStore.get(id)?.title ?? undefined
 
-      const load = async () => {
-        setLoading(true)
+      const load = async (showLoading = true) => {
+        if (showLoading) setLoading(true)
         setError(null)
         try {
           const result = await props.panel(props.sessionId, 'board', {})
@@ -1583,7 +1649,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      React.useEffect(() => { void load() }, [props.sessionId])
+      React.useEffect(() => {
+        void load()
+        const timer = window.setInterval(() => { void load(false) }, 3000)
+        return () => window.clearInterval(timer)
+      }, [props.sessionId])
 
       React.useEffect(() => {
         const reload = (event) => {
@@ -1631,8 +1701,10 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const workers = data?.workers ?? []
-      const linked = (data?.relationships ?? []).filter(rel => rel.offer === true)
+      const workers = (data?.workers ?? [])
+      const linked = (data?.relationships ?? [])
+        .filter(rel => rel.offer === true)
+        .map(rel => ({ ...rel, workerTitle: titleOf(rel.worker) }))
       const available = workers.filter(entry => !linked.some(rel => rel.worker === entry.sessionId))
       const subtasks = data?.tasks ?? []
       const parentTasks = data?.tasks ?? []
@@ -1742,8 +1814,13 @@ window.__ModuleLoader__.load({
         loading ? h('p', { className: 'dsh-collab-board-muted' }, t('board.loading')) : null,
         mode === 'workers'
           ? h(React.Fragment, null,
+              data?.ready === false
+                ? h('p', { className: 'dsh-collab-board-muted' }, t('board.loading'))
+                : null,
               h('section', { className: 'dsh-collab-board-section' },
-                h('h3', { className: 'dsh-collab-board-section-title' }, t('board.workers')),
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.workers')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(linked.length))),
                 linked.length === 0
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyWorkers'))
                   : linked.map(rel => h('div', {
@@ -1774,12 +1851,14 @@ window.__ModuleLoader__.load({
                       onKeyDown: (event) => { event.stopPropagation() },
                     }, t('board.unlink'))))),
               h('section', { className: 'dsh-collab-board-section' },
-                h('h3', { className: 'dsh-collab-board-section-title' }, t('board.available')),
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.available')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(available.length))),
                 available.length === 0
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyAvailable'))
                   : available.map(entry => h('div', { key: entry.sessionId, className: 'dsh-collab-board-row' },
                       h('span', { className: 'dsh-collab-board-row-main' },
-                        entry.capability?.name ?? entry.title ?? shortId(entry.sessionId),
+                        entry.capability?.name ?? entry.title ?? titleOf(entry.sessionId) ?? shortId(entry.sessionId),
                         typeof entry.capability?.description === 'string' && entry.capability.description.trim().length > 0
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
@@ -1817,7 +1896,7 @@ window.__ModuleLoader__.load({
                           h('span', { className: 'dsh-collab-board-row-main' },
                             request.title,
                             request.reason === undefined ? null : h('span', { className: 'dsh-collab-board-muted' }, ` · ${request.reason}`)),
-                          h('code', { className: 'dsh-collab-board-id' }, request.requesterTitle ?? shortId(request.requester)),
+                          h('code', { className: 'dsh-collab-board-id' }, titleOf(request.requester)),
                           h('span', { className: 'dsh-collab-board-status' }, statusText(request.status))))),
                       requestPageCount > 1
                         ? h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
@@ -1842,7 +1921,7 @@ window.__ModuleLoader__.load({
                       h('h3', { className: 'dsh-collab-board-section-title' }, selectedRequest.title),
                       h('span', { className: 'dsh-collab-board-status' }, statusText(selectedRequest.status))),
                     h('p', { className: 'dsh-collab-board-muted' },
-                      `${t('board.requester')}: ${selectedRequest.requesterTitle ?? shortId(selectedRequest.requester)}`),
+                      `${t('board.requester')}: ${titleOf(selectedRequest.requester)}`),
                     selectedParentTask === null
                       ? h('p', { className: 'dsh-collab-board-muted' }, t('board.noLinkedTask'))
                       : h(React.Fragment, null,
@@ -1868,7 +1947,7 @@ window.__ModuleLoader__.load({
                               },
                                 h('span', { className: 'dsh-collab-board-row-main' }, task.title),
                                 h('span', { className: 'dsh-collab-board-status' }, t('board.subtask')),
-                                h('code', { className: 'dsh-collab-board-id' }, ` ${t('board.worker')}: ${task.workerTitle ?? shortId(task.worker ?? '-')}`),
+                                h('code', { className: 'dsh-collab-board-id' }, ` ${t('board.worker')}: ${titleOf(task.worker)}`),
                                 h('span', { className: 'dsh-collab-board-locate', 'aria-hidden': 'true' }, '↗'),
                                 h('span', { className: 'dsh-collab-board-status' }, statusText(task.status))))),
         )))
@@ -2010,6 +2089,11 @@ window.__ModuleLoader__.load({
         const chip = document.querySelector('button[class*="_seat"]')?.textContent ?? ''
         const enabled = preset === 'supervisor' || chip.includes('超级会话') || chip.includes('Supervisor')
         props.setSupervisorGuide(enabled)
+        Promise.resolve(props.loadDirectory?.()).then(snapshot => {
+          if (snapshot !== undefined && snapshot !== null && snapshot.ok !== false) {
+            collabDirectoryStore.applySnapshot(snapshot.sessions)
+          }
+        }).catch(() => {})
         return () => props.setSupervisorGuide(false)
       }, [preset, main?.id])
       return null
@@ -2267,7 +2351,12 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'collab-supervisor-guide-bridge',
-          inject: () => ({ setSupervisorGuide }),
+          inject: () => ({
+            setSupervisorGuide,
+            loadDirectory: () => ctx.remote.collabAuth === undefined
+              ? Promise.resolve(undefined)
+              : ctx.remote.collabAuth.list(),
+          }),
         }, CollabSupervisorGuideBridge))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({

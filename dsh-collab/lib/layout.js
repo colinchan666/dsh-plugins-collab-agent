@@ -260,14 +260,14 @@ export class SessionRegistry {
     const sessions = raw !== null && typeof raw === 'object' && raw.sessions !== null && typeof raw.sessions === 'object'
       ? raw.sessions
       : {}
-    this.state = { version: 1, sessions }
+    this.state = { version: 1, sessions, ignored: Array.isArray(raw?.ignored) ? raw.ignored : [] }
     this.stamp = stamp
     return this.state
   }
 
   write(state) {
     this.state = state
-    writeJson(this.file, { version: 1, sessions: state.sessions })
+    writeJson(this.file, { version: 1, sessions: state.sessions, ignored: state.ignored ?? [] })
     this.stamp = fileStamp(this.file)
   }
 
@@ -287,6 +287,32 @@ export class SessionRegistry {
       this.state = undefined
       const state = this.read()
       state.sessions[entry.sessionId] = { ...state.sessions[entry.sessionId], ...entry }
+      state.ignored = (state.ignored ?? []).filter(id => id !== entry.sessionId)
+      this.write(state)
+    })
+  }
+
+  ignoreMany(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); state.ignored = [...new Set([...(state.ignored ?? []), ...sessionIds])]; this.write(state) })
+  }
+
+  unignore(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); const drop = new Set(sessionIds); state.ignored = (state.ignored ?? []).filter(id => !drop.has(id)); this.write(state) })
+  }
+
+  removeMany(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); for (const id of sessionIds) delete state.sessions[id]; this.write(state) })
+  }
+
+  ignore(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => {
+      this.state = undefined
+      const state = this.read()
+      state.ignored = [...new Set([...(state.ignored ?? []), ...sessionIds])]
       this.write(state)
     })
   }
@@ -315,6 +341,7 @@ export class SessionRegistry {
       const discoveredIds = new Set()
       for (const entry of entries) {
         if (!entry.isDirectory() || !isSessionId(entry.name)) continue
+        if ((state.ignored ?? []).includes(entry.name)) continue
         const workdir = path.join(sessionsDir, entry.name)
         const meta = readJson(path.join(workdir, 'session.json'))
         if (meta === undefined || meta.sessionId !== entry.name) continue
@@ -322,7 +349,13 @@ export class SessionRegistry {
         discoveredIds.add(entry.name)
         const existing = state.sessions[entry.name]
         if (existing === undefined) {
-          state.sessions[entry.name] = { ...meta, workdir }
+          state.sessions[entry.name] = {
+            sessionId: entry.name,
+            workdir,
+            originalCwd: meta.originalCwd,
+            createdAt: meta.createdAt,
+            updatedAt: meta.updatedAt,
+          }
           discovered += 1
           changed = true
           continue
@@ -331,12 +364,11 @@ export class SessionRegistry {
         // while preserving the live title maintained by session events.
         const next = {
           ...existing,
-          preset: meta.preset,
           originalCwd: typeof meta.originalCwd === 'string' ? meta.originalCwd : existing.originalCwd,
           workdir,
           updatedAt: typeof meta.updatedAt === 'number' ? meta.updatedAt : existing.updatedAt,
         }
-        if (next.preset !== existing.preset || next.originalCwd !== existing.originalCwd || next.workdir !== existing.workdir) {
+        if (next.originalCwd !== existing.originalCwd || next.workdir !== existing.workdir) {
           state.sessions[entry.name] = next
           changed = true
         }

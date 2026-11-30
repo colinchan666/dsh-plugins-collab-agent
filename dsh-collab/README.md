@@ -399,21 +399,40 @@ timestamps, and hashes; keep the field names and JSON types.
   "sessions": {
     "session-11111111-1111-4111-8111-111111111111": {
       "sessionId": "session-11111111-1111-4111-8111-111111111111",
-      "preset": "collab",
       "originalCwd": "/Users/me/project",
       "workdir": "/Users/me/project/.dsh-collab/sessions/session-11111111-1111-4111-8111-111111111111",
-      "title": "Worker A",
       "createdAt": 1760000000000,
       "updatedAt": 1760000000000
     }
-  }
+  },
+  "ignored": []
 }
 ```
 
-- `preset` is `collab` or `supervisor`.
+- `title` and `preset` are **not** stored here. `SessionDirectory` resolves
+  them from `sessionQuery` / the session log. `preset` in the log is the
+  committed selection; `SessionHeader.agentPreset` is only a creation
+  fallback.
 - `sessionId` must be a real `session-<uuid>` id.
+- `ignored` is a tombstone list for historical sessions pruned from the
+  registry so `scanWorkspaces` does not re-add them. Opening such a session
+  removes its tombstone and registers it again.
 - This file is a derived index. Resetting it is usually safe; sessions are
-  rediscovered from `<workspace>/.dsh-collab/sessions/`.
+  rediscovered from `<workspace>/.dsh-collab/sessions/`, except ids in
+  `ignored`.
+
+#### Session directory readiness
+
+`SessionDirectory` resolves `title` and `preset` from `sessionQuery` / the
+session log and caches the result. Until one entry is hydrated:
+
+- the authorization row remains visible but is disabled;
+- its checkbox is disabled;
+- hovering the row explains that the metadata is not ready yet.
+
+The board shows `board.loading` until the Host directory reports `ready`.
+Failed entries stay `metadataReady: false` and are retried when the
+authorization snapshot is refreshed or the page polls again.
 
 #### authorization.json
 
@@ -707,3 +726,24 @@ asserts that the tasks and registration tabs are seeded.
   `cordis.patch.yml` from the installed `dsh-web-app/presets/standard.patch.yml`.
 - The plugin accepts an optional `registryPath` in its row config but does not
   declare a `Config` schema.
+
+
+## Release notes
+
+Every release must add its change notes on the `release-vX.Y.Z` branch before
+publishing.
+
+Required steps:
+
+1. create `release-vX.Y.Z` from the merged `main`;
+2. bump the package/API versions on that branch;
+3. add or update the release change description in the branch
+   (for example `RELEASE.md` or the release body);
+4. run unit and gated browser tests;
+5. stage the npm packages;
+6. publish after review;
+7. create the `vX.Y.Z` tag only after publish succeeds.
+
+Do not bump versions or publish from a feature/fix branch. Do not open a
+separate PR from the release branch back to `main`; `main` already contains
+the merged source changes.
