@@ -1,10 +1,12 @@
 # DSH Collab Sessions
 
+[English](./README.md) | [简体中文](./README.zh-CN.md)
+
 A DeepSeek Harness plugin for **collaboration between sessions**:
 
 - a **Collab** entry in the left sidebar's New-session row;
-- two bundled Agent presets: **协同会话 (Collab session)** and
-  **超级会话 (Supervisor session)**;
+- two bundled Agent presets: **Collaboration session** and
+  **Supervisor session**;
 - per-session working directories under `.dsh-collab/sessions/<sessionId>/`;
 - authenticated peer messaging, gated by **bilateral human authorization**;
 - supervisor/worker task coordination with parent **tasks** and worker
@@ -22,10 +24,10 @@ button uses. It does not create a new Workspace per session.
 | Session identity | Host `session-<uuid>` id, also stored in `session.json` |
 | Working layout | Per-session `private/`, `comm/`, and `session.json`; no new Workspace |
 | Messaging | HMAC-authenticated `collab_send` / `collab_inbox` between collab sessions |
-| Authorization | Both directions must be granted in **协同授权 / Collab access** |
+| Authorization | Both directions must be granted in **Collaboration authorization** |
 | Task model | A request becomes a task; a supervisor assigns subtasks to workers |
 | Delivery | Workers publish under `shared/<taskId>/artifacts`; requester gets an opaque manifest |
-| Boards | **任务列表** and **注册中心** in the supervisor's right sidebar |
+| Boards | **Task list** and **Registration center** in the supervisor's right sidebar |
 | Preset visibility | Collab presets are hidden from ordinary New-session menus; DSH core locks preset changes after the first turn |
 | Windows | Uses PowerShell instead of Bash; per-session OS sandbox is disabled and the collaboration guard remains the boundary |
 
@@ -105,7 +107,7 @@ Both should print `0.0.15`.
 
 3. Completely quit and reopen DSH.
 
-4. Open a Workspace and use the sidebar's **协同会话** / **超级会话** entries.
+4. Open a Workspace and use the sidebar's **Collaboration session** / **Supervisor session** entries.
 
 If the npm scope is not owned by the publishing account, rename both packages
 and the patch rows before publishing; scoped npm packages require access to the
@@ -176,11 +178,11 @@ enough for Host and client changes.
 ### 4. Verify the installation
 
 1. Open a Workspace.
-2. Open the left sidebar's New-session dropdown and choose **协同会话** or
-   **超级会话**.
-3. Open the right sidebar once; a supervisor session seeds **任务列表** and
-   **注册中心**.
-4. Open **协同授权 / Collab access** and authorize a pair.
+2. Open the left sidebar's New-session dropdown and choose **Collaboration session** or
+   **Supervisor session**.
+3. Open the right sidebar once; a supervisor session seeds **Task list** and
+   **Registration center**.
+4. Open **Collaboration authorization** and authorize a pair.
 5. Create and switch Workspaces while a collab session is active; the new
    Workspace blank should keep the collab preset.
 

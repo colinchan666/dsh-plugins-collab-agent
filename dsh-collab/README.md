@@ -49,12 +49,12 @@ communication pair must be authorized explicitly and **bilaterally**: A must
 authorize B and B must authorize A. A single-sided grant is shown as pending
 but does not open the gate.
 
-Open **Collab access** (协同授权) from the left sidebar panel list:
+Open **Collaboration authorization** from the left sidebar panel list:
 
-- **已授权会话对** — pairs where both sides have authorized, with a **Revoke**
+- **Authorized session pairs** — pairs where both sides have authorized, with a **Revoke**
   action for each. One-sided grants appear below them as pending until the
   other side grants too.
-- **协同会话** — every collaboration session. Select exactly two and click
+- **Collaboration session** — every collaboration session. Select exactly two and click
   **Authorize both sides**.
 
 The gate is enforced on both sides: `collab_send` requires both directional
@@ -108,9 +108,9 @@ turn. Use it for a role ("you are the reviewer") and hard constraints ("never
 edit files; answer in Chinese"). It is per session and persists in the session's
 `session.json` across resumes.
 
-The only UI entry point is the collaboration session row's **更多 / More**
+The only UI entry point is the collaboration session row's **More**
 menu in the left sidebar (also available by right-clicking the row) →
-**设置会话提示词**. The session-header More menu and the new-session hero chip
+**Set session prompt**. The session-header More menu and the new-session hero chip
 do not expose this editor.
 
 The editor loads the current text, saves it, and the next turn picks it up.
@@ -123,22 +123,22 @@ The Host command is also available:
 
 ## Supervisor sessions
 
-The Collab button is a dropdown with **协同会话** and **超级会话**. A supervisor
+The Collab button is a dropdown with **Collaboration session** and **Supervisor session**. A supervisor
 session is a coordination-only preset: no shell, files, office, web, or edit
 tools. It uses task tools to plan/assign/verify; workers execute.
 
 - **Open the boards**: use DSH’s original right-sidebar expand button. For a
   supervisor session the right sidebar is seeded with three tabs: **start**
-  (DSH’s default guide), **任务列表** (received requests, tasks, and subtasks),
-  and **注册中心** (offered workers on top, collaboration sessions not offered
+  (DSH’s default guide), **Task list** (received requests, tasks, and subtasks),
+  and **Registration center** (offered workers on top, collaboration sessions not offered
   on the bottom). Other session types keep only the default start tab.
-- **Registering** a worker is an **Offer** action in the 注册 tab; it writes the
+- **Registering** a worker is an **Offer** action in the Register tab; it writes the
   `offer` relationship and authorizes the supervisor↔worker pair.
 - **Capabilities are live**: name/description are derived from the worker’s
-  current title and base prompt every time a supervisor or the 注册 tab reads
+  current title and base prompt every time a supervisor or the Register tab reads
   them, so changing a base prompt never leaves a stale registration snapshot.
-  The tab marks a changed capability; **固定当前** pins the current text as a
-  human override, and **使用实时** returns to live derivation.
+  The tab marks a changed capability; **Pin current** pins the current text as a
+  human override, and **Use live** returns to live derivation.
 - **Supervisor rule**: call `collab_capabilities` immediately before
   decomposition; it reports `source=live|override`, `version`, and
   `changed=yes|no`. Task assignment records the capability version used.
@@ -233,7 +233,7 @@ tools. It uses task tools to plan/assign/verify; workers execute.
 
 Supervisor sessions expose their task/capability tabs when the right sidebar is
 opened. The plugin does not force the sidebar open or steal the active tab; it
-seeds **start**, **任务**, and **注册** once on each collapse-to-expand
+seeds **Start**, **Tasks**, and **Register** once on each collapse-to-expand
 transition. Board, base-prompt, and link actions use the authorization Remote
 (`collabAuth.panel`) rather than slash-command execution, so reading the board
 does not add command rows to the conversation. The authorization Remote is a
@@ -249,7 +249,7 @@ silently broaden access.
 ## Copy session name
 
 Every named session row has a copy action in its hover strip, and the session
-right-click menu has **复制会话名 / Copy session name**. The action copies the
+right-click menu has **Copy session name**. The action copies the
 display name to the clipboard and briefly marks the button as copied.
 
 ## Diagnostics
@@ -351,7 +351,7 @@ That backup is the **bad** file, not a clean backup. Do not restore it blindly.
    |---|---|
    | `registry.json` | Collaboration sessions reappear; if not, the plugin rescans the workspace `.dsh-collab` directories. |
    | `authorization.json` | Re-authorize pairs in **Collab access** if grants are gone. |
-   | `relationships.json` | Re-offer workers in the supervisor's **注册** tab. |
+   | `relationships.json` | Re-offer workers in the supervisor's **Register** tab. |
    | `tasks.json` | Task board shows the desired tasks/subtasks; delivery artifacts remain on disk. |
    | `requests.json` | Requester and supervisor can list the requests that still exist. |
    | `notices.json` | Pending wake-ups may be gone; the task/request stores remain authoritative. |
@@ -665,7 +665,7 @@ asserts that the tasks and registration tabs are seeded.
 ## Usage
 
 1. Open the Workspace you want the collab session in.
-2. Click **New collab session** / **新建协同会话** directly below the sidebar's
+2. Click **New collab session** / **New collaboration session** directly below the sidebar's
    New session button (the same rounded 38px shape; icon-only in the collapsed
    rail).
 3. The new Session opens in that Workspace; its working directory is the
