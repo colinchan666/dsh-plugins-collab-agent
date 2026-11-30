@@ -336,6 +336,7 @@ window.__ModuleLoader__.load({
       records: new Map(),
       listeners: new Set(),
       version: 0,
+      ready: false,
       subscribe: listener => {
         collabDirectoryStore.listeners.add(listener)
         return () => collabDirectoryStore.listeners.delete(listener)
@@ -343,8 +344,9 @@ window.__ModuleLoader__.load({
       getVersion: () => collabDirectoryStore.version,
       get: id => collabDirectoryStore.records.get(id),
       list: () => [...collabDirectoryStore.records.values()],
-      applySnapshot: (entries) => {
+      applySnapshot: (entries, ready = false) => {
         let changed = false
+        const nextRecords = new Map()
         for (const entry of Array.isArray(entries) ? entries : []) {
           if (typeof entry?.sessionId !== 'string' || (entry.preset !== 'collab' && entry.preset !== 'supervisor')) continue
           const next = {
@@ -356,9 +358,12 @@ window.__ModuleLoader__.load({
           }
           const previous = collabDirectoryStore.records.get(next.sessionId)
           if (previous?.title === next.title && previous?.preset === next.preset && previous?.archived === next.archived) continue
-          collabDirectoryStore.records.set(next.sessionId, next)
-          changed = true
+          nextRecords.set(next.sessionId, next)
+          if (collabDirectoryStore.records.get(next.sessionId)?.title !== next.title || collabDirectoryStore.records.get(next.sessionId)?.preset !== next.preset) changed = true
         }
+        changed = changed || nextRecords.size !== collabDirectoryStore.records.size
+        collabDirectoryStore.records = nextRecords
+        if (ready !== collabDirectoryStore.ready) { collabDirectoryStore.ready = ready; changed = true }
         if (changed) {
           collabDirectoryStore.version += 1
           for (const listener of collabDirectoryStore.listeners) listener()
@@ -681,12 +686,7 @@ window.__ModuleLoader__.load({
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setPairs(next.pairs)
           setPendingGrants(next.pending)
-          if (next.directoryVersion !== directoryVersionRef.current) {
-            directoryVersionRef.current = next.directoryVersion
-            setDirectorySessions(next.sessions ?? [])
-            setDirectoryReady(next.ready === true)
-          }
-          collabDirectoryStore.applySnapshot(next.sessions)
+          collabDirectoryStore.applySnapshot(next.sessions, next.ready === true)
         } catch (failure) {
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setError(`${t('panel.error')}: ${failure instanceof Error ? failure.message : String(failure)}`)
@@ -1906,7 +1906,7 @@ window.__ModuleLoader__.load({
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyAvailable'))
                   : available.map(entry => h('div', { key: entry.sessionId, className: 'dsh-collab-board-row' },
                       h('span', { className: 'dsh-collab-board-row-main' },
-                        entry.capability?.name ?? entry.title ?? titleOf(entry.sessionId) ?? shortId(entry.sessionId),
+                        entry.capability?.name ?? titleOf(entry.sessionId) ?? shortId(entry.sessionId),
                         typeof entry.capability?.description === 'string' && entry.capability.description.trim().length > 0
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
@@ -2161,7 +2161,7 @@ window.__ModuleLoader__.load({
         props.setSupervisorGuide(enabled)
         Promise.resolve(props.loadDirectory?.()).then(snapshot => {
           if (snapshot !== undefined && snapshot !== null && snapshot.ok !== false) {
-            collabDirectoryStore.applySnapshot(snapshot.sessions)
+            collabDirectoryStore.applySnapshot(snapshot.sessions, snapshot.ready === true)
           }
         }).catch(() => {})
         return () => props.setSupervisorGuide(false)
