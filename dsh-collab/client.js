@@ -118,6 +118,8 @@ window.__ModuleLoader__.load({
       'board.emptyAvailable': '没有可 offer 的协同会话。',
       'board.tasks': '子任务',
       'board.projects': '任务',
+      'board.schedule': '调度过程',
+      'board.close': '关闭',
       'board.parentTask': '任务',
       'board.subtask': '子任务',
       'board.add': '登记功能会话',
@@ -246,6 +248,8 @@ window.__ModuleLoader__.load({
       'board.emptyAvailable': 'No collaboration sessions available to offer.',
       'board.tasks': 'Subtasks',
       'board.projects': 'Tasks',
+      'board.schedule': 'Scheduling history',
+      'board.close': 'Close',
       'board.parentTask': 'Task',
       'board.subtask': 'Subtask',
       'board.add': 'Register worker',
@@ -1574,6 +1578,8 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-section-title{margin:0;font-size:12px;font-weight:600}',
       '.dsh-collab-board-muted{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;margin:0}',
       '.dsh-collab-board-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;min-width:0}',
+      '.dsh-collab-task-modal-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;padding:24px}',
+      '.dsh-collab-task-modal{width:min(760px,100%);max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:18px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 20px 60px rgba(0,0,0,.24)}',
       '.dsh-collab-board-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
       '.dsh-collab-board-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));outline:0.5px solid var(--dsw-alias-border-l2);outline-offset:-0.5px}',
       '.dsh-collab-board-row[data-clickable="true"]{cursor:pointer}',
@@ -1634,6 +1640,7 @@ window.__ModuleLoader__.load({
       const noticeTimerRef = React.useRef(null)
       const [requestPage, setRequestPage] = React.useState(0)
       const [selectedRequestId, setSelectedRequestId] = React.useState(null)
+      const [selectedTaskId, setSelectedTaskId] = React.useState(null)
       const chat = typeof props.useChat === 'function' ? props.useChat(snapshot => snapshot) : undefined
       const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
       React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
@@ -1800,6 +1807,42 @@ window.__ModuleLoader__.load({
         window.setTimeout(() => { if (!settled) setError(t('board.notFound')) }, 3000)
       }
 
+      const selectedTask = parentTasks.find(task => task.id === selectedTaskId) ?? null
+      const selectedTaskSubtasks = selectedTask === null
+        ? []
+        : subtasks.filter(task => task.taskId === selectedTask.id).sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0))
+      const taskModal = selectedTask === null ? null : h('div', {
+        className: 'dsh-collab-task-modal-backdrop',
+        onClick: () => setSelectedTaskId(null),
+      },
+        h('section', {
+          className: 'dsh-collab-task-modal',
+          role: 'dialog',
+          'aria-modal': 'true',
+          onClick: event => event.stopPropagation(),
+        },
+          h('div', { className: 'dsh-collab-board-head' },
+            h('h3', { className: 'dsh-collab-board-section-title' }, selectedTask.title),
+            h('button', {
+              type: 'button',
+              className: 'dsh-collab-board-button',
+              onClick: () => setSelectedTaskId(null),
+            }, t('board.close'))),
+          h('p', { className: 'dsh-collab-board-muted' },
+            `${selectedTask.id} · ${statusText(selectedTask.status)} · ${new Date(selectedTask.createdAt).toLocaleString()}`),
+          h('h4', { className: 'dsh-collab-board-section-title' }, t('board.schedule')),
+          selectedTaskSubtasks.length === 0
+            ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyTasks'))
+            : h('div', { className: 'dsh-collab-auth-list' }, selectedTaskSubtasks.map((subtask, index) => h('div', {
+                key: subtask.id,
+                className: 'dsh-collab-board-row',
+              },
+                h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
+                h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
+                h('span', { className: 'dsh-collab-board-muted' }, titleOf(subtask.worker)),
+                h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
+                h('code', { className: 'dsh-collab-board-id' }, subtask.createdAt === undefined ? '' : new Date(subtask.createdAt).toLocaleTimeString()))))))
+
       const headerActions = []
       headerActions.push(h('button', {
         type: 'button',
@@ -1816,6 +1859,7 @@ window.__ModuleLoader__.load({
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
         notice === null ? null : h('p', { className: 'dsh-collab-board-notice', role: 'status' }, notice),
         loading ? h('p', { className: 'dsh-collab-board-muted' }, t('board.loading')) : null,
+        taskModal,
         mode === 'workers'
           ? h(React.Fragment, null,
               data?.ready === false
@@ -1918,6 +1962,28 @@ window.__ModuleLoader__.load({
                               onClick: () => setRequestPage(page => Math.min(requestPageCount - 1, page + 1)),
                             }, t('board.nextPage')))
                         : null)),
+              h('section', { className: 'dsh-collab-board-section' },
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.projects')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(parentTasks.length))),
+                parentTasks.length === 0
+                  ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyTasks'))
+                  : parentTasks.map(task => h('div', {
+                      key: task.id,
+                      className: 'dsh-collab-board-row',
+                      'data-clickable': 'true',
+                      role: 'button',
+                      tabIndex: 0,
+                      onClick: () => setSelectedTaskId(task.id),
+                      onKeyDown: (event) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return
+                        event.preventDefault()
+                        setSelectedTaskId(task.id)
+                      },
+                    },
+                      h('span', { className: 'dsh-collab-board-row-main' }, task.title),
+                      h('code', { className: 'dsh-collab-board-id' }, task.id),
+                      h('span', { className: 'dsh-collab-board-status' }, statusText(task.status))))),
               selectedRequest === null
                 ? null
                 : h('section', { className: 'dsh-collab-board-section' },
