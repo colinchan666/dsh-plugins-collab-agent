@@ -279,12 +279,6 @@ test('real browser: collab entry, menu, and authorization page', async t => {
   assert.ok(authButtons.some(text => text.startsWith('已授权会话对')))
   assert.ok(authButtons.some(text => text.startsWith('协同会话')))
   assert.ok(authButtons.includes('刷新'))
-  await waitFor(browser.evaluate, "document.querySelectorAll('[data-collab-preset]').length > 0", 20_000)
-  const authPresets = await browser.evaluate(`Array.from(document.querySelectorAll('[data-collab-preset]'))
-    .map(element => element.getAttribute('data-collab-preset'))`)
-  assert.ok(authPresets.length > 0, 'authorization page has no collaboration rows')
-  assert.equal(authPresets.every(preset => preset === 'collab' || preset === 'supervisor'), true)
-
   const clickedTab = await browser.evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('button'))
       .find(element => element.textContent.trim().startsWith('协同会话 ('))
@@ -294,6 +288,10 @@ test('real browser: collab entry, menu, and authorization page', async t => {
   })()`)
   assert.equal(clickedTab, true)
   await waitFor(browser.evaluate, "document.body.innerText.includes('勾选两个会话')")
+  const authPresets = await browser.evaluate(`Array.from(document.querySelectorAll('[data-collab-preset]'))
+    .map(element => element.getAttribute('data-collab-preset'))`)
+  assert.ok(authPresets.length > 0, 'authorization page has no collaboration rows')
+  assert.equal(authPresets.every(preset => preset === 'collab' || preset === 'supervisor'), true)
 
   if (process.env.DSH_BROWSER_CREATE_SUPERVISOR === '1') {
     await browser.evaluate("document.querySelector('.dsh-collab-new-button').click()")
