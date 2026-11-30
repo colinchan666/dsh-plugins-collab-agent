@@ -81,6 +81,7 @@ window.__ModuleLoader__.load({
       'panel.confirmRevoke': '确认撤销',
       'panel.refresh': '刷新',
       'panel.loading': '加载中…',
+      'panel.metadataUnavailable': '会话元数据尚未就绪，暂不可选择',
       'panel.selectTwo': '请选择两个协同会话。',
       'panel.authorizedNotice': '双方已授权。',
       'panel.revokedNotice': '已撤销双方授权。',
@@ -211,6 +212,7 @@ window.__ModuleLoader__.load({
       'panel.confirmRevoke': 'Confirm revoke',
       'panel.refresh': 'Refresh',
       'panel.loading': 'Loading…',
+      'panel.metadataUnavailable': 'Session metadata is not ready yet',
       'panel.selectTwo': 'Select exactly two collab sessions.',
       'panel.noControl': 'Open a collab session first.',
       'panel.authorizedNotice': 'Both sides authorized.',
@@ -592,6 +594,7 @@ window.__ModuleLoader__.load({
       '.dsh-collab-auth-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:8px;margin-top:2px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
       '.dsh-collab-auth-hint{flex:1 1 180px;min-width:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}',
       '.dsh-collab-auth-muted{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;margin:0}',
+      '.dsh-collab-auth-row[data-metadata-ready="false"]{opacity:.45;cursor:not-allowed}',
       '.dsh-collab-auth-row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;min-width:0}',
       '.dsh-collab-auth-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
       '.dsh-collab-auth-row input{flex:none;margin:0;accent-color:var(--dsw-alias-brand-primary)}',
@@ -642,6 +645,7 @@ window.__ModuleLoader__.load({
         id: entry.sessionId,
         displayTitle: entry.title ?? shortId(entry.sessionId),
         preset: entry.preset,
+        metadataReady: entry.metadataReady === true,
       }))
       const sorted = [...roots].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const [activeTab, setActiveTab] = React.useState('pairs')
@@ -846,10 +850,13 @@ window.__ModuleLoader__.load({
             key: summary.id,
             className: 'dsh-collab-auth-row',
             'data-collab-preset': summary.preset ?? '',
+            'data-metadata-ready': summary.metadataReady ? 'true' : 'false',
+            title: summary.metadataReady ? undefined : t('panel.metadataUnavailable'),
           },
           h('input', {
             type: 'checkbox',
             checked: selected.includes(summary.id),
+            disabled: !summary.metadataReady,
             onChange: () => toggle(summary.id),
           }),
           h('span', { className: 'dsh-collab-auth-title-cell' }, summary.displayTitle),

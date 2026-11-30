@@ -292,6 +292,21 @@ export class SessionRegistry {
     })
   }
 
+  ignoreMany(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); state.ignored = [...new Set([...(state.ignored ?? []), ...sessionIds])]; this.write(state) })
+  }
+
+  unignore(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); const drop = new Set(sessionIds); state.ignored = (state.ignored ?? []).filter(id => !drop.has(id)); this.write(state) })
+  }
+
+  removeMany(sessionIds) {
+    if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+    withFileLock(this.file, () => { this.state = undefined; const state = this.read(); for (const id of sessionIds) delete state.sessions[id]; this.write(state) })
+  }
+
   ignore(sessionIds) {
     if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
     withFileLock(this.file, () => {

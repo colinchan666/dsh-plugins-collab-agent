@@ -118,6 +118,7 @@ export function apply(ctx, config = {}) {
     agentPresets: { presetForSession: session => ctx.get('agentPresets')?.presetForSession(session) },
     archivedSessionIds: () => archivedSessionIds(),
     agents: ctx.agents,
+    onPrune: ids => audit.append('session.prune', { ids }),
   })
   const hydrateDirectory = () => {
     const started = Date.now()
@@ -1578,6 +1579,7 @@ export function apply(ctx, config = {}) {
     return undefined
   }
   const restoreCollabRegistry = (sessionId) => {
+    registry.unignore?.([sessionId])
     let entry = registry.get(sessionId)
     if (entry === undefined) {
       try { refreshRegistry() } catch { /* best effort */ }

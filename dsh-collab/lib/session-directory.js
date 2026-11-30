@@ -1,4 +1,4 @@
-/** Canonical session metadata projection for collaboration UIs. */
+/** Canonical session metadata projection. */
 export function createSessionDirectory({
   registry,
   sessions,
@@ -8,62 +8,38 @@ export function createSessionDirectory({
   agentPresets,
   agents,
   isCollabPreset = preset => preset === 'collab' || preset === 'supervisor',
+  onPrune = () => {},
 }) {
   const metadata = new Map()
   let hydrateInFlight = null
   let ready = false
 
-  const cached = sessionId => metadata.get(sessionId)
-  const titleFor = (sessionId, stored, originalCwd) => {
-    const entry = cached(sessionId)
-    if (entry !== undefined && entry.title !== undefined) return entry.title
-    if (typeof stored === 'string' && stored.length > 0) return stored
-    const live = sessions?.get?.(sessionId)
-    if (live === undefined) return null
-    return sessionTitle?.get?.(live)?.title ?? null
+  const cached = id => metadata.get(id)
+  const view = entry => {
+    const meta = cached(entry.sessionId) ?? {}
+    const live = sessions?.get?.(entry.sessionId)
+    const liveTitle = live === undefined ? undefined : sessionTitle?.get?.(live)?.title
+    return {
+      sessionId: entry.sessionId,
+      title: meta.title ?? (typeof liveTitle === 'string' && liveTitle.length > 0 ? liveTitle : null),
+      preset: meta.preset ?? null,
+      metadataReady: meta.presetLoaded === true,
+      archived: entry.archived === true || archivedSessionIds?.()?.has(entry.sessionId) === true,
+      online: agents?.get?.(entry.sessionId) !== undefined,
+      workspace: entry.originalCwd ?? null,
+    }
   }
-  const presetFor = (sessionId, stored) => {
-    const entry = cached(sessionId)
-    if (entry !== undefined && entry.presetLoaded === true) return entry.preset ?? null
-    if (entry !== undefined && entry.preset !== undefined && entry.preset !== null) return entry.preset
-    return stored ?? null
-  }
-
-  const view = entry => ({
-    sessionId: entry.sessionId,
-    title: titleFor(entry.sessionId, entry.title),
-    preset: presetFor(entry.sessionId, entry.preset),
-    archived: entry.archived === true || archivedSessionIds?.()?.has(entry.sessionId) === true,
-    online: agents?.get?.(entry.sessionId) !== undefined,
-    workspace: entry.originalCwd ?? null,
-  })
 
   return {
-    get: sessionId => {
-      const entry = registry.get(sessionId)
+    get: id => {
+      const entry = registry.get(id)
       return entry === undefined ? undefined : view(entry)
     },
-    getMany: sessionIds => new Map(
-      sessionIds
-        .map(sessionId => [sessionId, registry.get(sessionId)])
-        .filter(([, entry]) => entry !== undefined)
-        .map(([sessionId, entry]) => [sessionId, view(entry)]),
-    ),
+    getMany: ids => new Map(ids.map(id => [id, registry.get(id)])
+      .filter(([, entry]) => entry !== undefined)
+      .map(([id, entry]) => [id, view(entry)])),
     list: () => registry.list().map(view),
     isReady: () => ready,
-    prune: () => {
-      let removed = 0
-      for (const entry of registry.list()) {
-        const meta = cached(entry.sessionId)
-        if (meta?.presetLoaded !== true || meta.preset === null) continue
-        if (isCollabPreset(meta.preset)) continue
-        registry.ignore?.([entry.sessionId])
-        registry.remove(entry.sessionId)
-        metadata.delete(entry.sessionId)
-        removed += 1
-      }
-      return removed
-    },
     updateTitle: (sessionId, title, seq) => {
       if (typeof title !== 'string' || title.length === 0) return
       const current = cached(sessionId) ?? {}
@@ -72,13 +48,26 @@ export function createSessionDirectory({
     },
     updatePreset: (sessionId, preset) => {
       if (typeof preset !== 'string' || preset.length === 0) return
-      metadata.set(sessionId, { ...(cached(sessionId) ?? {}), preset })
+      metadata.set(sessionId, { ...(cached(sessionId) ?? {}), preset, presetLoaded: true })
+    },
+    prune: () => {
+      const removed = []
+      for (const entry of registry.list()) {
+        const meta = cached(entry.sessionId)
+        if (meta?.presetLoaded !== true || meta.preset === null) continue
+        if (isCollabPreset(meta.preset)) continue
+        removed.push(entry.sessionId)
+      }
+      registry.ignoreMany?.(removed)
+      registry.removeMany?.(removed)
+      for (const id of removed) metadata.delete(id)
+      if (removed.length > 0) onPrune(removed)
+      return removed.length
     },
     async hydrate() {
       if (hydrateInFlight !== null) return hydrateInFlight
       hydrateInFlight = (async () => {
         const pending = registry.list().filter(entry => cached(entry.sessionId)?.presetLoaded !== true)
-        if (pending.length === 0) { ready = true; return }
         for (let index = 0; index < pending.length; index += 8) {
           await Promise.all(pending.slice(index, index + 8).map(async entry => {
             const previous = cached(entry.sessionId) ?? {}
@@ -87,8 +76,6 @@ export function createSessionDirectory({
               if (title?.title !== undefined) {
                 previous.title = title.title
                 if (typeof title.eventSeq === 'number') previous.titleSeq = title.eventSeq
-              } else if (previous.title === undefined) {
-                previous.title = null
               }
             } catch { /* best effort */ }
             if (typeof sessionQuery?.inspectSession === 'function') {
@@ -106,7 +93,7 @@ export function createSessionDirectory({
             metadata.set(entry.sessionId, previous)
           }))
         }
-        ready = registry.list().every(entry => cached(entry.sessionId)?.presetLoaded === true)
+        ready = true
       })().finally(() => { hydrateInFlight = null })
       return hydrateInFlight
     },
