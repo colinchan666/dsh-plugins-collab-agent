@@ -641,6 +641,7 @@ window.__ModuleLoader__.load({
       const [pendingGrants, setPendingGrants] = React.useState([])
       const [directorySessions, setDirectorySessions] = React.useState([])
       const [directoryReady, setDirectoryReady] = React.useState(false)
+      const directoryVersionRef = React.useRef(-1)
       const roots = directorySessions.map(entry => ({
         id: entry.sessionId,
         displayTitle: entry.title ?? shortId(entry.sessionId),
@@ -676,8 +677,11 @@ window.__ModuleLoader__.load({
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setPairs(next.pairs)
           setPendingGrants(next.pending)
-          setDirectorySessions(next.sessions ?? [])
-          setDirectoryReady(next.ready === true)
+          if (next.directoryVersion !== directoryVersionRef.current) {
+            directoryVersionRef.current = next.directoryVersion
+            setDirectorySessions(next.sessions ?? [])
+            setDirectoryReady(next.ready === true)
+          }
           collabDirectoryStore.applySnapshot(next.sessions)
         } catch (failure) {
           if (!mountedRef.current || seq !== requestSeqRef.current) return

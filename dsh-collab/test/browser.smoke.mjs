@@ -194,7 +194,7 @@ test('real browser: collab entry, menu, and authorization page', async t => {
   ], { stdio: 'ignore' })
   t.after(() => {
     try { chrome.kill('SIGKILL') } catch { /* already gone */ }
-    fs.rmSync(profile, { recursive: true, force: true })
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 
   await waitForHttp(port)
@@ -417,7 +417,7 @@ test('real browser: supervisor tabs seed when the right sidebar opens', async t 
   ], { stdio: 'ignore' })
   t.after(() => {
     try { chrome.kill('SIGKILL') } catch { /* already gone */ }
-    fs.rmSync(profile, { recursive: true, force: true })
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   await waitForHttp(port)
   const target = await pageTarget(port)

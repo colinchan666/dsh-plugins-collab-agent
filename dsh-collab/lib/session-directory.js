@@ -13,6 +13,7 @@ export function createSessionDirectory({
   const metadata = new Map()
   let hydrateInFlight = null
   let ready = false
+  let version = 0
 
   const cached = id => metadata.get(id)
   const bounded = promise => Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(undefined), 1500))])
@@ -41,15 +42,18 @@ export function createSessionDirectory({
       .map(([id, entry]) => [id, view(entry)])),
     list: () => registry.list().map(view),
     isReady: () => ready,
+    getVersion: () => version,
     updateTitle: (sessionId, title, seq) => {
       if (typeof title !== 'string' || title.length === 0) return
       const current = cached(sessionId) ?? {}
       if (typeof seq === 'number' && typeof current.titleSeq === 'number' && seq < current.titleSeq) return
       metadata.set(sessionId, { ...current, title, titleSeq: typeof seq === 'number' ? seq : current.titleSeq })
+      version += 1
     },
     updatePreset: (sessionId, preset) => {
       if (typeof preset !== 'string' || preset.length === 0) return
       metadata.set(sessionId, { ...(cached(sessionId) ?? {}), preset, presetLoaded: true })
+      version += 1
     },
     prune: () => {
       const removed = []
@@ -62,7 +66,7 @@ export function createSessionDirectory({
       registry.ignoreMany?.(removed)
       registry.removeMany?.(removed)
       for (const id of removed) metadata.delete(id)
-      if (removed.length > 0) onPrune(removed)
+      if (removed.length > 0) { version += 1; onPrune(removed) }
       return removed.length
     },
     async hydrate() {

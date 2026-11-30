@@ -179,6 +179,7 @@ export function apply(ctx, config = {}) {
         pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
         sessions: sessionDirectory.list().filter(entry => entry.archived !== true && (entry.metadataReady === false || entry.preset === PRESET || entry.preset === SUPERVISOR)),
         ready: sessionDirectory.isReady(),
+        directoryVersion: sessionDirectory.getVersion(),
       }
     },
     authorize: (a, b) => {
