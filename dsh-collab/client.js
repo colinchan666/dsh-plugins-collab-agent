@@ -1717,7 +1717,7 @@ window.__ModuleLoader__.load({
         .filter(rel => rel.offer === true)
         .map(rel => ({ ...rel, workerTitle: titleOf(rel.worker) }))
       const available = workers.filter(entry => !linked.some(rel => rel.worker === entry.sessionId))
-      const subtasks = data?.tasks ?? []
+      const subtasks = data?.subtasks ?? []
       const parentTasks = data?.tasks ?? []
       const requests = data?.requests ?? []
       const statusText = (status) => {
