@@ -1408,7 +1408,7 @@ window.__ModuleLoader__.load({
         }
         if (cursor < rawDescription.length) segments.push(rawDescription.slice(cursor))
       }
-      const canCollapse = rawDescription.length > 320 || rawDescription.split('\n').length > 6
+      const canCollapse = false
       const collapsed = canCollapse && !expanded && queryText.length === 0
       const descriptionBody = queryText.length === 0
         ? rawDescription
