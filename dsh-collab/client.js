@@ -92,7 +92,6 @@ window.__ModuleLoader__.load({
       'copy.title': '复制会话名',
       'sessionId.copy': '复制会话 ID',
       'sessionId.copied': '已复制会话 ID',
-      'sessionId.shortcut': 'Alt+Shift+C 复制',
       'copy.done': '会话名已复制',
       'copy.failed': '复制失败，请重试',
       'base.title': '会话提示词',
@@ -229,7 +228,6 @@ window.__ModuleLoader__.load({
       'copy.title': 'Copy session name',
       'sessionId.copy': 'Copy session id',
       'sessionId.copied': 'Session id copied',
-      'sessionId.shortcut': 'Copy with Alt+Shift+C',
       'copy.done': 'Session name copied',
       'copy.failed': 'Copy failed; try again',
       'base.title': 'Session prompt',
@@ -1137,19 +1135,10 @@ window.__ModuleLoader__.load({
         setCopied(ok)
         window.setTimeout(() => setCopied(false), 1400)
       }, [sessionId])
-      React.useEffect(() => {
-        const onKey = (event) => {
-          if (!event.altKey || !event.shiftKey || event.key.toLowerCase() !== 'c') return
-          event.preventDefault()
-          void copy()
-        }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
-      }, [copy])
       if (typeof sessionId !== 'string' || sessionId.length === 0) return null
       return h(React.Fragment, null,
         h('style', null, SESSION_ID_CSS),
-        h('code', { className: 'dsh-collab-session-id', title: `${sessionId} · ${t('sessionId.shortcut')}` }, sessionId),
+        h('code', { className: 'dsh-collab-session-id', title: sessionId }, sessionId),
         h('button', {
           type: 'button',
           className: 'dsh-collab-session-id-copy',
