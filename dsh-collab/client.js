@@ -118,6 +118,10 @@ window.__ModuleLoader__.load({
       'board.available': '未 offer 的协同会话',
       'board.offer': 'Offer',
       'board.auditorOffer': '审计',
+      'board.offerWorker': 'Worker',
+      'board.offerWorkerDesc': '执行任务并交付产物',
+      'board.offerAuditor': 'Auditor',
+      'board.offerAuditorDesc': '只读审计产物并提交报告',
       'board.emptyAvailable': '没有可 offer 的协同会话。',
       'board.tasks': '子任务',
       'board.conflicts': '待审批冲突',
@@ -254,6 +258,10 @@ window.__ModuleLoader__.load({
       'board.available': 'Collaboration sessions not offered',
       'board.offer': 'Offer',
       'board.auditorOffer': 'Auditor',
+      'board.offerWorker': 'Worker',
+      'board.offerWorkerDesc': 'Execute tasks and publish artifacts',
+      'board.offerAuditor': 'Auditor',
+      'board.offerAuditorDesc': 'Review artifacts read-only and report',
       'board.emptyAvailable': 'No collaboration sessions available to offer.',
       'board.tasks': 'Subtasks',
       'board.conflicts': 'Pending conflicts',
@@ -1641,7 +1649,13 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;min-width:0}',
       '.dsh-collab-task-modal-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;padding:24px}',
       '.dsh-collab-task-modal{width:min(760px,100%);max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:18px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 20px 60px rgba(0,0,0,.24)}',
-      '.dsh-collab-board-offer{display:inline-flex;align-items:center;flex:none}',
+      '.dsh-collab-offer-wrap{position:relative;display:inline-flex;flex:none}',
+      '.dsh-collab-offer-caret{margin-left:4px;font-size:9px;line-height:1}',
+      '.dsh-collab-offer-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;width:200px;padding:4px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(0,0,0,.18)}',
+      '.dsh-collab-offer-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}',
+      '.dsh-collab-offer-item:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
+      '.dsh-collab-offer-item-title{font-size:12px;font-weight:600;line-height:16px}',
+      '.dsh-collab-offer-item-desc{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:15px}',
       '.dsh-collab-board-offer-role{width:20px;height:26px;margin-left:-1px;padding:0;border:0.5px solid var(--dsw-alias-border-l2);border-radius:0 6px 6px 0;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;cursor:pointer;appearance:none;text-align:center}',
       '.dsh-collab-board-offer .dsh-collab-board-button{border-radius:6px 0 0 6px}',
       '.dsh-collab-board-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
@@ -1691,6 +1705,38 @@ window.__ModuleLoader__.load({
         found = root.turn
       }
       return found
+    }
+
+    function CollabOfferButton({ entry, t, busy, onOffer }) {
+      const [open, setOpen] = React.useState(false)
+      const wrapRef = React.useRef(null)
+      React.useEffect(() => {
+        if (!open) return undefined
+        const close = (event) => {
+          if (wrapRef.current !== null && !wrapRef.current.contains(event.target)) setOpen(false)
+        }
+        const key = (event) => { if (event.key === 'Escape') setOpen(false) }
+        document.addEventListener('mousedown', close)
+        document.addEventListener('keydown', key)
+        return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key) }
+      }, [open])
+      return h('span', { className: 'dsh-collab-offer-wrap', ref: wrapRef },
+        h('button', {
+          type: 'button',
+          className: 'dsh-collab-board-button',
+          'data-primary': 'true',
+          disabled: busy,
+          'aria-haspopup': 'menu',
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: () => setOpen(value => !value),
+        }, t('board.offer'), h('span', { className: 'dsh-collab-offer-caret', 'aria-hidden': 'true' }, '▾')),
+        open ? h('div', { className: 'dsh-collab-offer-menu', role: 'menu' },
+          h('button', { type: 'button', role: 'menuitem', className: 'dsh-collab-offer-item', onClick: () => { setOpen(false); onOffer(entry, 'worker') } },
+            h('span', { className: 'dsh-collab-offer-item-title' }, t('board.offerWorker')),
+            h('span', { className: 'dsh-collab-offer-item-desc' }, t('board.offerWorkerDesc'))),
+          h('button', { type: 'button', role: 'menuitem', className: 'dsh-collab-offer-item', onClick: () => { setOpen(false); onOffer(entry, 'auditor') } },
+            h('span', { className: 'dsh-collab-offer-item-title' }, t('board.offerAuditor')),
+            h('span', { className: 'dsh-collab-offer-item-desc' }, t('board.offerAuditorDesc')))) : null)
     }
 
     function SupervisorBoardTab(props) {
@@ -1991,29 +2037,7 @@ window.__ModuleLoader__.load({
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
                       h('code', { className: 'dsh-collab-board-id' }, shortId(entry.sessionId)),
-                      h('span', { className: 'dsh-collab-board-offer' },
-                        h('button', {
-                          type: 'button',
-                          className: 'dsh-collab-board-button',
-                          'data-primary': 'true',
-                          disabled: busy,
-                          onClick: () => { void offer(entry, 'worker') },
-                        }, t('board.offer')),
-                        h('select', {
-                          className: 'dsh-collab-board-offer-role',
-                          disabled: busy,
-                          defaultValue: '',
-                          'aria-label': t('board.auditorOffer'),
-                          title: t('board.auditorOffer'),
-                          onChange: (event) => {
-                            const role = event.target.value
-                            event.target.value = ''
-                            if (role === 'worker' || role === 'auditor') void offer(entry, role)
-                          },
-                        },
-                          h('option', { value: '' }, '▾'),
-                          h('option', { value: 'worker' }, 'W'),
-                          h('option', { value: 'auditor' }, 'A')))))))
+                      h(CollabOfferButton, { entry, t, busy, onOffer: offer })))))
           : h(React.Fragment, null,
               pendingConflicts.length === 0 ? null : h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
