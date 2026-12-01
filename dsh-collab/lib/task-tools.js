@@ -1,4 +1,5 @@
 /** Supervisor task, subtask, and requester submission tools. */
+import path from 'node:path'
 import { TASK_OPEN_PARAMETERS, TASK_CREATE_PARAMETERS, TASK_ASSIGN_PARAMETERS, TASK_ID_PARAMETERS, TASK_LIST_PARAMETERS, TASK_REJECT_PARAMETERS, TASK_PROGRESS_PARAMETERS, TASK_COMPLETE_PARAMETERS, TASK_FAIL_PARAMETERS, TASK_CLOSE_PARAMETERS, REQUEST_SUBMIT_PARAMETERS, REQUEST_CANCEL_PARAMETERS, TEXT_OUTPUT, NO_PARAMETERS } from './tool-schemas.js'
 import { TaskStore } from './tasks.js'
 import { RequestStore } from './requests.js'
@@ -137,7 +138,11 @@ export function createTaskTools({
         const auditDir = kind === 'audit' ? path.join(path.dirname(deliveryDir), 'audit', worker) : undefined
         mkdirp(deliveryDir, 0o755)
         bindDeliverySandbox(worker, deliveryDir, kind !== 'audit')
-        if (auditDir !== undefined) bindDeliverySandbox(worker, auditDir, true)
+        if (kind === 'audit') {
+          bindDeliverySandbox(worker, auditDir, true)
+        } else {
+          bindDeliverySandbox(worker, path.join(path.dirname(deliveryDir), 'audit'), false)
+        }
         const assigned = tasks.assign(subtaskId, worker, turnForCall(exec), effectiveCapability(relationship)?.version ?? null)
         audit.append('task.assigned', { taskId: assigned.id, supervisor: self.sessionId, worker })
         const payload = {
