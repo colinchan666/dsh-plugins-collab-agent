@@ -90,6 +90,9 @@ window.__ModuleLoader__.load({
       'auth.open': '打开协同授权',
       'base.menu': '设置会话提示词',
       'copy.title': '复制会话名',
+      'sessionId.copy': '复制会话 ID',
+      'sessionId.copied': '已复制会话 ID',
+      'sessionId.shortcut': 'Alt+Shift+C 复制',
       'copy.done': '会话名已复制',
       'copy.failed': '复制失败，请重试',
       'base.title': '会话提示词',
@@ -224,6 +227,9 @@ window.__ModuleLoader__.load({
       'auth.open': 'Open Collab access',
       'base.menu': 'Set session prompt',
       'copy.title': 'Copy session name',
+      'sessionId.copy': 'Copy session id',
+      'sessionId.copied': 'Session id copied',
+      'sessionId.shortcut': 'Copy with Alt+Shift+C',
       'copy.done': 'Session name copied',
       'copy.failed': 'Copy failed; try again',
       'base.title': 'Session prompt',
@@ -1113,6 +1119,46 @@ window.__ModuleLoader__.load({
 
     function CollabCopySessionStyles() {
       return h('style', null, COPY_SESSION_CSS)
+    }
+
+    const SESSION_ID_CSS = [
+      '.dsh-collab-session-id{display:flex;align-items:center;gap:4px;min-width:0;max-width:180px;padding:1px 5px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsh-font-mono,monospace);font-size:10px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-collab-session-id-copy{display:flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit}',
+      '.dsh-collab-session-id-copy:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
+      '.dsh-collab-session-id-copy[data-copied="true"]{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary))}',
+    ].join('')
+
+    function CollabSessionIdAction(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessionId = props.sessionId ?? props.session?.id ?? props.agent?.id
+      const [copied, setCopied] = React.useState(false)
+      const copy = React.useCallback(async () => {
+        if (typeof sessionId !== 'string' || sessionId.length === 0) return
+        const ok = await copySessionName(sessionId)
+        setCopied(ok)
+        window.setTimeout(() => setCopied(false), 1400)
+      }, [sessionId])
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (!event.altKey || !event.shiftKey || event.key.toLowerCase() !== 'c') return
+          event.preventDefault()
+          void copy()
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [copy])
+      if (typeof sessionId !== 'string' || sessionId.length === 0) return null
+      return h(React.Fragment, null,
+        h('style', null, SESSION_ID_CSS),
+        h('code', { className: 'dsh-collab-session-id', title: `${sessionId} · ${t('sessionId.shortcut')}` }, sessionId),
+        h('button', {
+          type: 'button',
+          className: 'dsh-collab-session-id-copy',
+          'data-copied': copied ? 'true' : 'false',
+          title: copied ? t('sessionId.copied') : t('sessionId.copy'),
+          'aria-label': t('sessionId.copy'),
+          onClick: (event) => { event.stopPropagation(); void copy() },
+        }, IconCopyOutlineRegular === undefined ? '⧉' : h(IconCopyOutlineRegular, { size: 11 })))
     }
 
     const BASE_MAX = 16 * 1024
@@ -2391,6 +2437,14 @@ window.__ModuleLoader__.load({
             locale: NS,
           }, CollabBoardTabTitle))
         }
+
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions',
+          id: 'collab-session-id',
+          order: 20,
+          locale: NS,
+          inject: () => ({ translate: ctx.locale.bind(NS) }),
+        }, CollabSessionIdAction))
 
         ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
           name: 'conversation.hero.options',
