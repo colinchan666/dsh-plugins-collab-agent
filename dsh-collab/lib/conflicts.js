@@ -52,10 +52,14 @@ export class ConflictStore {
   list(status) {
     return this.read().conflicts.filter(item => status === undefined || item.status === status).map(item => ({ ...item }))
   }
-  raise({ sessionId, role, preset, prompt, scope, code, message, taskId, subtaskId }) {
+  listForSupervisor(supervisor, status = 'pending') {
+    return this.read().conflicts.filter(item => item.supervisor === supervisor && (status === undefined || item.status === status)).map(item => ({ ...item }))
+  }
+  raise({ sessionId, supervisor, role, preset, prompt, scope, code, message, taskId, subtaskId }) {
     const conflict = {
       id: `conflict-${crypto.randomUUID()}`,
       sessionId,
+      supervisor,
       role,
       preset,
       scope,
@@ -76,12 +80,12 @@ export class ConflictStore {
       return conflict
     })
   }
-  resolve(id, decision, note) {
+  resolve(id, decision, supervisor, note) {
     return withFileLock(this.file, () => {
       this.state = undefined
       const state = this.read()
       const conflict = state.conflicts.find(item => item.id === id)
-      if (conflict === undefined) throw new Error(`unknown conflict: ${id}`)
+      if (conflict === undefined || conflict.supervisor !== supervisor) throw new Error(`unknown conflict: ${id}`)
       if (conflict.status !== 'pending') throw new Error(`conflict is already ${conflict.status}`)
       conflict.status = decision === 'approve' ? 'approved' : 'rejected'
       conflict.resolvedAt = Date.now()

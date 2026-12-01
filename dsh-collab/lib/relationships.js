@@ -111,9 +111,9 @@ export class RelationshipStore {
 
   upsert({
     supervisor, worker, capabilityOverride = undefined, capabilityVersion = undefined,
-    offer = true, request = false, role = 'worker', createdBy,
+    offer = true, request = false, role = undefined, createdBy,
   }, now = Date.now()) {
-    if (role !== 'worker' && role !== 'auditor') throw new Error('relationship role must be worker or auditor')
+    if (role !== undefined && role !== 'worker' && role !== 'auditor') throw new Error('relationship role must be worker or auditor')
     if (!isSessionId(supervisor) || !isSessionId(worker) || supervisor === worker) {
       throw new Error('relationship requires two different session ids')
     }
@@ -125,6 +125,7 @@ export class RelationshipStore {
     const override = capabilityOverride === undefined
       ? (existing?.capabilityOverride ?? null)
       : normalizeCapability(capabilityOverride)
+    const nextRole = role ?? existing?.role ?? 'worker'
     const nextVersion = typeof capabilityVersion === 'string' && capabilityVersion.length > 0
       ? capabilityVersion
       : (existing?.capabilityVersion ?? undefined)
@@ -133,7 +134,7 @@ export class RelationshipStore {
         capabilityOverride: override,
         ...(nextVersion === undefined ? { capabilityVersion: undefined } : { capabilityVersion: nextVersion }),
         offer,
-        role,
+        role: nextRole,
         request,
         updatedAt: now,
         ...(typeof createdBy === 'string' ? { createdBy } : {}),
@@ -148,7 +149,7 @@ export class RelationshipStore {
       capabilityOverride: override,
       ...(nextVersion === undefined ? {} : { capabilityVersion: nextVersion }),
       offer,
-      role,
+      role: nextRole,
       request,
       createdAt: now,
       updatedAt: now,

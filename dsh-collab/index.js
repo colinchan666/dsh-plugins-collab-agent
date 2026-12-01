@@ -1200,7 +1200,9 @@ export function apply(ctx, config = {}) {
     execute: (args, exec) => {
       const id = exec.agent.id
       const role = isSupervisorSession(id) ? 'supervisor' : (relationships.listForWorker(id).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
-      const conflict = conflicts.raise({ sessionId: id, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: String(args?.requestedAction ?? ''), scope: 'runtime', code: 'ROLE_PROMPT_CONFLICT', message: String(args?.message ?? ''), taskId: args?.taskId, subtaskId: args?.subtaskId })
+      const task = typeof args?.taskId === 'string' ? tasks.task(args.taskId) : (typeof args?.subtaskId === 'string' ? tasks.get(args.subtaskId) : undefined)
+      const supervisor = task?.supervisor ?? relationships.listForWorker(id).find(rel => rel.offer === true)?.supervisor ?? id
+      const conflict = conflicts.raise({ sessionId: id, supervisor, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: String(args?.requestedAction ?? ''), scope: 'runtime', code: 'ROLE_PROMPT_CONFLICT', message: String(args?.message ?? ''), taskId: args?.taskId, subtaskId: args?.subtaskId })
       return JSON.stringify({ conflict })
     },
   })
@@ -1210,7 +1212,7 @@ export function apply(ctx, config = {}) {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: () => JSON.stringify({ conflicts: conflicts.list('pending') }),
+    execute: (args, exec) => JSON.stringify({ conflicts: conflicts.listForSupervisor(exec.agent.id) }),
   })
   ctx.tools.register({
     name: 'collab_conflict_resolve',
@@ -1218,7 +1220,7 @@ export function apply(ctx, config = {}) {
     parameters: { type: 'object', properties: { conflictId: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['conflictId', 'decision'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: args => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, args.note) }),
+    execute: (args, exec) => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, exec.agent.id, args.note) }),
   })
 
   /** Management operations used by the UI Remote instead of slash commands. */
@@ -1231,7 +1233,7 @@ export function apply(ctx, config = {}) {
     if (op === 'directory') return sessionDirectory.list()
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')
-      return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), args?.note) }
+      return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), sessionId, args?.note) }
     }
     if (op === 'board') {
       if (!supervisor) throw new Error('not a supervisor session')
@@ -1247,7 +1249,7 @@ export function apply(ctx, config = {}) {
         tasks: tasks.listTasks(sessionId).map(task => TaskStore.taskSummary(task)),
         subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
         requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
-        conflicts: conflicts.list('pending'),
+        conflicts: conflicts.listForSupervisor(sessionId),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {
@@ -1261,7 +1263,7 @@ export function apply(ctx, config = {}) {
       const role = isSupervisorSession(sessionId) ? 'supervisor' : (relationships.listForWorker(sessionId).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
       const check = checkPromptConflict({ role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value })
       if (!check.allowed) throw new Error(check.findings.map(item => item.message).join('; '))
-      if (check.requiresApproval) conflicts.raise({ sessionId, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value, scope: 'base-prompt', code: check.findings[0].code, message: check.findings[0].message })
+      if (check.requiresApproval) conflicts.raise({ sessionId, supervisor: role === 'supervisor' ? sessionId : (relationships.listForWorker(sessionId).find(rel => rel.offer === true)?.supervisor ?? sessionId), role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value, scope: 'base-prompt', code: check.findings[0].code, message: check.findings[0].message })
       entry.layout.meta.basePrompt = value
       entry.layout.meta.updatedAt = Date.now()
       writeJson(path.join(entry.layout.workdir, 'session.json'), entry.layout.meta, 0o600)

@@ -24,6 +24,8 @@ test('relationships default to the worker role and allow an auditor role', () =>
     assert.equal(auditor.role, 'auditor')
     assert.equal(relationships.hasOffer(AUDITOR), false)
     assert.equal(relationships.hasAuditOffer(AUDITOR), true)
+    relationships.upsert({ supervisor: SUP, worker: AUDITOR, offer: true })
+    assert.equal(relationships.get(SUP, AUDITOR).role, 'auditor')
     assert.throws(() => relationships.upsert({ supervisor: SUP, worker: WORKER, role: 'other' }), /role/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

@@ -30,9 +30,9 @@ test('conflicts persist and resolve only once', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-conflict-'))
   try {
     const store = new ConflictStore(path.join(root, 'conflicts.json'))
-    const conflict = store.raise({ sessionId: 'session-1', role: 'auditor', preset: 'collab', prompt: 'modify artifacts', scope: 'runtime', code: 'AUDITOR_WRITE_FORBIDDEN', message: 'conflict' })
+    const conflict = store.raise({ sessionId: 'session-1', supervisor: 'session-sup', role: 'auditor', preset: 'collab', prompt: 'modify artifacts', scope: 'runtime', code: 'AUDITOR_WRITE_FORBIDDEN', message: 'conflict' })
     assert.equal(store.list('pending').length, 1)
-    assert.equal(store.resolve(conflict.id, 'approve').status, 'approved')
-    assert.throws(() => store.resolve(conflict.id, 'reject'), /already/u)
+    assert.equal(store.resolve(conflict.id, 'approve', 'session-sup').status, 'approved')
+    assert.throws(() => store.resolve(conflict.id, 'reject', 'session-other'), /unknown/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
