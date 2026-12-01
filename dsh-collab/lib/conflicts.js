@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileStamp, readStateJson, withFileLock, writeJson } from './layout.js'
 
 const WRITE = /(?:write|edit|modify|delete|remove|copy|move|patch|写入|修改|删除|复制|移动)/iu
-const EXEC = /(?:run|execute|shell|bash|powershell|script|运行|执行|脚本)/iu
+const EXEC = /\b(?:run|execute|rerun)\b[\s\S]{0,20}\b(?:code|script|backtest|command|shell|bash|powershell)\b|(?:运行|执行)(?:回测|代码|脚本|命令|shell|bash|生产)/iu
 const AUDIT = /(?:audit|review|审计|审核|复核)/iu
 
 const finding = (code, severity, message, extra = {}) => ({ code, severity, message, ...extra })
