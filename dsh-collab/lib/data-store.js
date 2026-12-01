@@ -52,6 +52,40 @@ export class DataStore {
       else { grant.read = read === true; grant.write = write === true }
     })
   }
+  publish(name, version, { createdBy = null, freshDate = null } = {}) {
+    const datasetName = normalizeName(name)
+    const versionId = String(version ?? '').trim()
+    if (!/^v[0-9]+$/u.test(versionId)) throw new Error('version must look like v1')
+    return this.update(datasetName, metadata => {
+      if (metadata.versions.some(item => item.id === versionId)) throw new Error(`version already exists: ${versionId}`)
+      const dir = this.versionPath(datasetName, versionId)
+      mkdirp(dir, 0o755)
+      const spec = path.join(this.datasetDir(datasetName), 'data_spec.md')
+      if (!fs.existsSync(spec)) throw new Error('data_spec.md is required before publish')
+      metadata.versions.push({ id: versionId, path: `versions/${versionId}`, status: 'pending_audit', fresh_date: freshDate ?? metadata.fresh_date, createdAt: Date.now(), createdBy })
+      metadata.status = 'pending_audit'
+    })
+  }
+  markAudited(name, version) {
+    return this.update(name, metadata => {
+      const item = version === undefined
+        ? metadata.versions[metadata.versions.length - 1]
+        : metadata.versions.find(candidate => candidate.id === version)
+      if (item === undefined) throw new Error('unknown dataset version')
+      item.status = 'audited'
+      item.auditedAt = Date.now()
+      metadata.currentVersion = item.id
+      metadata.status = 'audited'
+      metadata.fresh_date = item.fresh_date ?? metadata.fresh_date
+    })
+  }
+  pathFor(name, sessionId) {
+    const metadata = this.read(name)
+    if (metadata === undefined) return undefined
+    const grant = metadata.grants.find(item => item.sessionId === sessionId)
+    if (grant?.read !== true || typeof metadata.currentVersion !== 'string') return undefined
+    return this.versionPath(metadata.datasetName, metadata.currentVersion)
+  }
   setStatus(name, status) {
     if (!STATUS.has(status)) throw new Error('invalid dataset status')
     return this.update(name, metadata => { metadata.status = status })
