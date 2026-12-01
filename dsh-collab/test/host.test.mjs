@@ -149,7 +149,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 40)
+    assert.equal(harness.tools.length, 44)
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)
     const doctorOutput = JSON.parse(doctor.definition.execute({}, { agent: a }))
@@ -695,10 +695,10 @@ test('a preset selected on an existing blank session installs and then removes c
     assert.equal(fs.existsSync(workdir), false)
     await harness.emit('agent-preset/selected', PLAIN, 'collab')
     assert.deepEqual(fs.readdirSync(workdir).sort(), ['comm', 'private', 'session.json'])
-    assert.equal(harness.tools[0].options.when({ agent: blank }), true)
+    assert.equal(harness.tools.find(entry => entry.definition.name === 'collab_info').options.when({ agent: blank }), true)
     assert.ok(harness.prompts.get(PLAIN).length === 1)
     await harness.emit('agent-preset/selected', PLAIN, 'standard')
-    assert.equal(harness.tools[0].options.when({ agent: blank }), false)
+    assert.equal(harness.tools.find(entry => entry.definition.name === 'collab_info').options.when({ agent: blank }), false)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

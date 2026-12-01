@@ -36,6 +36,7 @@ import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
 import { createSessionDirectory } from './lib/session-directory.js'
 import { collectHealth } from './lib/health.js'
+import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
 import { createAccessPolicy } from './lib/access-policy.js'
 import { promptText } from './lib/prompt.js'
 import { taskDetail, taskLine } from './lib/task-views.js'
@@ -132,6 +133,11 @@ export function apply(ctx, config = {}) {
   }
   void hydrateDirectory()
   const audit = new AuditLog(path.join(path.dirname(registryPath), 'audit.jsonl'))
+  const conflicts = new ConflictStore(
+    typeof config.conflictsPath === 'string' && config.conflictsPath.length > 0
+      ? config.conflictsPath
+      : path.join(path.dirname(registryPath), 'conflicts.json'),
+  )
   const auth = new AuthorizationStore(
     typeof config.authorizationPath === 'string' && config.authorizationPath.length > 0
       ? config.authorizationPath
@@ -1175,6 +1181,46 @@ export function apply(ctx, config = {}) {
   })
   }
 
+  ctx.tools.register({
+    name: 'collab_conflict_check',
+    description: 'Check whether a prompt conflicts with the current session role or preset.',
+    parameters: { type: 'object', properties: { prompt: { type: 'string' }, role: { type: 'string', enum: ['worker', 'auditor', 'supervisor'] }, preset: { type: 'string' } }, required: ['prompt'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const self = registry.get(exec?.agent?.id)
+      const role = args?.role ?? (isSupervisorSession(exec.agent.id) ? 'supervisor' : (relationships.listForWorker(exec.agent.id).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker'))
+      return JSON.stringify(checkPromptConflict({ role, preset: args?.preset ?? self?.preset ?? 'collab', prompt: String(args?.prompt ?? '') }))
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_raise',
+    description: 'Raise a semantic role/prompt conflict for human approval.',
+    parameters: { type: 'object', properties: { message: { type: 'string' }, requestedAction: { type: 'string' }, taskId: { type: 'string' }, subtaskId: { type: 'string' } }, required: ['message'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const id = exec.agent.id
+      const role = isSupervisorSession(id) ? 'supervisor' : (relationships.listForWorker(id).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
+      const conflict = conflicts.raise({ sessionId: id, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: String(args?.requestedAction ?? ''), scope: 'runtime', code: 'ROLE_PROMPT_CONFLICT', message: String(args?.message ?? ''), taskId: args?.taskId, subtaskId: args?.subtaskId })
+      return JSON.stringify({ conflict })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_list',
+    description: 'List pending role/prompt conflicts.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: () => JSON.stringify({ conflicts: conflicts.list('pending') }),
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_resolve',
+    description: 'Approve or reject a pending role/prompt conflict.',
+    parameters: { type: 'object', properties: { conflictId: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['conflictId', 'decision'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: args => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, args.note) }),
+  })
+
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
     if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')
@@ -1207,6 +1253,10 @@ export function apply(ctx, config = {}) {
       }
       const value = typeof args?.value === 'string' ? args.value : ''
       if (value.length > MAX_BASE_PROMPT) throw new Error(`base prompt exceeds ${String(MAX_BASE_PROMPT)} characters`)
+      const role = isSupervisorSession(sessionId) ? 'supervisor' : (relationships.listForWorker(sessionId).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
+      const check = checkPromptConflict({ role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value })
+      if (!check.allowed) throw new Error(check.findings.map(item => item.message).join('; '))
+      if (check.requiresApproval) conflicts.raise({ sessionId, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value, scope: 'base-prompt', code: check.findings[0].code, message: check.findings[0].message })
       entry.layout.meta.basePrompt = value
       entry.layout.meta.updatedAt = Date.now()
       writeJson(path.join(entry.layout.workdir, 'session.json'), entry.layout.meta, 0o600)
