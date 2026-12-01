@@ -1122,7 +1122,7 @@ window.__ModuleLoader__.load({
     }
 
     const SESSION_ID_CSS = [
-      '.dsh-collab-session-id{display:flex;align-items:center;gap:4px;min-width:0;max-width:180px;padding:1px 5px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsh-font-mono,monospace);font-size:10px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-collab-session-id{display:flex;align-items:center;gap:4px;min-width:0;max-width:180px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:var(--dsh-font-mono,monospace);font-size:10px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.dsh-collab-session-id-copy{display:flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit}',
       '.dsh-collab-session-id-copy:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
       '.dsh-collab-session-id-copy[data-copied="true"]{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary))}',
@@ -2441,7 +2441,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'collab-session-id',
-          order: 20,
+          order: -20,
           locale: NS,
           inject: () => ({ translate: ctx.locale.bind(NS) }),
         }, CollabSessionIdAction))
