@@ -1842,7 +1842,7 @@ window.__ModuleLoader__.load({
               },
                 h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
                 h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
-                h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker) ?? shortId(subtask.worker)}`),
+                h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker) ?? sessions?.byId?.[subtask.worker]?.displayTitle ?? shortId(subtask.worker)}`),
                 h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
                 h('code', { className: 'dsh-collab-board-id' }, subtask.createdAt === undefined ? '' : new Date(subtask.createdAt).toLocaleTimeString()))))))
 
