@@ -92,5 +92,15 @@ export class DataStore {
     if (!STATUS.has(status)) throw new Error('invalid dataset status')
     return this.update(name, metadata => { metadata.status = status })
   }
+  revoke(name, sessionId) {
+    return this.update(name, metadata => { metadata.grants = metadata.grants.filter(grant => grant.sessionId !== sessionId) })
+  }
+  listForSession(sessionId, { supervisor = false } = {}) {
+    return this.list().filter(dataset => supervisor ? dataset.owner === sessionId : dataset.owner === sessionId || dataset.grants.some(grant => grant.sessionId === sessionId))
+  }
+  canWrite(name, sessionId) {
+    const metadata = this.read(name)
+    return metadata?.owner === sessionId || metadata?.grants.some(grant => grant.sessionId === sessionId && grant.write === true) === true
+  }
   versionPath(name, version) { return path.join(this.datasetDir(name), 'versions', version) }
 }
