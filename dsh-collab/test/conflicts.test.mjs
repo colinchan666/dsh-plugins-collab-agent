@@ -20,6 +20,7 @@ test('read-only auditor prompts are allowed', () => {
 test('ordinary worker prompts are allowed', () => {
   assert.equal(checkPromptConflict({ role: 'worker', prompt: 'build the dataset and publish artifacts' }).allowed, true)
   assert.equal(checkPromptConflict({ role: 'worker', prompt: 'audit the pipeline and report findings to your own supervisor' }).allowed, true)
+  assert.equal(checkPromptConflict({ role: 'worker', prompt: '供审计逐条对账。三份规范是只读输入：不修改自己的产物。' }).allowed, true)
 })
 
 test('a worker is blocked only when asked to audit its own work', () => {

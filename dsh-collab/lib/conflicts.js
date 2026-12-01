@@ -23,7 +23,10 @@ export function checkPromptConflict({ role, preset, prompt }) {
     if (/(?:write|edit|modify|delete|remove|copy|move|patch)[\s\S]{0,80}(?:artifact|producer|source\s+data|产物|源数据)/iu.test(text)) findings.push(finding('AUDITOR_WRITE_FORBIDDEN', 'blocking', 'Auditor prompt asks to modify artifacts or source data.'))
     if (EXEC.test(text)) findings.push(finding('AUDITOR_EXECUTION_FORBIDDEN', 'blocking', 'Auditor prompt asks to execute production work.'))
   }
-  if (effectiveRole === 'worker' && /(?:audit|review|审计|审核)[\s\S]{0,40}(?:own|self|自己的|自身|自己的)/iu.test(text)) {
+  if (effectiveRole === 'worker' && (
+    /(?:audit|review)\s+(?:your|its|their|my)\s+own\s+(?:work|result|results|artifact|artifacts|output)/iu.test(text)
+    || /(?:审计|审核)(?:自己的|自身的|你自己的|我自己的)(?:工作|结果|产物|成果)/iu.test(text)
+  )) {
     findings.push(finding('WORKER_SELF_AUDIT', 'blocking', 'Worker prompt asks to audit its own work.'))
   }
   return {
