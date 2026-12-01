@@ -1,5 +1,6 @@
 /** Supervisor task, subtask, and requester submission tools. */
 import path from 'node:path'
+import { checkPromptConflict } from './conflicts.js'
 import { TASK_OPEN_PARAMETERS, TASK_CREATE_PARAMETERS, TASK_ASSIGN_PARAMETERS, TASK_ID_PARAMETERS, TASK_LIST_PARAMETERS, TASK_REJECT_PARAMETERS, TASK_PROGRESS_PARAMETERS, TASK_COMPLETE_PARAMETERS, TASK_FAIL_PARAMETERS, TASK_CLOSE_PARAMETERS, REQUEST_SUBMIT_PARAMETERS, REQUEST_CANCEL_PARAMETERS, TEXT_OUTPUT, NO_PARAMETERS } from './tool-schemas.js'
 import { TaskStore } from './tasks.js'
 import { RequestStore } from './requests.js'
@@ -10,7 +11,7 @@ export function createTaskTools({
   ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
   sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
   effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
-  requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
+  requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
   clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
 }) {
   const taskTools = [
@@ -125,6 +126,11 @@ export function createTaskTools({
           .length
         if (otherActive >= 1) throw new Error('worker already has an active task; capacity is 1')
         const kind = task.kind === 'audit' ? 'audit' : 'execute'
+        const check = checkPromptConflict({ role: relationship.role, preset: 'collab', prompt: task.instruction })
+        if (!check.allowed) throw new Error(check.findings.map(item => item.message).join('; '))
+        if (check.requiresApproval) {
+          conflicts.raise({ sessionId: worker, role: relationship.role, preset: 'collab', prompt: task.instruction, scope: 'assignment', code: check.findings[0].code, message: check.findings[0].message, taskId: task.taskId, subtaskId: task.id })
+        }
         if (kind === 'execute' && relationship.role !== 'worker') throw new Error('auditor cannot execute an execute subtask')
         if (kind === 'audit' && relationship.role !== 'auditor') throw new Error('only an auditor can execute an audit subtask')
         if (kind === 'audit') {
