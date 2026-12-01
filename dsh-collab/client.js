@@ -1641,7 +1641,9 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;min-width:0}',
       '.dsh-collab-task-modal-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;padding:24px}',
       '.dsh-collab-task-modal{width:min(760px,100%);max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:18px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 20px 60px rgba(0,0,0,.24)}',
-      '.dsh-collab-board-select{height:26px;padding:0 6px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}',
+      '.dsh-collab-board-offer{display:inline-flex;align-items:center;flex:none}',
+      '.dsh-collab-board-offer-role{width:20px;height:26px;margin-left:-1px;padding:0;border:0.5px solid var(--dsw-alias-border-l2);border-radius:0 6px 6px 0;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;cursor:pointer;appearance:none;text-align:center}',
+      '.dsh-collab-board-offer .dsh-collab-board-button{border-radius:6px 0 0 6px}',
       '.dsh-collab-board-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
       '.dsh-collab-board-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));outline:0.5px solid var(--dsw-alias-border-l2);outline-offset:-0.5px}',
       '.dsh-collab-board-row[data-clickable="true"]{cursor:pointer}',
@@ -1989,19 +1991,29 @@ window.__ModuleLoader__.load({
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
                       h('code', { className: 'dsh-collab-board-id' }, shortId(entry.sessionId)),
-                      h('select', {
-                        className: 'dsh-collab-board-select',
-                        disabled: busy,
-                        defaultValue: '',
-                        onChange: (event) => {
-                          const role = event.target.value
-                          event.target.value = ''
-                          if (role === 'worker' || role === 'auditor') void offer(entry, role)
+                      h('span', { className: 'dsh-collab-board-offer' },
+                        h('button', {
+                          type: 'button',
+                          className: 'dsh-collab-board-button',
+                          'data-primary': 'true',
+                          disabled: busy,
+                          onClick: () => { void offer(entry, 'worker') },
+                        }, t('board.offer')),
+                        h('select', {
+                          className: 'dsh-collab-board-offer-role',
+                          disabled: busy,
+                          defaultValue: '',
+                          'aria-label': t('board.auditorOffer'),
+                          title: t('board.auditorOffer'),
+                          onChange: (event) => {
+                            const role = event.target.value
+                            event.target.value = ''
+                            if (role === 'worker' || role === 'auditor') void offer(entry, role)
+                          },
                         },
-                      },
-                        h('option', { value: '' }, t('board.offer')),
-                        h('option', { value: 'worker' }, t('board.worker')),
-                        h('option', { value: 'auditor' }, t('board.auditorOffer')))))))
+                          h('option', { value: '' }, '▾'),
+                          h('option', { value: 'worker' }, 'W'),
+                          h('option', { value: 'auditor' }, 'A')))))))
           : h(React.Fragment, null,
               pendingConflicts.length === 0 ? null : h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
