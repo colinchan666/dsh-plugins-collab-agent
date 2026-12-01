@@ -2389,12 +2389,6 @@ window.__ModuleLoader__.load({
           }
         }
 
-        if (typeof window !== 'undefined' && ctx.remote.collabAuth !== undefined) {
-          window.__collabE2E = {
-            seedConflict: (sessionId, message) => ctx.remote.collabAuth.panel(sessionId, 'conflictSeed', JSON.stringify({ message })),
-            resolveConflict: (sessionId, id, decision) => ctx.remote.collabAuth.panel(sessionId, 'conflictResolve', JSON.stringify({ id, decision })),
-          }
-        }
         ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action',
           id: 'collab-sessions',

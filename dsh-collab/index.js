@@ -1229,10 +1229,6 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
-    if (op === 'conflictSeed') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      return { conflict: conflicts.raise({ sessionId, role: 'auditor', preset: 'collab', prompt: String(args?.message ?? 'E2E conflict'), scope: 'runtime', code: String(args?.code ?? 'ROLE_PROMPT_CONFLICT'), message: String(args?.message ?? 'E2E conflict') }) }
-    }
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')
       return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), args?.note) }

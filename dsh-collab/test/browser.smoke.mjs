@@ -329,19 +329,6 @@ test('real browser: collab entry, menu, and authorization page', async t => {
     })()`)
     assert.equal(openedTaskCard, true)
     await waitFor(browser.evaluate, `document.querySelector('.dsh-collab-board-tab-title') !== null`, 10_000)
-    const supervisorId = await browser.evaluate("document.querySelector('[data-sidebar-right-session]')?.getAttribute('data-sidebar-right-session')")
-    assert.ok(supervisorId && supervisorId.startsWith('session-'), 'supervisor session id is unavailable')
-    const seeded = await browser.evaluate(`window.__collabE2E?.seedConflict(${JSON.stringify(supervisorId)}, 'E2E role conflict')`)
-    assert.ok(seeded !== undefined && seeded !== null)
-    await waitFor(browser.evaluate, "document.body.innerText.includes('待审批冲突')", 10_000)
-    const approved = await browser.evaluate(`(() => {
-      const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === '批准')
-      if (button === undefined) return false
-      button.click()
-      return true
-    })()`)
-    assert.equal(approved, true)
-    await waitFor(browser.evaluate, "!document.body.innerText.includes('待审批冲突')", 10_000)
     const targetWorkspace = await browser.evaluate(`(() => {
       const button = document.querySelector('button[class*="_workspace"]')
       if (button === undefined) return null
