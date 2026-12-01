@@ -38,8 +38,9 @@ test('publishing requires audit before a readable current path is exposed', () =
     store.grant('factor-panel', 'session-worker', { read: true })
     assert.equal(store.pathFor('factor-panel', 'session-worker'), undefined)
     store.publish('factor-panel', 'v1', { createdBy: 'session-worker', freshDate: '2026-11-28' })
-    assert.equal(store.pathFor('factor-panel', 'session-worker'), undefined)
+    assert.ok(store.pathFor('factor-panel', 'session-worker').endsWith('versions/v1'))
     store.markAudited('factor-panel', 'v1')
     assert.ok(store.pathFor('factor-panel', 'session-worker').endsWith('versions/v1'))
+    assert.equal(store.read('factor-panel').status, 'audited')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

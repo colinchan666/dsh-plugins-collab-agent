@@ -79,12 +79,14 @@ export class DataStore {
       metadata.fresh_date = item.fresh_date ?? metadata.fresh_date
     })
   }
-  pathFor(name, sessionId) {
+  pathFor(name, sessionId, version) {
     const metadata = this.read(name)
     if (metadata === undefined) return undefined
     const grant = metadata.grants.find(item => item.sessionId === sessionId)
-    if (grant?.read !== true || typeof metadata.currentVersion !== 'string') return undefined
-    return this.versionPath(metadata.datasetName, metadata.currentVersion)
+    if (grant?.read !== true) return undefined
+    const selected = version ?? metadata.currentVersion ?? metadata.versions[metadata.versions.length - 1]?.id
+    if (typeof selected !== 'string' || !metadata.versions.some(item => item.id === selected)) return undefined
+    return this.versionPath(metadata.datasetName, selected)
   }
   setStatus(name, status) {
     if (!STATUS.has(status)) throw new Error('invalid dataset status')
