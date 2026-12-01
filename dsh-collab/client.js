@@ -90,6 +90,8 @@ window.__ModuleLoader__.load({
       'auth.open': '打开协同授权',
       'base.menu': '设置会话提示词',
       'copy.title': '复制会话名',
+      'sessionId.copy': '复制会话 ID',
+      'sessionId.copied': '已复制会话 ID',
       'copy.done': '会话名已复制',
       'copy.failed': '复制失败，请重试',
       'base.title': '会话提示词',
@@ -224,6 +226,8 @@ window.__ModuleLoader__.load({
       'auth.open': 'Open Collab access',
       'base.menu': 'Set session prompt',
       'copy.title': 'Copy session name',
+      'sessionId.copy': 'Copy session id',
+      'sessionId.copied': 'Session id copied',
       'copy.done': 'Session name copied',
       'copy.failed': 'Copy failed; try again',
       'base.title': 'Session prompt',
@@ -336,6 +340,7 @@ window.__ModuleLoader__.load({
       records: new Map(),
       listeners: new Set(),
       version: 0,
+      ready: false,
       subscribe: listener => {
         collabDirectoryStore.listeners.add(listener)
         return () => collabDirectoryStore.listeners.delete(listener)
@@ -343,22 +348,30 @@ window.__ModuleLoader__.load({
       getVersion: () => collabDirectoryStore.version,
       get: id => collabDirectoryStore.records.get(id),
       list: () => [...collabDirectoryStore.records.values()],
-      applySnapshot: (entries) => {
+      applySnapshot: (entries, ready = false) => {
         let changed = false
+        const nextRecords = new Map()
         for (const entry of Array.isArray(entries) ? entries : []) {
-          if (typeof entry?.sessionId !== 'string' || (entry.preset !== 'collab' && entry.preset !== 'supervisor')) continue
+          if (typeof entry?.sessionId !== 'string') continue
           const next = {
             sessionId: entry.sessionId,
             title: typeof entry.title === 'string' && entry.title.length > 0 ? entry.title : null,
             preset: entry.preset,
             archived: entry.archived === true,
             online: entry.online === true,
+            metadataReady: entry.metadataReady === true,
           }
           const previous = collabDirectoryStore.records.get(next.sessionId)
-          if (previous?.title === next.title && previous?.preset === next.preset && previous?.archived === next.archived) continue
-          collabDirectoryStore.records.set(next.sessionId, next)
-          changed = true
+          nextRecords.set(next.sessionId, next)
+          if (previous?.title !== next.title
+            || previous?.preset !== next.preset
+            || previous?.archived !== next.archived
+            || previous?.metadataReady !== next.metadataReady
+            || previous?.online !== next.online) changed = true
         }
+        changed = changed || nextRecords.size !== collabDirectoryStore.records.size
+        collabDirectoryStore.records = nextRecords
+        if (ready !== collabDirectoryStore.ready) { collabDirectoryStore.ready = ready; changed = true }
         if (changed) {
           collabDirectoryStore.version += 1
           for (const listener of collabDirectoryStore.listeners) listener()
@@ -622,6 +635,19 @@ window.__ModuleLoader__.load({
       return typeof id === 'string' && id.length > 20 ? `${id.slice(0, 12)}…${id.slice(-4)}` : String(id)
     }
 
+    function sessionTitle(id, state) {
+      return collabDirectoryStore.get(id)?.title
+        ?? state?.byId?.[id]?.displayTitle
+        ?? shortId(id)
+    }
+
+    function sessionPreset(id, state) {
+      return collabDirectoryStore.get(id)?.preset
+        ?? state?.byId?.[id]?.projectionValues?.agentPreset
+        ?? state?.projectionsBySession?.[id]?.values?.agentPreset
+        ?? null
+    }
+
     /** Shield with two linked nodes: authorization management. */
     function CollabAuthIcon({ size }) {
       return h('svg', {
@@ -640,18 +666,16 @@ window.__ModuleLoader__.load({
     function CollabAuthPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessions = props.useSessions(selectSnapshot)
-      const titleOf = id => sessions?.byId?.[id]?.displayTitle ?? shortId(id)
+      const titleOf = id => sessionTitle(id, sessions)
       const [pairs, setPairs] = React.useState([])
       const [pendingGrants, setPendingGrants] = React.useState([])
-      const [directorySessions, setDirectorySessions] = React.useState([])
-      const [directoryReady, setDirectoryReady] = React.useState(false)
-      const directoryVersionRef = React.useRef(-1)
-      const roots = directorySessions.map(entry => ({
+      React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
+      const roots = collabDirectoryStore.list().map(entry => ({
         id: entry.sessionId,
-        displayTitle: entry.title ?? shortId(entry.sessionId),
-        preset: entry.preset,
+        displayTitle: sessionTitle(entry.sessionId, sessions),
         metadataReady: entry.metadataReady === true,
       }))
+      const directoryReady = collabDirectoryStore.ready
       const sorted = [...roots].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const [activeTab, setActiveTab] = React.useState('pairs')
       const [selected, setSelected] = React.useState([])
@@ -681,12 +705,7 @@ window.__ModuleLoader__.load({
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setPairs(next.pairs)
           setPendingGrants(next.pending)
-          if (next.directoryVersion !== directoryVersionRef.current) {
-            directoryVersionRef.current = next.directoryVersion
-            setDirectorySessions(next.sessions ?? [])
-            setDirectoryReady(next.ready === true)
-          }
-          collabDirectoryStore.applySnapshot(next.sessions)
+          collabDirectoryStore.applySnapshot(next.sessions, next.ready === true)
         } catch (failure) {
           if (!mountedRef.current || seq !== requestSeqRef.current) return
           setError(`${t('panel.error')}: ${failure instanceof Error ? failure.message : String(failure)}`)
@@ -857,7 +876,7 @@ window.__ModuleLoader__.load({
         : sorted.map(summary => h('label', {
             key: summary.id,
             className: 'dsh-collab-auth-row',
-            'data-collab-preset': summary.preset ?? '',
+            'data-collab-preset': sessionPreset(summary.id, sessions) ?? '',
             'data-metadata-ready': summary.metadataReady ? 'true' : 'false',
             title: summary.metadataReady ? undefined : t('panel.metadataUnavailable'),
           },
@@ -869,9 +888,12 @@ window.__ModuleLoader__.load({
           }),
           h('span', { className: 'dsh-collab-auth-title-cell' }, summary.displayTitle),
           h('code', { className: 'dsh-collab-auth-id' }, shortId(summary.id)),
-          typeof summary.preset === 'string' && summary.preset.length > 0
-            ? h('span', { className: 'dsh-collab-auth-badge' }, summary.preset)
-            : null,
+          (() => {
+            const preset = sessionPreset(summary.id, sessions)
+            return typeof preset === 'string' && preset.length > 0
+              ? h('span', { className: 'dsh-collab-auth-badge' }, preset)
+              : null
+          })(),
           summary.running ? h('span', { className: 'dsh-collab-auth-dot', title: t('panel.running') }) : null))
 
       const pairCard = h('section', {
@@ -1094,6 +1116,37 @@ window.__ModuleLoader__.load({
 
     function CollabCopySessionStyles() {
       return h('style', null, COPY_SESSION_CSS)
+    }
+
+    const SESSION_ID_CSS = [
+      '.dsh-collab-session-id{display:flex;align-items:center;gap:4px;min-width:0;max-width:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:var(--dsh-font-mono,monospace);font-size:10px;line-height:16px;white-space:nowrap;overflow:visible;text-overflow:clip}',
+      '.dsh-collab-session-id-copy{display:flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit}',
+      '.dsh-collab-session-id-copy:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
+      '.dsh-collab-session-id-copy[data-copied="true"]{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary))}',
+    ].join('')
+
+    function CollabSessionIdAction(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessionId = props.sessionId ?? props.session?.id ?? props.agent?.id
+      const [copied, setCopied] = React.useState(false)
+      const copy = React.useCallback(async () => {
+        if (typeof sessionId !== 'string' || sessionId.length === 0) return
+        const ok = await copySessionName(sessionId)
+        setCopied(ok)
+        window.setTimeout(() => setCopied(false), 1400)
+      }, [sessionId])
+      if (typeof sessionId !== 'string' || sessionId.length === 0) return null
+      return h(React.Fragment, null,
+        h('style', null, SESSION_ID_CSS),
+        h('code', { className: 'dsh-collab-session-id', title: sessionId }, sessionId),
+        h('button', {
+          type: 'button',
+          className: 'dsh-collab-session-id-copy',
+          'data-copied': copied ? 'true' : 'false',
+          title: copied ? t('sessionId.copied') : t('sessionId.copy'),
+          'aria-label': t('sessionId.copy'),
+          onClick: (event) => { event.stopPropagation(); void copy() },
+        }, IconCopyOutlineRegular === undefined ? '⧉' : h(IconCopyOutlineRegular, { size: 11 })))
     }
 
     const BASE_MAX = 16 * 1024
@@ -1644,7 +1697,7 @@ window.__ModuleLoader__.load({
       const chat = typeof props.useChat === 'function' ? props.useChat(snapshot => snapshot) : undefined
       const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
       React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
-      const titleOf = id => collabDirectoryStore.get(id)?.title ?? undefined
+      const titleOf = id => sessionTitle(id, sessions)
 
       const load = async (showLoading = true) => {
         if (showLoading) setLoading(true)
@@ -1717,7 +1770,7 @@ window.__ModuleLoader__.load({
         .filter(rel => rel.offer === true)
         .map(rel => ({ ...rel, workerTitle: titleOf(rel.worker) }))
       const available = workers.filter(entry => !linked.some(rel => rel.worker === entry.sessionId))
-      const subtasks = data?.tasks ?? []
+      const subtasks = data?.subtasks ?? []
       const parentTasks = data?.tasks ?? []
       const requests = data?.requests ?? []
       const statusText = (status) => {
@@ -1839,7 +1892,7 @@ window.__ModuleLoader__.load({
               },
                 h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
                 h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
-                h('span', { className: 'dsh-collab-board-muted' }, titleOf(subtask.worker)),
+                h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker)}`),
                 h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
                 h('code', { className: 'dsh-collab-board-id' }, subtask.createdAt === undefined ? '' : new Date(subtask.createdAt).toLocaleTimeString()))))))
 
@@ -1885,7 +1938,7 @@ window.__ModuleLoader__.load({
                       openCapabilityDetail(props.sessionId, rel)
                     },
                   },
-                    h('span', { className: 'dsh-collab-board-row-main' }, rel.capability?.name ?? shortId(rel.worker)),
+                    h('span', { className: 'dsh-collab-board-row-main' }, titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
                     h('span', { className: 'dsh-collab-board-status' }, 'offer'),
                     h('button', {
@@ -1906,7 +1959,7 @@ window.__ModuleLoader__.load({
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyAvailable'))
                   : available.map(entry => h('div', { key: entry.sessionId, className: 'dsh-collab-board-row' },
                       h('span', { className: 'dsh-collab-board-row-main' },
-                        entry.capability?.name ?? entry.title ?? titleOf(entry.sessionId) ?? shortId(entry.sessionId),
+                        titleOf(entry.sessionId),
                         typeof entry.capability?.description === 'string' && entry.capability.description.trim().length > 0
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
@@ -2161,7 +2214,7 @@ window.__ModuleLoader__.load({
         props.setSupervisorGuide(enabled)
         Promise.resolve(props.loadDirectory?.()).then(snapshot => {
           if (snapshot !== undefined && snapshot !== null && snapshot.ok !== false) {
-            collabDirectoryStore.applySnapshot(snapshot.sessions)
+            collabDirectoryStore.applySnapshot(snapshot.sessions, snapshot.ready === true)
           }
         }).catch(() => {})
         return () => props.setSupervisorGuide(false)
@@ -2372,6 +2425,14 @@ window.__ModuleLoader__.load({
             locale: NS,
           }, CollabBoardTabTitle))
         }
+
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions',
+          id: 'collab-session-id',
+          order: -20,
+          locale: NS,
+          inject: () => ({ translate: ctx.locale.bind(NS) }),
+        }, CollabSessionIdAction))
 
         ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
           name: 'conversation.hero.options',
