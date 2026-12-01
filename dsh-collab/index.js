@@ -1229,6 +1229,10 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
+    if (op === 'conflictResolve') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), args?.note) }
+    }
     if (op === 'board') {
       if (!supervisor) throw new Error('not a supervisor session')
       return {
@@ -1243,6 +1247,7 @@ export function apply(ctx, config = {}) {
         tasks: tasks.listTasks(sessionId).map(task => TaskStore.taskSummary(task)),
         subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
         requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
+        conflicts: conflicts.list('pending'),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {

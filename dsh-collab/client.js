@@ -120,6 +120,9 @@ window.__ModuleLoader__.load({
       'board.auditorOffer': '审计',
       'board.emptyAvailable': '没有可 offer 的协同会话。',
       'board.tasks': '子任务',
+      'board.conflicts': '待审批冲突',
+      'board.approve': '批准',
+      'board.reject': '拒绝',
       'board.projects': '任务',
       'board.schedule': '调度过程',
       'board.close': '关闭',
@@ -253,6 +256,9 @@ window.__ModuleLoader__.load({
       'board.auditorOffer': 'Auditor',
       'board.emptyAvailable': 'No collaboration sessions available to offer.',
       'board.tasks': 'Subtasks',
+      'board.conflicts': 'Pending conflicts',
+      'board.approve': 'Approve',
+      'board.reject': 'Reject',
       'board.projects': 'Tasks',
       'board.schedule': 'Scheduling history',
       'board.close': 'Close',
@@ -1768,6 +1774,20 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const resolveConflict = async (id, decision) => {
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await props.panel(props.sessionId, 'conflictResolve', { id, decision })
+          if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
+          await load()
+        } catch (failure) {
+          setError(`${t('board.error')}: ${failure instanceof Error ? failure.message : String(failure)}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
       const workers = (data?.workers ?? [])
       const linked = (data?.relationships ?? [])
         .filter(rel => rel.offer === true)
@@ -1776,6 +1796,7 @@ window.__ModuleLoader__.load({
       const subtasks = data?.subtasks ?? []
       const parentTasks = data?.tasks ?? []
       const requests = data?.requests ?? []
+      const pendingConflicts = data?.conflicts ?? []
       const statusText = (status) => {
         const key = `status.${String(status)}`
         const localized = t(key)
@@ -1982,6 +2003,15 @@ window.__ModuleLoader__.load({
                         h('option', { value: 'worker' }, t('board.worker')),
                         h('option', { value: 'auditor' }, t('board.auditorOffer')))))))
           : h(React.Fragment, null,
+              pendingConflicts.length === 0 ? null : h('section', { className: 'dsh-collab-board-section' },
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.conflicts')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(pendingConflicts.length))),
+                pendingConflicts.map(conflict => h('div', { key: conflict.id, className: 'dsh-collab-board-row' },
+                  h('span', { className: 'dsh-collab-board-row-main' }, conflict.message),
+                  h('code', { className: 'dsh-collab-board-id' }, conflict.code),
+                  h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: busy, onClick: () => { void resolveConflict(conflict.id, 'approve') } }, t('board.approve')),
+                  h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: busy, onClick: () => { void resolveConflict(conflict.id, 'reject') } }, t('board.reject'))))),
               h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
                   h('h3', { className: 'dsh-collab-board-section-title' }, t('board.requests')),
