@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import test from 'node:test'
+import { DataStore } from '../lib/data-store.js'
+
+test('datasets are named by a semantic slug and keep a data spec', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    const dataset = store.create({ name: 'us-equity-daily-panel', displayName: '美股日频面板', owner: 'session-sup' })
+    assert.equal(dataset.datasetName, 'us-equity-daily-panel')
+    assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data.json')))
+    assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data_spec.md')))
+    assert.throws(() => store.create({ name: 'US Equity Panel', owner: 'session-sup' }), /slug/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('dataset grants and status are persisted', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'macro-rates-daily', owner: 'session-sup' })
+    store.grant('macro-rates-daily', 'session-auditor', { read: true, write: false })
+    store.setStatus('macro-rates-daily', 'audited')
+    const dataset = store.read('macro-rates-daily')
+    assert.equal(dataset.status, 'audited')
+    assert.deepEqual(dataset.grants, [{ sessionId: 'session-auditor', read: true, write: false }])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
