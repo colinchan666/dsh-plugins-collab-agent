@@ -5,6 +5,7 @@ import { checkPromptConflict } from '../lib/conflicts.js'
 test('supervisor prompts that execute or write are blocked', () => {
   assert.equal(checkPromptConflict({ role: 'supervisor', prompt: 'run this bash script' }).allowed, false)
   assert.equal(checkPromptConflict({ role: 'supervisor', prompt: 'write the report' }).allowed, false)
+  assert.equal(checkPromptConflict({ role: 'supervisor', prompt: '你不实现任何工作，只做分解、派发、验收、交付。不读、不写、不搜其他会话。' }).allowed, true)
 })
 
 test('auditor prompts that modify artifacts are blocked', () => {
