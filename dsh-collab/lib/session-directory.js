@@ -16,7 +16,7 @@ export function createSessionDirectory({
   let version = 0
 
   const cached = id => metadata.get(id)
-  const bounded = promise => Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(undefined), 1500))])
+  const bounded = (promise, timeoutMs = 1500) => Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(undefined), timeoutMs))])
   const view = entry => {
     const meta = cached(entry.sessionId) ?? {}
     const live = sessions?.get?.(entry.sessionId)
@@ -77,7 +77,7 @@ export function createSessionDirectory({
           await Promise.all(pending.slice(index, index + 8).map(async entry => {
             const previous = cached(entry.sessionId) ?? {}
             try {
-              const title = await bounded(sessionQuery?.readTitle?.(entry.sessionId))
+              const title = await bounded(sessionQuery?.readTitle?.(entry.sessionId), 10000)
               if (title?.title !== undefined) {
                 previous.title = title.title
                 if (typeof title.eventSeq === 'number') previous.titleSeq = title.eventSeq
