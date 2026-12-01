@@ -631,6 +631,19 @@ window.__ModuleLoader__.load({
       return typeof id === 'string' && id.length > 20 ? `${id.slice(0, 12)}…${id.slice(-4)}` : String(id)
     }
 
+    function sessionTitle(id, state) {
+      return collabDirectoryStore.get(id)?.title
+        ?? state?.byId?.[id]?.displayTitle
+        ?? shortId(id)
+    }
+
+    function sessionPreset(id, state) {
+      return collabDirectoryStore.get(id)?.preset
+        ?? state?.byId?.[id]?.projectionValues?.agentPreset
+        ?? state?.projectionsBySession?.[id]?.values?.agentPreset
+        ?? null
+    }
+
     /** Shield with two linked nodes: authorization management. */
     function CollabAuthIcon({ size }) {
       return h('svg', {
@@ -649,13 +662,13 @@ window.__ModuleLoader__.load({
     function CollabAuthPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessions = props.useSessions(selectSnapshot)
-      const titleOf = id => sessions?.byId?.[id]?.displayTitle ?? shortId(id)
+      const titleOf = id => sessionTitle(id, sessions)
       const [pairs, setPairs] = React.useState([])
       const [pendingGrants, setPendingGrants] = React.useState([])
       React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
       const roots = collabDirectoryStore.list().map(entry => ({
         id: entry.sessionId,
-        displayTitle: entry.title ?? shortId(entry.sessionId),
+        displayTitle: sessionTitle(entry.sessionId, sessions),
         preset: entry.preset,
         metadataReady: entry.metadataReady === true,
       }))
@@ -860,7 +873,7 @@ window.__ModuleLoader__.load({
         : sorted.map(summary => h('label', {
             key: summary.id,
             className: 'dsh-collab-auth-row',
-            'data-collab-preset': summary.preset ?? '',
+            'data-collab-preset': sessionPreset(summary.id, sessions) ?? '',
             'data-metadata-ready': summary.metadataReady ? 'true' : 'false',
             title: summary.metadataReady ? undefined : t('panel.metadataUnavailable'),
           },
@@ -872,9 +885,12 @@ window.__ModuleLoader__.load({
           }),
           h('span', { className: 'dsh-collab-auth-title-cell' }, summary.displayTitle),
           h('code', { className: 'dsh-collab-auth-id' }, shortId(summary.id)),
-          typeof summary.preset === 'string' && summary.preset.length > 0
-            ? h('span', { className: 'dsh-collab-auth-badge' }, summary.preset)
-            : null,
+          (() => {
+            const preset = sessionPreset(summary.id, sessions)
+            return typeof preset === 'string' && preset.length > 0
+              ? h('span', { className: 'dsh-collab-auth-badge' }, preset)
+              : null
+          })(),
           summary.running ? h('span', { className: 'dsh-collab-auth-dot', title: t('panel.running') }) : null))
 
       const pairCard = h('section', {
@@ -1647,7 +1663,7 @@ window.__ModuleLoader__.load({
       const chat = typeof props.useChat === 'function' ? props.useChat(snapshot => snapshot) : undefined
       const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
       React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
-      const titleOf = id => collabDirectoryStore.get(id)?.title ?? undefined
+      const titleOf = id => sessionTitle(id, sessions)
 
       const load = async (showLoading = true) => {
         if (showLoading) setLoading(true)
@@ -1842,7 +1858,7 @@ window.__ModuleLoader__.load({
               },
                 h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
                 h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
-                h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker) ?? sessions?.byId?.[subtask.worker]?.displayTitle ?? shortId(subtask.worker)}`),
+                h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker)}`),
                 h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
                 h('code', { className: 'dsh-collab-board-id' }, subtask.createdAt === undefined ? '' : new Date(subtask.createdAt).toLocaleTimeString()))))))
 
@@ -1888,7 +1904,7 @@ window.__ModuleLoader__.load({
                       openCapabilityDetail(props.sessionId, rel)
                     },
                   },
-                    h('span', { className: 'dsh-collab-board-row-main' }, rel.capability?.name ?? shortId(rel.worker)),
+                    h('span', { className: 'dsh-collab-board-row-main' }, rel.capability?.name ?? titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
                     h('span', { className: 'dsh-collab-board-status' }, 'offer'),
                     h('button', {
@@ -1909,7 +1925,7 @@ window.__ModuleLoader__.load({
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyAvailable'))
                   : available.map(entry => h('div', { key: entry.sessionId, className: 'dsh-collab-board-row' },
                       h('span', { className: 'dsh-collab-board-row-main' },
-                        entry.capability?.name ?? titleOf(entry.sessionId) ?? shortId(entry.sessionId),
+                        entry.capability?.name ?? titleOf(entry.sessionId),
                         typeof entry.capability?.description === 'string' && entry.capability.description.trim().length > 0
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
