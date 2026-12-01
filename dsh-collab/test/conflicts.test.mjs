@@ -20,3 +20,19 @@ test('read-only auditor prompts are allowed', () => {
 test('ordinary worker prompts are allowed', () => {
   assert.equal(checkPromptConflict({ role: 'worker', prompt: 'build the dataset and publish artifacts' }).allowed, true)
 })
+
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import { ConflictStore } from '../lib/conflicts.js'
+
+test('conflicts persist and resolve only once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-conflict-'))
+  try {
+    const store = new ConflictStore(path.join(root, 'conflicts.json'))
+    const conflict = store.raise({ sessionId: 'session-1', role: 'auditor', preset: 'collab', prompt: 'modify artifacts', scope: 'runtime', code: 'AUDITOR_WRITE_FORBIDDEN', message: 'conflict' })
+    assert.equal(store.list('pending').length, 1)
+    assert.equal(store.resolve(conflict.id, 'approve').status, 'approved')
+    assert.throws(() => store.resolve(conflict.id, 'reject'), /already/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
