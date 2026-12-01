@@ -21,6 +21,8 @@ function subtaskSummary(subtask) {
     subtaskId: subtask.id,
     taskId: subtask.taskId,
     supervisor: subtask.supervisor,
+    kind: subtask.kind ?? 'execute',
+    ...(subtask.auditOf === undefined ? {} : { auditOf: subtask.auditOf }),
     worker: subtask.worker,
     title: subtask.title,
     status: subtask.status,
@@ -226,17 +228,23 @@ export class TaskStore {
   }
 
   createSubtask({
-    supervisor, worker, taskId, title, instruction, inputs = {}, acceptance = '', createdTurn = null,
+    supervisor, worker, taskId, title, instruction, inputs = {}, acceptance = '', createdTurn = null, kind = 'execute', auditOf = undefined,
   }, now = Date.now()) {
     if (!isSessionId(supervisor)) throw new Error('subtask requires a supervisor session')
     if (worker !== null && worker !== undefined && !isSessionId(worker)) throw new Error('subtask requires a valid worker session')
     if (typeof taskId !== 'string' || taskId.length === 0) throw new Error('subtask requires a task')
+    if (kind !== 'execute' && kind !== 'audit') throw new Error('subtask kind must be execute or audit')
+    const auditTargets = auditOf === undefined ? undefined : (Array.isArray(auditOf) ? auditOf : [auditOf])
+    if (kind === 'audit' && (auditTargets === undefined || auditTargets.length === 0)) throw new Error('audit subtask requires auditOf')
+    if (kind === 'execute' && auditTargets !== undefined) throw new Error('execute subtask cannot audit')
     const id = `subtask-${crypto.randomUUID()}`
     const subtask = {
       id,
       subtaskId: id,
       taskId,
       supervisor,
+      kind,
+      ...(auditTargets === undefined ? {} : { auditOf: auditTargets }),
       worker: worker ?? null,
       title: String(title ?? '').trim() || 'Untitled subtask',
       instruction: String(instruction ?? ''),
@@ -257,6 +265,13 @@ export class TaskStore {
       this.state = undefined
       const state = this.read()
       if (state.tasks[taskId] === undefined) throw new Error(`unknown task: ${taskId}`)
+      if (kind === 'audit') {
+        for (const target of subtask.auditOf) {
+          const source = state.subtasks[target]
+          if (source === undefined || source.taskId !== taskId) throw new Error(`audit target is not in this task: ${target}`)
+          if ((source.kind ?? 'execute') !== 'execute') throw new Error(`audit target is not an execute subtask: ${target}`)
+        }
+      }
       state.subtasks[id] = subtask
       this.write(state)
       return subtask

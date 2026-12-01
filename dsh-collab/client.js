@@ -117,6 +117,7 @@ window.__ModuleLoader__.load({
       'board.workers': '已 offer 的协同会话',
       'board.available': '未 offer 的协同会话',
       'board.offer': 'Offer',
+      'board.auditorOffer': '审计',
       'board.emptyAvailable': '没有可 offer 的协同会话。',
       'board.tasks': '子任务',
       'board.projects': '任务',
@@ -249,6 +250,7 @@ window.__ModuleLoader__.load({
       'board.workers': 'Offered collaboration sessions',
       'board.available': 'Collaboration sessions not offered',
       'board.offer': 'Offer',
+      'board.auditorOffer': 'Auditor',
       'board.emptyAvailable': 'No collaboration sessions available to offer.',
       'board.tasks': 'Subtasks',
       'board.projects': 'Tasks',
@@ -1734,11 +1736,11 @@ window.__ModuleLoader__.load({
         return () => { window.removeEventListener('dsh-collab-board-refresh', reload) }
       }, [props.sessionId])
 
-      const offer = async (entry) => {
+      const offer = async (entry, role = 'worker') => {
         setBusy(true)
         setError(null)
         try {
-          const result = await props.panel(props.sessionId, 'link', { worker: entry.sessionId, payload: { offer: true } })
+          const result = await props.panel(props.sessionId, 'link', { worker: entry.sessionId, payload: { offer: true, role } })
           if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
           if (typeof window !== 'undefined') window.dispatchEvent(new Event('dsh-collab-auth-changed'))
           await load()
@@ -1891,6 +1893,7 @@ window.__ModuleLoader__.load({
                 className: 'dsh-collab-board-row',
               },
                 h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
+                h('span', { className: 'dsh-collab-board-status' }, subtask.kind === 'audit' ? 'audit' : 'execute'),
                 h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
                 h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker)}`),
                 h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
@@ -1940,7 +1943,7 @@ window.__ModuleLoader__.load({
                   },
                     h('span', { className: 'dsh-collab-board-row-main' }, titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
-                    h('span', { className: 'dsh-collab-board-status' }, 'offer'),
+                    h('span', { className: 'dsh-collab-board-status' }, rel.role === 'auditor' ? 'auditor' : 'offer'),
                     h('button', {
                       type: 'button',
                       className: 'dsh-collab-board-button',

@@ -1242,6 +1242,7 @@ export function apply(ctx, config = {}) {
         capabilityVersion: live.version,
         offer: existing.offer,
         request: existing.request,
+        role: existing.role ?? 'worker',
         createdBy: 'human',
       })
       return { relationship: view(relationship) }
@@ -1250,12 +1251,14 @@ export function apply(ctx, config = {}) {
     const live = liveCapability(worker)
     const override = payload?.override === true ? (payload?.capability ?? null) : undefined
     const offer = payload?.offer !== false
+    const role = payload?.role === 'auditor' ? 'auditor' : 'worker'
     const relationship = relationships.upsert({
       supervisor: sessionId,
       worker,
       capabilityOverride: override,
       capabilityVersion: live?.version,
       offer,
+      role,
       createdBy: 'human',
     })
     auth.authorize(sessionId, worker, 'relationship')

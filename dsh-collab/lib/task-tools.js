@@ -91,6 +91,8 @@ export function createTaskTools({
           inputs: args?.inputs,
           acceptance: args?.acceptance,
           createdTurn: turnForCall(exec),
+          kind: args?.kind === 'audit' ? 'audit' : 'execute',
+          auditOf: args?.auditOf,
         })
         return JSON.stringify({ subtask: taskDetail(subtask), taskId })
       },
@@ -121,9 +123,21 @@ export function createTaskTools({
           .filter(entry => entry.id !== subtaskId && !['done', 'failed', 'cancelled'].includes(entry.status))
           .length
         if (otherActive >= 1) throw new Error('worker already has an active task; capacity is 1')
+        const kind = task.kind === 'audit' ? 'audit' : 'execute'
+        if (kind === 'execute' && relationship.role !== 'worker') throw new Error('auditor cannot execute an execute subtask')
+        if (kind === 'audit' && relationship.role !== 'auditor') throw new Error('only an auditor can execute an audit subtask')
+        if (kind === 'audit') {
+          for (const target of task.auditOf ?? []) {
+            const source = tasks.get(target)
+            if (source === undefined || source.status !== 'done') throw new Error(`audited subtask is not done: ${target}`)
+            if (source.worker === worker) throw new Error('auditor cannot audit their own work')
+          }
+        }
         const deliveryDir = deliveryRoot(task.taskId)
+        const auditDir = kind === 'audit' ? path.join(path.dirname(deliveryDir), 'audit', worker) : undefined
         mkdirp(deliveryDir, 0o755)
-        bindDeliverySandbox(worker, deliveryDir)
+        bindDeliverySandbox(worker, deliveryDir, kind !== 'audit')
+        if (auditDir !== undefined) bindDeliverySandbox(worker, auditDir, true)
         const assigned = tasks.assign(subtaskId, worker, turnForCall(exec), effectiveCapability(relationship)?.version ?? null)
         audit.append('task.assigned', { taskId: assigned.id, supervisor: self.sessionId, worker })
         const payload = {
@@ -137,6 +151,7 @@ export function createTaskTools({
           inputs: assigned.inputs,
           acceptance: assigned.acceptance,
           deliveryDir,
+          ...(kind === 'audit' ? { kind, artifactsDir: deliveryDir, auditDir } : {}),
           attempt: assigned.attempts,
         }
         const delivery = await sendTaskNotice(self, worker, payload)
