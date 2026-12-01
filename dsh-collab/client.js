@@ -675,7 +675,6 @@ window.__ModuleLoader__.load({
       const roots = collabDirectoryStore.list().map(entry => ({
         id: entry.sessionId,
         displayTitle: sessionTitle(entry.sessionId, sessions),
-        preset: entry.preset,
         metadataReady: entry.metadataReady === true,
       }))
       const directoryReady = collabDirectoryStore.ready
@@ -1950,7 +1949,7 @@ window.__ModuleLoader__.load({
                       openCapabilityDetail(props.sessionId, rel)
                     },
                   },
-                    h('span', { className: 'dsh-collab-board-row-main' }, titleOf(rel.worker),),
+                    h('span', { className: 'dsh-collab-board-row-main' }, titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
                     h('span', { className: 'dsh-collab-board-status' }, 'offer'),
                     h('button', {
