@@ -1904,7 +1904,7 @@ window.__ModuleLoader__.load({
                       openCapabilityDetail(props.sessionId, rel)
                     },
                   },
-                    h('span', { className: 'dsh-collab-board-row-main' }, rel.capability?.name ?? titleOf(rel.worker)),
+                    h('span', { className: 'dsh-collab-board-row-main' }, rel.capability?.name !== undefined && rel.capability.name !== rel.worker ? rel.capability.name : titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
                     h('span', { className: 'dsh-collab-board-status' }, 'offer'),
                     h('button', {
@@ -1925,7 +1925,7 @@ window.__ModuleLoader__.load({
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyAvailable'))
                   : available.map(entry => h('div', { key: entry.sessionId, className: 'dsh-collab-board-row' },
                       h('span', { className: 'dsh-collab-board-row-main' },
-                        entry.capability?.name ?? titleOf(entry.sessionId),
+                        entry.capability?.name !== undefined && entry.capability.name !== entry.sessionId ? entry.capability.name : titleOf(entry.sessionId),
                         typeof entry.capability?.description === 'string' && entry.capability.description.trim().length > 0
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
