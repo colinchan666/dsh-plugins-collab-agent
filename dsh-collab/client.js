@@ -86,6 +86,8 @@ window.__ModuleLoader__.load({
       'data.markAudited': '标记已审计',
       'data.grant': '授权读取',
       'data.spec': '查看规范',
+      'data.closeSpec': '收起规范',
+      'data.close': '收起',
       'data.grantWrite': '授权读写',
       'data.revoke': '撤销授权',
       'data.sessionPlaceholder': 'session-id',
@@ -245,6 +247,8 @@ window.__ModuleLoader__.load({
       'data.markAudited': 'Mark audited',
       'data.grant': 'Grant read',
       'data.spec': 'View spec',
+      'data.closeSpec': 'Close spec',
+      'data.close': 'Close',
       'data.grantWrite': 'Grant write',
       'data.revoke': 'Revoke',
       'data.sessionPlaceholder': 'session-id',
@@ -1815,7 +1819,7 @@ window.__ModuleLoader__.load({
         } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const deprecate = async datasetName => {
-        try { await invoke('dataDeprecate', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try { await invoke('dataDeprecate', { datasetName }); setSelectedName(null); setSpec(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const grant = async (write = false, revoke = false) => {
         if (selectedName === null || grantSession.trim().length === 0) return
@@ -1827,6 +1831,7 @@ window.__ModuleLoader__.load({
       }
       const viewSpec = async () => {
         if (selectedName === null) return
+        if (spec !== null) { setSpec(null); return }
         try { const value = await invoke('dataSpec', { datasetName: selectedName }); setSpec(value.spec ?? '') } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const publish = async () => {
@@ -1845,7 +1850,7 @@ window.__ModuleLoader__.load({
             h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
             h('span', { className: 'dsh-collab-board-status' }, dataset.status),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ?? '-'),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setSelectedName(dataset.datasetName) }, t('data.manage')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(current => current === dataset.datasetName ? null : dataset.datasetName); setSpec(null) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
             dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
@@ -1859,10 +1864,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
           rows),
         selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
-          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, selectedName)),
+          h('div', { className: 'dsh-collab-board-head' },
+            h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setSpec(null) } }, t('data.close'))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('input', { className: 'dsh-collab-board-input', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void viewSpec() } }, t('data.spec')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void viewSpec() } }, spec === null ? t('data.spec') : t('data.closeSpec')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void publish() } }, t('data.publish')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void markAudited() } }, t('data.markAudited'))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
@@ -1870,7 +1877,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(false, false) } }, t('data.grant')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(true, false) } }, t('data.grantWrite')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void grant(false, true) } }, t('data.revoke'))),
-          spec === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, spec)))
+          spec === null ? null : h('div', { className: 'dsh-collab-board-section' },
+            h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.spec')), h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setSpec(null) }, t('data.closeSpec'))),
+            h('pre', { className: 'dsh-collab-cap-desc' }, spec))))
     }
 
     function SupervisorBoardTab(props) {
