@@ -1829,6 +1829,9 @@ export function apply(ctx, config = {}) {
         try { registry.upsert({ ...entry, archived: true }) } catch { /* best effort */ }
       }
     } else {
+      // Tombstone before removing so scanWorkspaces cannot re-add the leftover
+      // .dsh-collab/sessions/<id>/session.json on the next refresh.
+      try { registry.ignoreMany([sessionId]) } catch { /* best effort */ }
       try { registry.remove(sessionId) } catch { /* best effort */ }
     }
     collabSessions.delete(sessionId)
@@ -1863,7 +1866,6 @@ export function apply(ctx, config = {}) {
     try { cleanupArchivedSession(sessionId, 'session.removed') } catch (error) { warn(`could not clean removed session ${String(sessionId)}: ${describeError(error)}`) }
   })
 
-  let reconciledCollabRegistry = false
   function archivedSessionIds() {
     const domain = ctx.get('storageDomain')?.get?.('workspace')
     try {
@@ -1897,14 +1899,12 @@ export function apply(ctx, config = {}) {
   }
 
   const reconcileCollabRegistry = (currentSessionId) => {
-    if (reconciledCollabRegistry) return
     const workspaces = ctx.get('workspaceRegistry')
     if (workspaces === undefined) return
     let known
     try { known = new Set(workspaces.list().flatMap(workspace => workspace.sessionIds)) } catch { return }
     const archived = archivedSessionIds()
     if (known.size === 0 && archived === undefined) return
-    reconciledCollabRegistry = true
     for (const entry of registry.list()) {
       if (entry.sessionId === currentSessionId) continue
       const liveSession = ctx.get('sessions')?.get?.(entry.sessionId)

@@ -516,3 +516,20 @@ test('the registry discovers sessions under registered workspaces', () => {
     cleanup(root)
   }
 })
+
+test('a tombstoned session is not re-discovered by workspace scanning', () => {
+  const { root, workspace } = fixture()
+  try {
+    const registryFile = path.join(root, 'registry.json')
+    const registry = new SessionRegistry(registryFile)
+    assert.equal(registry.scanWorkspaces([workspace]), 2)
+    registry.ignoreMany([SELF])
+    registry.remove(SELF)
+    assert.equal(registry.get(SELF), undefined)
+    assert.equal(registry.scanWorkspaces([workspace]), 0)
+    assert.equal(registry.get(SELF), undefined)
+    assert.deepEqual(registry.list().map(entry => entry.sessionId), [PEER])
+  } finally {
+    cleanup(root)
+  }
+})
