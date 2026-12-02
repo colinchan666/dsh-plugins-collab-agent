@@ -311,6 +311,7 @@ test('real browser: collab entry, menu, and authorization page', async t => {
     const guideCards = await browser.evaluate(`Array.from(document.querySelectorAll('button')).map(element => element.textContent.trim()).filter(Boolean)`)
     assert.equal(guideCards.filter(text => text.includes('任务列表')).length, 1, `guide cards: ${guideCards.join(', ')}`)
     assert.equal(guideCards.filter(text => text.includes('注册中心')).length, 1, `guide cards: ${guideCards.join(', ')}`)
+    assert.equal(guideCards.filter(text => text.includes('共享数据')).length, 1, `guide cards: ${guideCards.join(', ')}`)
     const guideIcons = await browser.evaluate(`Array.from(document.querySelectorAll('[data-sidebar-right-guide-entry]')).map(element => ({
       kind: element.getAttribute('data-sidebar-right-guide-entry'),
       icon: element.querySelector('svg')?.outerHTML ?? '',
@@ -319,6 +320,8 @@ test('real browser: collab entry, menu, and authorization page', async t => {
     const workerIcon = guideIcons.find(entry => entry.kind === 'collabSupervisorWorkers')?.icon
     assert.ok(taskIcon !== undefined && workerIcon !== undefined)
     assert.notEqual(taskIcon, workerIcon)
+    const dataGuideEntry = guideIcons.find(entry => entry.kind === 'collabSupervisorData')
+    assert.ok(dataGuideEntry !== undefined, `guide icons: ${JSON.stringify(guideIcons)}`)
     await waitFor(browser.evaluate, `document.querySelector('[data-sidebar-right-guide-entry="collabSupervisorTasks"][data-collab-count]') !== null`, 10_000)
     const openedTaskCard = await browser.evaluate(`(() => {
       const button = Array.from(document.querySelectorAll('button'))

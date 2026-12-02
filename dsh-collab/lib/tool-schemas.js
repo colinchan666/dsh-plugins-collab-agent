@@ -44,6 +44,8 @@ export const TASK_CREATE_PARAMETERS = {
     acceptance: { type: 'string', description: 'Acceptance criteria the supervisor will verify.' },
     inputs: { type: 'object', description: 'Optional structured inputs for the worker.' },
     taskId: { type: 'string', description: 'Parent task id returned by collab_task_open.' },
+    kind: { type: 'string', enum: ['execute', 'audit'], description: 'Subtask kind; audit requires auditOf.' },
+    auditOf: { type: 'array', items: { type: 'string' }, description: 'Execute subtask ids audited by this audit subtask.' },
   },
   required: ['taskId', 'title', 'instruction'],
   additionalProperties: false,

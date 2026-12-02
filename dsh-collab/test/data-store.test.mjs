@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import test from 'node:test'
+import { DataStore } from '../lib/data-store.js'
+
+test('datasets are named by a semantic slug and keep a data spec', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    const dataset = store.create({ name: 'us-equity-daily-panel', displayName: '美股日频面板', owner: 'session-sup' })
+    assert.equal(dataset.datasetName, 'us-equity-daily-panel')
+    assert.equal(dataset.status, 'draft')
+    assert.equal(dataset.currentVersion, null)
+    assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data.json')))
+    assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data_spec.md')))
+    assert.throws(() => store.create({ name: 'US Equity Panel', owner: 'session-sup' }), /slug/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('hidden control directories are never listed as datasets', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'visible-panel', owner: 'session-sup' })
+    const hidden = path.join(root, 'data', '.supervisors')
+    fs.mkdirSync(hidden, { recursive: true })
+    fs.writeFileSync(path.join(hidden, 'data.json'), '{"datasetName":".supervisors"}')
+    assert.deepEqual(store.list().map(item => item.datasetName), ['visible-panel'])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('datasets are listed only for their owner', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'owned-panel', owner: 'session-sup' })
+    store.create({ name: 'other-panel', owner: 'session-other' })
+    assert.deepEqual(store.listOwned('session-sup').map(item => item.datasetName), ['owned-panel'])
+    assert.deepEqual(store.listOwned('session-other').map(item => item.datasetName), ['other-panel'])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a supervisor-level writer publishes directly when no auditor exists', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'writer-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    const dir = store.beginWrite('session-sup', 'writer-panel', 'session-writer')
+    fs.writeFileSync(path.join(dir, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'writer-panel', 'session-writer')
+    assert.equal(store.read('writer-panel').status, 'published')
+    assert.equal(store.read('writer-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('only the designated writer can begin and submit a version', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'writer-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    assert.throws(() => store.beginWrite('session-sup', 'writer-panel', 'session-intruder'), /designated data writer/u)
+    assert.throws(() => store.submitWrite('session-sup', 'writer-panel', 'session-intruder'), /designated data writer/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an auditor approves a pending version into current', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'audit-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.equal(store.read('audit-panel').versions[0].status, 'pending_audit')
+    store.auditWrite('session-sup', 'audit-panel', 'v1', 'approve', 'session-auditor')
+    assert.equal(store.read('audit-panel').status, 'published')
+    assert.equal(store.read('audit-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('rejected versions are terminal and the next write starts from current', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'audit-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.equal(store.read('audit-panel').versions[0].status, 'pending_audit')
+    store.auditWrite('session-sup', 'audit-panel', 'v1', 'reject', 'session-auditor')
+    assert.equal(store.read('audit-panel').versions[0].status, 'rejected')
+    const second = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.ok(second.endsWith('versions/v2'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a writer resumes a draft but cannot reopen a pending audit', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'resume-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const draft = store.beginWrite('session-sup', 'resume-panel', 'session-writer')
+    const resumed = store.beginWrite('session-sup', 'resume-panel', 'session-writer')
+    assert.equal(resumed, draft)
+    store.submitWrite('session-sup', 'resume-panel', 'session-writer')
+    assert.equal(store.read('resume-panel').versions[0].status, 'pending_audit')
+    // pending_audit is not resumed as a new draft; a new version is created instead.
+    const next = store.beginWrite('session-sup', 'resume-panel', 'session-writer')
+    assert.ok(next.endsWith('versions/v2'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('setStatus validates dataset status and deprecates', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'deprecate-panel', owner: 'session-sup' })
+    assert.throws(() => store.setStatus('deprecate-panel', 'audited'), /invalid dataset status/u)
+    store.setStatus('deprecate-panel', 'deprecated')
+    assert.equal(store.read('deprecate-panel').status, 'deprecated')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

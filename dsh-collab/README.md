@@ -246,6 +246,66 @@ declare the `session` resource, while `list` remains a global owner-only read.
 The owner check is kept as the current policy, so resource metadata cannot
 silently broaden access.
 
+## Shared datasets
+
+Supervisors can create versioned shared datasets under:
+
+```text
+<sharedRoot>/data/<datasetName>/
+  data.json
+  data_spec.md
+  versions/
+    v1/
+    v2/
+```
+
+`datasetName` is a lowercase semantic slug. `displayName` is the human label.
+Each dataset records `status` (`draft`, `pending_audit`, `published`,
+`deprecated`), `fresh_date`, `currentVersion`, and its versions.
+
+One supervisor configures a single data writer and an optional data auditor in
+`<sharedRoot>/data/.supervisors/<supervisorId>.json`. Every offered worker and
+auditor reads the current version by default; the writer starts and submits new
+versions; the auditor approves or rejects pending versions. The collaboration
+guard enforces this: the writer can only write draft/pending version
+directories, and ordinary offered sessions can only read the current version.
+
+## Audit role and audit subtasks
+
+A supervisor may register a collaboration session with one role:
+
+```text
+worker   — executes execute subtasks and writes artifacts
+auditor  — reads artifacts and writes an audit report
+```
+
+A session cannot hold both roles at once. The Registration center Offer
+dropdown selects the role.
+
+Audit subtasks use:
+
+```json
+{
+  "kind": "audit",
+  "auditOf": ["subtask-..."]
+}
+```
+
+Rules:
+
+- `auditOf` must reference completed `execute` subtasks in the same parent task;
+- an auditor cannot audit their own producer work;
+- auditors can read task artifacts but cannot write them;
+- auditors write reports under the task audit directory;
+- workers can read audit reports for the same task;
+- the supervisor resolves pending role/prompt conflicts from the task board.
+
+Role/prompt conflicts are checked when saving a base prompt and before task
+assignment. Runtime semantic conflicts are raised with
+`collab_conflict_raise`; a supervisor approves or rejects them with
+`collab_conflict_list` / `collab_conflict_resolve`. Approval never grants a
+capability that the role forbids.
+
 ## Copy session name
 
 Every named session row has a copy action in its hover strip, and the session

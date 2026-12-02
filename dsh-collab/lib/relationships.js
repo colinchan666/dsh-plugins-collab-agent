@@ -48,6 +48,7 @@ export class RelationshipStore {
             ? { capabilityVersion: entry.capabilityVersion }
             : {}),
           offer: entry.offer === true,
+          role: entry.role === 'auditor' ? 'auditor' : 'worker',
           request: entry.request === true,
           createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : Date.now(),
           updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
@@ -82,9 +83,21 @@ export class RelationshipStore {
     return this.read().relationships.find(entry => entry.supervisor === supervisor && entry.worker === worker)
   }
 
-  /** Whether this session is a registered executor for at least one supervisor. */
+  /** Whether this session is an offered executor for at least one supervisor. */
   hasOffer(sessionId) {
-    return this.read().relationships.some(entry => entry.worker === sessionId && entry.offer === true)
+    return this.read().relationships.some(entry => (
+      entry.worker === sessionId && entry.offer === true && entry.role === 'worker'
+    ))
+  }
+
+  hasAuditOffer(sessionId) {
+    return this.read().relationships.some(entry => (
+      entry.worker === sessionId && entry.offer === true && entry.role === 'auditor'
+    ))
+  }
+
+  roleOf(supervisor, worker) {
+    return this.get(supervisor, worker)?.role
   }
 
   /** Backward-compatible worker check: only offered executors count as workers. */
@@ -98,8 +111,9 @@ export class RelationshipStore {
 
   upsert({
     supervisor, worker, capabilityOverride = undefined, capabilityVersion = undefined,
-    offer = true, request = false, createdBy,
+    offer = true, request = false, role = undefined, createdBy,
   }, now = Date.now()) {
+    if (role !== undefined && role !== 'worker' && role !== 'auditor') throw new Error('relationship role must be worker or auditor')
     if (!isSessionId(supervisor) || !isSessionId(worker) || supervisor === worker) {
       throw new Error('relationship requires two different session ids')
     }
@@ -111,6 +125,7 @@ export class RelationshipStore {
     const override = capabilityOverride === undefined
       ? (existing?.capabilityOverride ?? null)
       : normalizeCapability(capabilityOverride)
+    const nextRole = role ?? existing?.role ?? 'worker'
     const nextVersion = typeof capabilityVersion === 'string' && capabilityVersion.length > 0
       ? capabilityVersion
       : (existing?.capabilityVersion ?? undefined)
@@ -119,6 +134,7 @@ export class RelationshipStore {
         capabilityOverride: override,
         ...(nextVersion === undefined ? { capabilityVersion: undefined } : { capabilityVersion: nextVersion }),
         offer,
+        role: nextRole,
         request,
         updatedAt: now,
         ...(typeof createdBy === 'string' ? { createdBy } : {}),
@@ -133,6 +149,7 @@ export class RelationshipStore {
       capabilityOverride: override,
       ...(nextVersion === undefined ? {} : { capabilityVersion: nextVersion }),
       offer,
+      role: nextRole,
       request,
       createdAt: now,
       updatedAt: now,

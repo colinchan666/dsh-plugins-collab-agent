@@ -4,7 +4,7 @@ import path from 'node:path'
 import { canonicalPath } from './layout.js'
 
 export function createAccessPolicy({
-  sharedRoot, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
+  sharedRoot, dataStore, relationships, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
 }) {
   const comparablePath = value => {
     const resolved = path.resolve(value)
@@ -21,6 +21,31 @@ export function createAccessPolicy({
     const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean)
     if (relative.length < 2 || relative[1] !== 'artifacts') return undefined
     return relative[0]
+  }
+  const dataAccessFor = (candidate, write) => {
+    if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false
+    const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
+    const dataRoot = canonicalPath(path.join(sharedRoot, 'data'))
+    if (!pathInside(resolved, dataRoot)) return false
+    const relative = path.relative(dataRoot, resolved).split(path.sep).filter(Boolean)
+    if (relative.length < 1) return false
+    const dataset = dataStore.read(relative[0])
+    if (dataset === undefined) return false
+    if (dataset.owner === sessionId) return true
+    const config = dataStore.supervisorConfig(dataset.owner)
+    const isVersionDir = relative[1] === 'versions' && relative.length >= 3
+    const versionId = isVersionDir ? relative[2] : undefined
+    const version = versionId === undefined ? undefined : dataset.versions?.find(item => item.id === versionId)
+    const isDraftOrPending = version !== undefined && (version.status === 'draft' || version.status === 'pending_audit')
+    const isWriter = config.writerSessionId === sessionId
+    const isAuditor = config.auditorSessionId === sessionId
+    if (write === true) {
+      if (!isWriter) return false
+      return isVersionDir && isDraftOrPending
+    }
+    if (isWriter || isAuditor) return true
+    if (!isVersionDir || versionId !== dataset.currentVersion) return false
+    return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
@@ -51,6 +76,7 @@ export function createAccessPolicy({
       const resolved = canonicalPath(lexical)
       if (!pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) continue
       if (pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) return { path: lexical }
+      if (dataAccessFor(candidate, write)) continue
       if (deliveryAccessFor(candidate, write)) continue
       return { path: lexical }
     }
@@ -60,6 +86,7 @@ export function createAccessPolicy({
     if (!isManagedWorker(sessionId)) return true
     if (typeof candidate !== 'string' || candidate.length === 0) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
+    if (dataAccessFor(candidate, true)) return true
     if (deliveryAccessFor(candidate, true)) return true
     for (const own of [path.join(layoutWorkdir ?? selfWorkdir, 'private'), path.join(layoutWorkdir ?? selfWorkdir, 'comm')]) {
       if (pathInside(resolved, canonicalPath(own))) return true
@@ -67,5 +94,5 @@ export function createAccessPolicy({
     return false
   }
   const allowedDeliveryPaths = (candidates, write) => candidates.filter(candidate => !deliveryAccessFor(candidate, write))
-  return { deliveryAccessFor, sharedAccessDenied, managedWriteAllowed, allowedDeliveryPaths }
+  return { deliveryAccessFor, dataAccessFor, sharedAccessDenied, managedWriteAllowed, allowedDeliveryPaths }
 }

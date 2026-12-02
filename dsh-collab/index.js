@@ -36,6 +36,8 @@ import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
 import { createSessionDirectory } from './lib/session-directory.js'
 import { collectHealth } from './lib/health.js'
+import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
+import { DataStore } from './lib/data-store.js'
 import { createAccessPolicy } from './lib/access-policy.js'
 import { promptText } from './lib/prompt.js'
 import { taskDetail, taskLine } from './lib/task-views.js'
@@ -132,6 +134,12 @@ export function apply(ctx, config = {}) {
   }
   void hydrateDirectory()
   const audit = new AuditLog(path.join(path.dirname(registryPath), 'audit.jsonl'))
+  const dataStore = new DataStore(path.join(sharedRoot, 'data'))
+  const conflicts = new ConflictStore(
+    typeof config.conflictsPath === 'string' && config.conflictsPath.length > 0
+      ? config.conflictsPath
+      : path.join(path.dirname(registryPath), 'conflicts.json'),
+  )
   const auth = new AuthorizationStore(
     typeof config.authorizationPath === 'string' && config.authorizationPath.length > 0
       ? config.authorizationPath
@@ -963,7 +971,7 @@ export function apply(ctx, config = {}) {
     ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
     sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
     effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
-    requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, clearExecutionTimer,
+    requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
   })
 
@@ -1175,6 +1183,176 @@ export function apply(ctx, config = {}) {
   })
   }
 
+  ctx.tools.register({
+    name: 'collab_conflict_check',
+    description: 'Check whether a prompt conflicts with the current session role or preset.',
+    parameters: { type: 'object', properties: { prompt: { type: 'string' }, role: { type: 'string', enum: ['worker', 'auditor', 'supervisor'] }, preset: { type: 'string' } }, required: ['prompt'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const self = registry.get(exec?.agent?.id)
+      const role = args?.role ?? (isSupervisorSession(exec.agent.id) ? 'supervisor' : (relationships.listForWorker(exec.agent.id).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker'))
+      return JSON.stringify(checkPromptConflict({ role, preset: args?.preset ?? self?.preset ?? 'collab', prompt: String(args?.prompt ?? '') }))
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_raise',
+    description: 'Raise a semantic role/prompt conflict for human approval.',
+    parameters: { type: 'object', properties: { message: { type: 'string' }, requestedAction: { type: 'string' }, taskId: { type: 'string' }, subtaskId: { type: 'string' } }, required: ['message'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const id = exec.agent.id
+      const role = isSupervisorSession(id) ? 'supervisor' : (relationships.listForWorker(id).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
+      const task = typeof args?.taskId === 'string' ? tasks.task(args.taskId) : (typeof args?.subtaskId === 'string' ? tasks.get(args.subtaskId) : undefined)
+      const supervisor = task?.supervisor ?? relationships.listForWorker(id).find(rel => rel.offer === true)?.supervisor ?? id
+      const conflict = conflicts.raise({ sessionId: id, supervisor, role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: String(args?.requestedAction ?? ''), scope: 'runtime', code: 'ROLE_PROMPT_CONFLICT', message: String(args?.message ?? ''), taskId: args?.taskId, subtaskId: args?.subtaskId })
+      return JSON.stringify({ conflict })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_list',
+    description: 'List pending role/prompt conflicts.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ conflicts: conflicts.listForSupervisor(exec.agent.id) }),
+  })
+  ctx.tools.register({
+    name: 'collab_conflict_resolve',
+    description: 'Approve or reject a pending role/prompt conflict.',
+    parameters: { type: 'object', properties: { conflictId: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['conflictId', 'decision'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, exec.agent.id, args.note) }),
+  })
+
+  const visibleDatasets = (sessionId) => {
+    if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
+    return dataStore.list().filter(dataset => dataset.owner === sessionId || relationships.get(dataset.owner, sessionId)?.offer === true)
+  }
+
+  ctx.tools.register({
+    name: 'collab_data_list',
+    description: 'List shared datasets visible to this session.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => JSON.stringify({ datasets: visibleDatasets(exec.agent.id) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_path',
+    description: 'Resolve a readable shared dataset version path.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const version = typeof args?.version === 'string' ? args.version : undefined
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const isOwner = metadata.owner === exec.agent.id
+      const isWriter = config.writerSessionId === exec.agent.id
+      const isAuditor = config.auditorSessionId === exec.agent.id
+      const offered = relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      let dir
+      if (version !== undefined) {
+        if (!isOwner && !isWriter && !isAuditor && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
+        if (!metadata.versions.some(item => item.id === version)) throw new Error('unknown dataset version')
+        dir = dataStore.versionPath(datasetName, version)
+      } else if (isOwner || isWriter || isAuditor) {
+        dir = dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName)
+      } else if (offered) {
+        dir = dataStore.currentPath(datasetName)
+      } else {
+        throw new Error('dataset is not readable by this session')
+      }
+      if (dir === undefined) throw new Error('dataset has no readable version')
+      bindDeliverySandbox(exec.agent.id, dir, false)
+      return JSON.stringify({ datasetName, path: dir, read: true, write: false })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_deprecate',
+    description: 'Mark a shared dataset deprecated.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      if (dataStore.read(String(args.datasetName))?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_create',
+    description: 'Create a supervisor-owned shared dataset.',
+    parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ dataset: dataStore.create({ ...args, owner: exec.agent.id }) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_writer',
+    description: 'Set the single shared-data writer for this supervisor.',
+    parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(exec.agent.id, target)
+      if (relationship?.offer !== true || relationship.role !== 'worker') throw new Error('session is not an offered worker')
+      return JSON.stringify({ config: dataStore.setWriter(exec.agent.id, target) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_auditor',
+    description: 'Set the single shared-data auditor for this supervisor.',
+    parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(exec.agent.id, target)
+      if (relationship?.offer !== true || relationship.role !== 'auditor') throw new Error('session is not an offered auditor')
+      return JSON.stringify({ config: dataStore.setAuditor(exec.agent.id, target) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_begin_write',
+    description: 'Start or resume the next shared dataset version.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const draftPath = dataStore.beginWrite(metadata.owner, datasetName, exec.agent.id, args?.fromVersion)
+      bindDeliverySandbox(exec.agent.id, draftPath, true)
+      return JSON.stringify({ datasetName, path: draftPath })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_submit',
+    description: 'Submit the current draft for publication or audit.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      return JSON.stringify({ dataset: dataStore.submitWrite(metadata.owner, datasetName, exec.agent.id) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_audit',
+    description: 'Approve or reject a pending shared dataset version.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }, required: ['datasetName', 'version', 'decision'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      return JSON.stringify({ dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id) })
+    },
+  })
+
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
     if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')
@@ -1183,6 +1361,69 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
+    if (op === 'dataList') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const dataConfig = dataStore.supervisorConfig(sessionId)
+      const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
+      return {
+        datasets: dataStore.listOwned(sessionId),
+        writerSessionId: dataConfig.writerSessionId,
+        auditorSessionId: dataConfig.auditorSessionId,
+        workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
+        auditors: offers.filter(item => item.role === 'auditor').map(item => item.worker),
+      }
+    }
+    if (op === 'dataTree') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      const metadata = dataStore.read(datasetName)
+      if (metadata?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      // Only expose the viewable metadata files and the version directory skeleton;
+      // never walk into version directories to list large data payloads.
+      const entries = [
+        { path: 'data.json', type: 'file' },
+        { path: 'data_spec.md', type: 'file' },
+        { path: 'versions', type: 'dir' },
+        ...(metadata?.versions ?? []).map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
+      ]
+      return { entries }
+    }
+    if (op === 'dataFile') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const relative = String(args?.path ?? '')
+      if (relative !== 'data.json' && relative !== 'data_spec.md') throw new Error('only data.json and data_spec.md can be viewed')
+      const file = path.join(dataStore.datasetDir(String(args.datasetName)), relative)
+      if (!fs.existsSync(file)) throw new Error('file does not exist')
+      const raw = fs.readFileSync(file, 'utf8')
+      let content = raw
+      if (relative === 'data.json') {
+        try { content = JSON.stringify(JSON.parse(raw), null, 2) } catch { /* keep raw */ }
+      }
+      return { path: relative, content }
+    }
+    if (op === 'dataCreate') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { dataset: dataStore.create({ ...args, owner: sessionId }) }
+    }
+    if (op === 'dataDeprecate') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') }
+    }
+    if (op === 'dataSetWriter' || op === 'dataSetAuditor') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(sessionId, target)
+      if (relationship === undefined || relationship.offer !== true) throw new Error('session has no offer relationship')
+      const expected = op === 'dataSetWriter' ? 'worker' : 'auditor'
+      if (relationship.role !== expected) throw new Error(`session is not a ${expected}`)
+      return { config: op === 'dataSetWriter' ? dataStore.setWriter(sessionId, target) : dataStore.setAuditor(sessionId, target) }
+    }
+    if (op === 'conflictResolve') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), sessionId, args?.note) }
+    }
     if (op === 'board') {
       if (!supervisor) throw new Error('not a supervisor session')
       return {
@@ -1197,6 +1438,8 @@ export function apply(ctx, config = {}) {
         tasks: tasks.listTasks(sessionId).map(task => TaskStore.taskSummary(task)),
         subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
         requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
+        conflicts: conflicts.listForSupervisor(sessionId),
+        datasets: dataStore.listOwned(sessionId),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {
@@ -1207,6 +1450,10 @@ export function apply(ctx, config = {}) {
       }
       const value = typeof args?.value === 'string' ? args.value : ''
       if (value.length > MAX_BASE_PROMPT) throw new Error(`base prompt exceeds ${String(MAX_BASE_PROMPT)} characters`)
+      const role = isSupervisorSession(sessionId) ? 'supervisor' : (relationships.listForWorker(sessionId).some(rel => rel.role === 'auditor') ? 'auditor' : 'worker')
+      const check = checkPromptConflict({ role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value })
+      if (!check.allowed) throw new Error(check.findings.map(item => item.message).join('; '))
+      if (check.requiresApproval) conflicts.raise({ sessionId, supervisor: role === 'supervisor' ? sessionId : (relationships.listForWorker(sessionId).find(rel => rel.offer === true)?.supervisor ?? sessionId), role, preset: role === 'supervisor' ? 'supervisor' : 'collab', prompt: value, scope: 'base-prompt', code: check.findings[0].code, message: check.findings[0].message })
       entry.layout.meta.basePrompt = value
       entry.layout.meta.updatedAt = Date.now()
       writeJson(path.join(entry.layout.workdir, 'session.json'), entry.layout.meta, 0o600)
@@ -1242,6 +1489,7 @@ export function apply(ctx, config = {}) {
         capabilityVersion: live.version,
         offer: existing.offer,
         request: existing.request,
+        role: existing.role ?? 'worker',
         createdBy: 'human',
       })
       return { relationship: view(relationship) }
@@ -1250,12 +1498,14 @@ export function apply(ctx, config = {}) {
     const live = liveCapability(worker)
     const override = payload?.override === true ? (payload?.capability ?? null) : undefined
     const offer = payload?.offer !== false
+    const role = payload?.role === 'auditor' ? 'auditor' : 'worker'
     const relationship = relationships.upsert({
       supervisor: sessionId,
       worker,
       capabilityOverride: override,
       capabilityVersion: live?.version,
       offer,
+      role,
       createdBy: 'human',
     })
     auth.authorize(sessionId, worker, 'relationship')
@@ -1282,6 +1532,8 @@ export function apply(ctx, config = {}) {
     if (typeof selfWorkdir !== 'string') return undefined
     const { deliveryAccessFor, sharedAccessDenied, managedWriteAllowed, allowedDeliveryPaths } = createAccessPolicy({
       sharedRoot,
+      dataStore,
+      relationships,
       sessionId,
       selfWorkdir,
       layoutWorkdir: self?.workdir ?? selfWorkdir,

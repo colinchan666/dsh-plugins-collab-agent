@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
     const BOARD_TAB_KIND = 'collabSupervisorTasks'
     const WORKERS_TAB_ID = '@xmodelin/dsh-collab-sessions/supervisor-workers'
     const WORKERS_TAB_KIND = 'collabSupervisorWorkers'
+    const DATA_TAB_KIND = 'collabSupervisorData'
     let MenuItemButton
     let Button
     let IconCopyOutlineRegular
@@ -72,6 +73,24 @@ window.__ModuleLoader__.load({
       'panel.sessionsTab': '协同会话',
       'panel.sessions': '协同会话',
       'panel.emptyPairs': '还没有双方都授权的会话对。',
+      'data.title': '共享数据',
+      'data.desc': '管理 supervisor 拥有的共享数据集。',
+      'data.supervisorOnly': '只有 supervisor 会话可以管理共享数据。',
+      'data.namePlaceholder': 'dataset-name',
+      'data.create': '创建数据集',
+      'data.created': '数据集已创建',
+      'data.empty': '还没有数据集。',
+      'data.deprecate': '废弃',
+      'data.confirmYes': '确认废弃',
+      'data.cancel': '取消',
+      'data.freshness': '新鲜度',
+      'data.freshUnknown': '新鲜度未标注',
+      'data.emptyTree': '目录为空',
+      'data.ownerConfig': '数据角色配置',
+      'data.writer': '数据写入',
+      'data.auditor': '数据审计',
+      'data.manage': '管理',
+      'data.close': '收起',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
       'panel.oneSided': '单方已授权',
@@ -117,8 +136,16 @@ window.__ModuleLoader__.load({
       'board.workers': '已 offer 的协同会话',
       'board.available': '未 offer 的协同会话',
       'board.offer': 'Offer',
+      'board.auditorOffer': '审计',
+      'board.offerWorker': 'Worker',
+      'board.offerWorkerDesc': '执行任务并交付产物',
+      'board.offerAuditor': 'Auditor',
+      'board.offerAuditorDesc': '只读审计产物并提交报告',
       'board.emptyAvailable': '没有可 offer 的协同会话。',
       'board.tasks': '子任务',
+      'board.conflicts': '待审批冲突',
+      'board.approve': '批准',
+      'board.reject': '拒绝',
       'board.projects': '任务',
       'board.schedule': '调度过程',
       'board.close': '关闭',
@@ -207,6 +234,24 @@ window.__ModuleLoader__.load({
       'panel.sessionsTab': 'Collab sessions',
       'panel.sessions': 'Collab sessions',
       'panel.emptyPairs': 'No pair has both sides authorized yet.',
+      'data.title': 'Shared data',
+      'data.desc': 'Manage datasets owned by this supervisor.',
+      'data.supervisorOnly': 'Only a supervisor session can manage shared data.',
+      'data.namePlaceholder': 'dataset-name',
+      'data.create': 'Create dataset',
+      'data.created': 'Dataset created',
+      'data.empty': 'No datasets yet.',
+      'data.deprecate': 'Deprecate',
+      'data.confirmYes': 'Confirm deprecate',
+      'data.cancel': 'Cancel',
+      'data.freshness': 'Freshness',
+      'data.freshUnknown': 'Freshness not set',
+      'data.emptyTree': 'Directory is empty',
+      'data.ownerConfig': 'Data roles',
+      'data.writer': 'Writer',
+      'data.auditor': 'Auditor',
+      'data.manage': 'Manage',
+      'data.close': 'Close',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
       'panel.oneSided': 'One-sided',
@@ -249,8 +294,16 @@ window.__ModuleLoader__.load({
       'board.workers': 'Offered collaboration sessions',
       'board.available': 'Collaboration sessions not offered',
       'board.offer': 'Offer',
+      'board.auditorOffer': 'Auditor',
+      'board.offerWorker': 'Worker',
+      'board.offerWorkerDesc': 'Execute tasks and publish artifacts',
+      'board.offerAuditor': 'Auditor',
+      'board.offerAuditorDesc': 'Review artifacts read-only and report',
       'board.emptyAvailable': 'No collaboration sessions available to offer.',
       'board.tasks': 'Subtasks',
+      'board.conflicts': 'Pending conflicts',
+      'board.approve': 'Approve',
+      'board.reject': 'Reject',
       'board.projects': 'Tasks',
       'board.schedule': 'Scheduling history',
       'board.close': 'Close',
@@ -869,10 +922,8 @@ window.__ModuleLoader__.load({
         },
       }, confirmRevoke === `pending:${grant.from}|${grant.to}` ? t('panel.confirmRevoke') : t('panel.revoke'))))
 
-      const sessionRows = directoryReady === false
-        ? [h('p', { key: 'loading', className: 'dsh-collab-auth-muted' }, t('panel.loading'))]
-        : sorted.length === 0
-        ? [h('p', { key: 'empty', className: 'dsh-collab-auth-muted' }, t('panel.emptySessions'))]
+      const sessionRows = sorted.length === 0
+        ? [h('p', { key: directoryReady ? 'empty' : 'loading', className: 'dsh-collab-auth-muted' }, t(directoryReady ? 'panel.emptySessions' : 'panel.loading'))]
         : sorted.map(summary => h('label', {
             key: summary.id,
             className: 'dsh-collab-auth-row',
@@ -1392,7 +1443,7 @@ window.__ModuleLoader__.load({
         }
         if (cursor < rawDescription.length) segments.push(rawDescription.slice(cursor))
       }
-      const canCollapse = rawDescription.length > 320 || rawDescription.split('\n').length > 6
+      const canCollapse = false
       const collapsed = canCollapse && !expanded && queryText.length === 0
       const descriptionBody = queryText.length === 0
         ? rawDescription
@@ -1633,6 +1684,15 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;min-width:0}',
       '.dsh-collab-task-modal-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;padding:24px}',
       '.dsh-collab-task-modal{width:min(760px,100%);max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:18px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 20px 60px rgba(0,0,0,.24)}',
+      '.dsh-collab-offer-wrap{position:relative;display:inline-flex;flex:none}',
+      '.dsh-collab-offer-caret{margin-left:4px;font-size:9px;line-height:1}',
+      '.dsh-collab-offer-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;width:200px;padding:4px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(0,0,0,.18)}',
+      '.dsh-collab-offer-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}',
+      '.dsh-collab-offer-item:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
+      '.dsh-collab-offer-item-title{font-size:12px;font-weight:600;line-height:16px}',
+      '.dsh-collab-offer-item-desc{color:var(--dsw-alias-label-secondary);font-size:11px;line-height:15px}',
+      '.dsh-collab-board-offer-role{width:20px;height:26px;margin-left:-1px;padding:0;border:0.5px solid var(--dsw-alias-border-l2);border-radius:0 6px 6px 0;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;cursor:pointer;appearance:none;text-align:center}',
+      '.dsh-collab-board-offer .dsh-collab-board-button{border-radius:6px 0 0 6px}',
       '.dsh-collab-board-row:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}',
       '.dsh-collab-board-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));outline:0.5px solid var(--dsw-alias-border-l2);outline-offset:-0.5px}',
       '.dsh-collab-board-row[data-clickable="true"]{cursor:pointer}',
@@ -1652,6 +1712,14 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-form{display:flex;flex-direction:column;gap:6px}',
       '.dsh-collab-board-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}',
       '.dsh-collab-board-actions[data-align="start"]{justify-content:flex-start}',
+      '.dsh-collab-board-input{flex:0 1 220px;min-width:120px;height:28px;padding:0 10px;box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:26px;outline:none}',
+      '.dsh-collab-board-input:focus{border-color:var(--dsw-alias-brand-primary)}',
+      '.dsh-collab-data-select{flex:0 0 180px;max-width:180px;width:180px}',
+      '.dsh-collab-board-tree{display:flex;flex-direction:column;gap:2px;padding:4px 0;font-size:11px;line-height:18px}',
+      '.dsh-collab-board-tree-dir{color:var(--dsw-alias-label-secondary);padding-left:4px}',
+      '.dsh-collab-board-tree-file{text-align:left;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;line-height:18px;padding:0 4px;border-radius:4px;cursor:pointer}',
+      '.dsh-collab-board-tree-file:hover:enabled{background:var(--dsw-alias-bg-layer-2)}',
+      '.dsh-collab-board-tree-file:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}',
       '.dsh-collab-board-open{appearance:none;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:20px;padding:2px 6px;cursor:pointer}',
       '.dsh-collab-board-open:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
       '.dsh-collab-board-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px}',
@@ -1680,6 +1748,162 @@ window.__ModuleLoader__.load({
         found = root.turn
       }
       return found
+    }
+
+    function CollabOfferButton({ entry, t, busy, onOffer }) {
+      const [open, setOpen] = React.useState(false)
+      const wrapRef = React.useRef(null)
+      React.useEffect(() => {
+        if (!open) return undefined
+        const close = (event) => {
+          if (wrapRef.current !== null && !wrapRef.current.contains(event.target)) setOpen(false)
+        }
+        const key = (event) => { if (event.key === 'Escape') setOpen(false) }
+        document.addEventListener('mousedown', close)
+        document.addEventListener('keydown', key)
+        return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key) }
+      }, [open])
+      return h('span', { className: 'dsh-collab-offer-wrap', ref: wrapRef },
+        h('button', {
+          type: 'button',
+          className: 'dsh-collab-board-button',
+          'data-primary': 'true',
+          disabled: busy,
+          'aria-haspopup': 'menu',
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: () => setOpen(value => !value),
+        }, t('board.offer'), h('span', { className: 'dsh-collab-offer-caret', 'aria-hidden': 'true' }, '▾')),
+        open ? h('div', { className: 'dsh-collab-offer-menu', role: 'menu' },
+          h('button', { type: 'button', role: 'menuitem', className: 'dsh-collab-offer-item', onClick: () => { setOpen(false); onOffer(entry, 'worker') } },
+            h('span', { className: 'dsh-collab-offer-item-title' }, t('board.offerWorker')),
+            h('span', { className: 'dsh-collab-offer-item-desc' }, t('board.offerWorkerDesc'))),
+          h('button', { type: 'button', role: 'menuitem', className: 'dsh-collab-offer-item', onClick: () => { setOpen(false); onOffer(entry, 'auditor') } },
+            h('span', { className: 'dsh-collab-offer-item-title' }, t('board.offerAuditor')),
+            h('span', { className: 'dsh-collab-offer-item-desc' }, t('board.offerAuditorDesc')))) : null)
+    }
+
+    function CollabDataPanel(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessions = props.useSessions(selectSnapshot)
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
+      const [datasets, setDatasets] = React.useState([])
+      const [name, setName] = React.useState('')
+      const [error, setError] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+      const [selectedName, setSelectedName] = React.useState(null)
+      const [writerSessionId, setWriterSessionId] = React.useState('')
+      const [auditorSessionId, setAuditorSessionId] = React.useState('')
+      const [workers, setWorkers] = React.useState([])
+      const [auditors, setAuditors] = React.useState([])
+      const [tree, setTree] = React.useState([])
+      const [file, setFile] = React.useState(null)
+      const [confirmDeprecate, setConfirmDeprecate] = React.useState(null)
+      const invoke = async (operation, args) => {
+        let value = await props.dataPanel(sessionId, operation, args)
+        for (let step = 0; step < 4; step += 1) {
+          if (typeof value === 'string') { value = JSON.parse(value); continue }
+          if (value !== null && typeof value === 'object' && value.ok === false) throw new Error(value.error?.message ?? 'operation failed')
+          if (value !== null && typeof value === 'object' && 'value' in value && value.value !== undefined) { value = value.value; continue }
+          break
+        }
+        return value
+      }
+      const load = async () => {
+        if (sessionId === undefined) return
+        try {
+          const value = await invoke('dataList', {})
+          setDatasets(value.datasets ?? [])
+          setWorkers(value.workers ?? [])
+          setAuditors(value.auditors ?? [])
+          setWriterSessionId(value.writerSessionId ?? '')
+          setAuditorSessionId(value.auditorSessionId ?? '')
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      React.useEffect(() => { void load() }, [sessionId])
+      const create = async () => {
+        if (name.trim().length === 0) return
+        setNotice(null)
+        setError(null)
+        try {
+          await invoke('dataCreate', { name: name.trim() })
+          setName('')
+          setNotice(t('data.created'))
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const deprecate = async datasetName => {
+        try {
+          await invoke('dataDeprecate', { datasetName })
+          setConfirmDeprecate(null)
+          setSelectedName(null)
+          setTree([])
+          setFile(null)
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const requestDeprecate = datasetName => {
+        if (confirmDeprecate === datasetName) { void deprecate(datasetName); return }
+        setConfirmDeprecate(datasetName)
+      }
+      const loadTree = async datasetName => {
+        try { const value = await invoke('dataTree', { datasetName }); setTree(value.entries ?? []); setFile(null) } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const loadFile = async (datasetName, filePath) => {
+        try { const value = await invoke('dataFile', { datasetName, path: filePath }); setFile({ path: value.path ?? filePath, content: value.content ?? '' }) } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const setWriter = async sessionId => {
+        try { await invoke('dataSetWriter', { sessionId }); setWriterSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const setAuditor = async sessionId => {
+        try { await invoke('dataSetAuditor', { sessionId }); setAuditorSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
+      const rows = datasets.length === 0
+        ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
+        : datasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-board-row' },
+            h('span', { className: 'dsh-collab-board-row-main' }, dataset.displayName ?? dataset.datasetName),
+            h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
+            h('span', { className: 'dsh-collab-board-status' }, dataset.status),
+            h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setConfirmDeprecate(null); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(dataset.datasetName) }, confirmDeprecate === dataset.datasetName ? t('data.confirmYes') : t('data.deprecate')),
+            dataset.status === 'deprecated' || confirmDeprecate !== dataset.datasetName ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel'))))
+      return h('div', { className: 'dsh-collab-board' },
+        h('style', null, BOARD_CSS),
+        h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
+        error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
+        notice === null ? null : h('p', { className: 'dsh-collab-board-notice', role: 'status' }, notice),
+        h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.ownerConfig'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.writer')),
+            h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: writerSessionId, onChange: event => { void setWriter(event.target.value) } },
+              h('option', { value: '' }, '-'),
+              workers.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionTitle(sessionId, sessions)))),
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.auditor')),
+            h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: auditorSessionId, onChange: event => { void setAuditor(event.target.value) } },
+              h('option', { value: '' }, '-'),
+              auditors.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionTitle(sessionId, sessions)))))),
+        h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.desc'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('input', { className: 'dsh-collab-board-input', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
+          rows),
+        selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' },
+            h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]) } }, t('data.close'))),
+          h('div', { className: 'dsh-collab-board-tree' },
+            tree.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.emptyTree')) : tree.map(entry => entry.type === 'dir'
+              ? h('span', { key: entry.path, className: 'dsh-collab-board-tree-dir' }, entry.path + '/')
+              : h('button', {
+                  key: entry.path, type: 'button',
+                  className: 'dsh-collab-board-tree-file',
+                  disabled: entry.path !== 'data.json' && entry.path !== 'data_spec.md',
+                  onClick: () => { void loadFile(selectedName, entry.path) },
+                }, entry.path))),
+          file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content)))
     }
 
     function SupervisorBoardTab(props) {
@@ -1734,11 +1958,11 @@ window.__ModuleLoader__.load({
         return () => { window.removeEventListener('dsh-collab-board-refresh', reload) }
       }, [props.sessionId])
 
-      const offer = async (entry) => {
+      const offer = async (entry, role = 'worker') => {
         setBusy(true)
         setError(null)
         try {
-          const result = await props.panel(props.sessionId, 'link', { worker: entry.sessionId, payload: { offer: true } })
+          const result = await props.panel(props.sessionId, 'link', { worker: entry.sessionId, payload: { offer: true, role } })
           if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
           if (typeof window !== 'undefined') window.dispatchEvent(new Event('dsh-collab-auth-changed'))
           await load()
@@ -1765,6 +1989,20 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const resolveConflict = async (id, decision) => {
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await props.panel(props.sessionId, 'conflictResolve', { id, decision })
+          if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
+          await load()
+        } catch (failure) {
+          setError(`${t('board.error')}: ${failure instanceof Error ? failure.message : String(failure)}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
       const workers = (data?.workers ?? [])
       const linked = (data?.relationships ?? [])
         .filter(rel => rel.offer === true)
@@ -1773,6 +2011,7 @@ window.__ModuleLoader__.load({
       const subtasks = data?.subtasks ?? []
       const parentTasks = data?.tasks ?? []
       const requests = data?.requests ?? []
+      const pendingConflicts = data?.conflicts ?? []
       const statusText = (status) => {
         const key = `status.${String(status)}`
         const localized = t(key)
@@ -1891,6 +2130,7 @@ window.__ModuleLoader__.load({
                 className: 'dsh-collab-board-row',
               },
                 h('span', { className: 'dsh-collab-board-status' }, String(index + 1)),
+                h('span', { className: 'dsh-collab-board-status' }, subtask.kind === 'audit' ? 'audit' : 'execute'),
                 h('span', { className: 'dsh-collab-board-row-main' }, subtask.title),
                 h('span', { className: 'dsh-collab-board-muted' }, `${t('board.worker')}: ${titleOf(subtask.worker)}`),
                 h('span', { className: 'dsh-collab-board-status' }, statusText(subtask.status)),
@@ -1940,7 +2180,7 @@ window.__ModuleLoader__.load({
                   },
                     h('span', { className: 'dsh-collab-board-row-main' }, titleOf(rel.worker)),
                     h('code', { className: 'dsh-collab-board-id' }, shortId(rel.worker)),
-                    h('span', { className: 'dsh-collab-board-status' }, 'offer'),
+                    h('span', { className: 'dsh-collab-board-status' }, rel.role === 'auditor' ? 'auditor' : 'offer'),
                     h('button', {
                       type: 'button',
                       className: 'dsh-collab-board-button',
@@ -1964,14 +2204,17 @@ window.__ModuleLoader__.load({
                           ? h('span', { className: 'dsh-collab-board-muted' }, ` · ${entry.capability.description.trim().slice(0, 120)}`)
                           : null),
                       h('code', { className: 'dsh-collab-board-id' }, shortId(entry.sessionId)),
-                      h('button', {
-                        type: 'button',
-                        className: 'dsh-collab-board-button',
-                        'data-primary': 'true',
-                        disabled: busy,
-                        onClick: () => { void offer(entry) },
-                      }, t('board.offer'))))))
+                      h(CollabOfferButton, { entry, t, busy, onOffer: offer })))))
           : h(React.Fragment, null,
+              pendingConflicts.length === 0 ? null : h('section', { className: 'dsh-collab-board-section' },
+                h('div', { className: 'dsh-collab-board-head' },
+                  h('h3', { className: 'dsh-collab-board-section-title' }, t('board.conflicts')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(pendingConflicts.length))),
+                pendingConflicts.map(conflict => h('div', { key: conflict.id, className: 'dsh-collab-board-row' },
+                  h('span', { className: 'dsh-collab-board-row-main' }, conflict.message),
+                  h('code', { className: 'dsh-collab-board-id' }, conflict.code),
+                  h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: busy, onClick: () => { void resolveConflict(conflict.id, 'approve') } }, t('board.approve')),
+                  h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: busy, onClick: () => { void resolveConflict(conflict.id, 'reject') } }, t('board.reject'))))),
               h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
                   h('h3', { className: 'dsh-collab-board-section-title' }, t('board.requests')),
@@ -2085,7 +2328,8 @@ window.__ModuleLoader__.load({
 
     const GUIDE_COUNT_CSS = `
 [data-sidebar-right-guide-entry="collabSupervisorTasks"]::after,
-[data-sidebar-right-guide-entry="collabSupervisorWorkers"]::after{content:attr(data-collab-count);margin-left:auto;padding-left:12px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4;white-space:nowrap;flex:none}
+[data-sidebar-right-guide-entry="collabSupervisorWorkers"]::after,
+[data-sidebar-right-guide-entry="collabSupervisorData"]::after{content:attr(data-collab-count);margin-left:auto;padding-left:12px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4;white-space:nowrap;flex:none}
 `
 
     function CollabGuideCounts(props) {
@@ -2103,14 +2347,17 @@ window.__ModuleLoader__.load({
         const apply = (card, kind, data) => {
           const relationships = Array.isArray(data?.relationships) ? data.relationships : []
           const tasks = Array.isArray(data?.tasks) ? data.tasks : []
+          const datasets = Array.isArray(data?.datasets) ? data.datasets : []
           const text = kind === 'collabSupervisorTasks'
             ? `${tasks.filter(task => task.status === 'open').length}/${tasks.length}`
-            : String(relationships.filter(relationship => relationship.offer === true).length)
+            : kind === 'collabSupervisorData'
+              ? `${datasets.filter(dataset => dataset.status !== 'deprecated').length}/${datasets.length}`
+              : String(relationships.filter(relationship => relationship.offer === true).length)
           card.setAttribute('data-collab-count', text)
         }
         const refresh = () => {
           if (!alive) return
-          const cards = document.querySelectorAll('[data-sidebar-right-guide-entry="collabSupervisorTasks"], [data-sidebar-right-guide-entry="collabSupervisorWorkers"]')
+          const cards = document.querySelectorAll('[data-sidebar-right-guide-entry="collabSupervisorTasks"], [data-sidebar-right-guide-entry="collabSupervisorWorkers"], [data-sidebar-right-guide-entry="collabSupervisorData"]')
           for (const card of cards) {
             const kind = card.getAttribute('data-sidebar-right-guide-entry')
             const sessionId = card.closest('[data-sidebar-right-session]')?.getAttribute('data-sidebar-right-session')
@@ -2368,6 +2615,9 @@ window.__ModuleLoader__.load({
           const workerGuide = withGuide
             ? [{ id: 'workers', title: () => t('board.workersTitle'), description: () => t('board.workersGuide'), order: 21, icon: IconUserOutlineRegular }]
             : undefined
+          const dataGuide = withGuide
+            ? [{ id: 'data', title: () => t('data.title'), description: () => t('data.desc'), order: 22 }]
+            : undefined
           tabTypeDisposers = [
             ctx.sidebarRightTabs.register({
               id: BOARD_TAB_ID,
@@ -2382,6 +2632,13 @@ window.__ModuleLoader__.load({
               priority: 'builtin',
               title: () => t('board.workersTitle'),
               guide: workerGuide,
+            }),
+            ctx.sidebarRightTabs.register({
+              id: 'collab-supervisor-data',
+              kind: DATA_TAB_KIND,
+              priority: 'builtin',
+              title: () => t('data.title'),
+              guide: dataGuide,
             }),
           ]
         }
@@ -2406,6 +2663,13 @@ window.__ModuleLoader__.load({
             openWorkers: (sessionId) => ctx.sidebarRight.openTab(WORKERS_TAB_KIND, { params: { sessionId } }),
           }),
         }, SupervisorBoardTab))
+
+        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: 'collab-supervisor-data',
+          locale: NS,
+          inject: () => ({ dataPanel: callPanel }),
+        }, CollabDataPanel))
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
