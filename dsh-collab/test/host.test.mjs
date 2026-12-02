@@ -743,6 +743,53 @@ test('collab_send resumes a cold target and delivers a wake notification', async
   }
 })
 
+test('collab_send wakes a cold target through the Session controller so its preset mounts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-send-preset-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const a = harness.makeAgent(A, PRESET)
+    const b = harness.makeAgent(B, PRESET)
+    await harness.emit('agent/created', { agent: a, source: 'startup' })
+    await harness.emit('agent/created', { agent: b, source: 'startup' })
+    harness.live.delete(B)
+    const delivered = []
+    const controllerCalls = []
+    const resumeCalls = []
+    harness.ctx.provide('sessionController', {
+      async resolveAgent(sessionId) {
+        controllerCalls.push(sessionId)
+        const resumed = { id: sessionId, followup: message => delivered.push(message) }
+        harness.live.set(sessionId, resumed)
+        return { agent: resumed }
+      },
+    })
+    harness.ctx.agents.resume = async ({ resumeSessionId }) => {
+      resumeCalls.push(resumeSessionId)
+      throw new Error('bare resume must not run when the Session controller exists')
+    }
+    await harness.commands[0].handler({
+      agent: a,
+      rawInput: `authorize ${A} ${B}`,
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    const tool = harness.tools.find(entry => entry.definition.name === 'collab_send').definition
+    const result = await tool.execute(
+      { target: B, message: 'hello from A' },
+      { agent: a, name: 'collab_send', arguments: { target: B, message: 'hello from A' } },
+    )
+    assert.match(result, /resumed/)
+    assert.deepEqual(controllerCalls, [B])
+    assert.deepEqual(resumeCalls, [])
+    assert.equal(delivered.length, 1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('a running target is steered into its next step instead of waiting for its next turn', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-steer-'))
   const workspace = path.join(root, 'workspace')

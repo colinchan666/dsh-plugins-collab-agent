@@ -760,9 +760,24 @@ export function apply(ctx, config = {}) {
     let resumed = false
     if (target === undefined) {
       try {
-        const handle = await ctx.agents.resume({ resumeSessionId: targetId })
-        target = handle.agent
-        resumed = true
+        // Wake through the Session controller when present: it composes the
+        // target's Agent preset (its tools and prompt sections). A bare
+        // `agents.resume` would create an agent holding only globally
+        // registered tools, so a collab session woken by a message would lose
+        // `read`, `bash`, and every other preset tool.
+        const controller = ctx.get('sessionController')
+        if (controller !== undefined) {
+          const resolved = await controller.resolveAgent(targetId)
+          target = resolved?.agent ?? ctx.agents.get(targetId)
+          if (target === undefined) {
+            return `queued (target is not live and resume failed: ${resolved?.error?.message ?? 'unknown'})`
+          }
+          resumed = true
+        } else {
+          const handle = await ctx.agents.resume({ resumeSessionId: targetId })
+          target = handle.agent
+          resumed = true
+        }
       } catch (error) {
         // A concurrent wake may have resumed it between the lookup and here.
         target = ctx.agents.get(targetId)
