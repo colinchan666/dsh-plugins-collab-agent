@@ -320,6 +320,8 @@ test('real browser: collab entry, menu, and authorization page', async t => {
     const workerIcon = guideIcons.find(entry => entry.kind === 'collabSupervisorWorkers')?.icon
     assert.ok(taskIcon !== undefined && workerIcon !== undefined)
     assert.notEqual(taskIcon, workerIcon)
+    const dataGuideEntry = guideIcons.find(entry => entry.kind === 'collabSupervisorData')
+    assert.ok(dataGuideEntry !== undefined, `guide icons: ${JSON.stringify(guideIcons)}`)
     await waitFor(browser.evaluate, `document.querySelector('[data-sidebar-right-guide-entry="collabSupervisorTasks"][data-collab-count]') !== null`, 10_000)
     const openedTaskCard = await browser.evaluate(`(() => {
       const button = Array.from(document.querySelectorAll('button'))

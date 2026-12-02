@@ -81,31 +81,16 @@ window.__ModuleLoader__.load({
       'data.created': '数据集已创建',
       'data.empty': '还没有数据集。',
       'data.deprecate': '废弃',
+      'data.confirmYes': '确认废弃',
+      'data.cancel': '取消',
       'data.freshness': '新鲜度',
       'data.freshUnknown': '新鲜度未标注',
-      'data.confirmDeprecate': '确定废弃该数据集？',
       'data.emptyTree': '目录为空',
       'data.ownerConfig': '数据角色配置',
       'data.writer': '数据写入',
       'data.auditor': '数据审计',
-      'data.beginWrite': '开始写入',
-      'data.submit': '提交审计',
-      'data.approve': '审计通过',
-      'data.reject': '审计拒绝',
-      'data.started': '已开始写入',
-      'data.submitted': '已提交',
-      'data.approved': '已发布',
-      'data.rejected': '已拒绝',
       'data.manage': '管理',
-      'data.publish': '发布',
-      'data.markAudited': '标记已审计',
-      'data.grant': '授权读取',
-      'data.spec': '查看规范',
-      'data.closeSpec': '收起规范',
       'data.close': '收起',
-      'data.grantWrite': '授权读写',
-      'data.revoke': '撤销授权',
-      'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
       'panel.oneSided': '单方已授权',
@@ -257,31 +242,16 @@ window.__ModuleLoader__.load({
       'data.created': 'Dataset created',
       'data.empty': 'No datasets yet.',
       'data.deprecate': 'Deprecate',
+      'data.confirmYes': 'Confirm deprecate',
+      'data.cancel': 'Cancel',
       'data.freshness': 'Freshness',
       'data.freshUnknown': 'Freshness not set',
-      'data.confirmDeprecate': 'Deprecate this dataset?',
       'data.emptyTree': 'Directory is empty',
       'data.ownerConfig': 'Data roles',
       'data.writer': 'Writer',
       'data.auditor': 'Auditor',
-      'data.beginWrite': 'Begin write',
-      'data.submit': 'Submit',
-      'data.approve': 'Approve',
-      'data.reject': 'Reject',
-      'data.started': 'Writing started',
-      'data.submitted': 'Submitted',
-      'data.approved': 'Published',
-      'data.rejected': 'Rejected',
       'data.manage': 'Manage',
-      'data.publish': 'Publish',
-      'data.markAudited': 'Mark audited',
-      'data.grant': 'Grant read',
-      'data.spec': 'View spec',
-      'data.closeSpec': 'Close spec',
       'data.close': 'Close',
-      'data.grantWrite': 'Grant write',
-      'data.revoke': 'Revoke',
-      'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
       'panel.oneSided': 'One-sided',
@@ -1815,24 +1785,19 @@ window.__ModuleLoader__.load({
     function CollabDataPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessions = props.useSessions(selectSnapshot)
-      const all = Object.values(sessions?.byId ?? {})
-      const main = all.find(summary => (summary.retainedBy?.mainView ?? 0) > 0)
-      const supervisor = (main?.projectionValues?.agentPreset === 'supervisor' ? main : undefined)
-        ?? all.find(summary => (summary.projectionValues ?? sessions?.projectionsBySession?.[summary.id]?.values)?.agentPreset === 'supervisor')
-      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : supervisor?.id
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
       const [datasets, setDatasets] = React.useState([])
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
       const [selectedName, setSelectedName] = React.useState(null)
-      const [version, setVersion] = React.useState('v1')
       const [writerSessionId, setWriterSessionId] = React.useState('')
       const [auditorSessionId, setAuditorSessionId] = React.useState('')
       const [workers, setWorkers] = React.useState([])
       const [auditors, setAuditors] = React.useState([])
-      const [spec, setSpec] = React.useState(null)
       const [tree, setTree] = React.useState([])
       const [file, setFile] = React.useState(null)
+      const [confirmDeprecate, setConfirmDeprecate] = React.useState(null)
       const invoke = async (operation, args) => {
         let value = await props.dataPanel(sessionId, operation, args)
         for (let step = 0; step < 4; step += 1) {
@@ -1867,8 +1832,18 @@ window.__ModuleLoader__.load({
         } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const deprecate = async datasetName => {
-        if (typeof window !== 'undefined' && window.confirm(t('data.confirmDeprecate')) !== true) return
-        try { await invoke('dataDeprecate', { datasetName }); setSelectedName(null); setSpec(null); setTree([]); setFile(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try {
+          await invoke('dataDeprecate', { datasetName })
+          setConfirmDeprecate(null)
+          setSelectedName(null)
+          setTree([])
+          setFile(null)
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const requestDeprecate = datasetName => {
+        if (confirmDeprecate === datasetName) { void deprecate(datasetName); return }
+        setConfirmDeprecate(datasetName)
       }
       const loadTree = async datasetName => {
         try { const value = await invoke('dataTree', { datasetName }); setTree(value.entries ?? []); setFile(null) } catch (failure) { setError(String(failure?.message ?? failure)) }
@@ -1882,23 +1857,6 @@ window.__ModuleLoader__.load({
       const setAuditor = async sessionId => {
         try { await invoke('dataSetAuditor', { sessionId }); setAuditorSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      const beginWrite = async () => {
-        if (selectedName === null || writerSessionId.length === 0) return
-        try { await invoke('dataBeginWrite', { datasetName: selectedName, sessionId: writerSessionId }); setNotice(t('data.started')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
-      const submitWrite = async () => {
-        if (selectedName === null || writerSessionId.length === 0) return
-        try { await invoke('dataSubmit', { datasetName: selectedName, sessionId: writerSessionId }); setNotice(t('data.submitted')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
-      const auditWrite = async decision => {
-        if (selectedName === null || auditorSessionId.length === 0) return
-        try { await invoke('dataAudit', { datasetName: selectedName, version: version.trim(), decision, sessionId: auditorSessionId }); setNotice(t(decision === 'approve' ? 'data.approved' : 'data.rejected')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
-      const viewSpec = async () => {
-        if (selectedName === null) return
-        if (spec !== null) { setSpec(null); return }
-        try { const value = await invoke('dataSpec', { datasetName: selectedName }); setSpec(value.spec ?? '') } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
@@ -1907,8 +1865,9 @@ window.__ModuleLoader__.load({
             h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
             h('span', { className: 'dsh-collab-board-status' }, dataset.status),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setSpec(null); setFile(null); setTree([]); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setConfirmDeprecate(null); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(dataset.datasetName) }, confirmDeprecate === dataset.datasetName ? t('data.confirmYes') : t('data.deprecate')),
+            dataset.status === 'deprecated' || confirmDeprecate !== dataset.datasetName ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),

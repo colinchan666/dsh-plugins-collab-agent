@@ -1225,12 +1225,17 @@ export function apply(ctx, config = {}) {
     execute: (args, exec) => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, exec.agent.id, args.note) }),
   })
 
+  const visibleDatasets = (sessionId) => {
+    if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
+    return dataStore.list().filter(dataset => dataset.owner === sessionId || relationships.get(dataset.owner, sessionId)?.offer === true)
+  }
+
   ctx.tools.register({
     name: 'collab_data_list',
     description: 'List shared datasets visible to this session.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: TEXT_OUTPUT,
-    execute: (args, exec) => JSON.stringify({ datasets: dataStore.listForSession(exec.agent.id, { supervisor: isSupervisorSession(exec.agent.id) }) }),
+    execute: (args, exec) => JSON.stringify({ datasets: visibleDatasets(exec.agent.id) }),
   })
   ctx.tools.register({
     name: 'collab_data_path',
@@ -1243,15 +1248,25 @@ export function apply(ctx, config = {}) {
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
       const config = dataStore.supervisorConfig(metadata.owner)
-      const offered = relationships.listForWorker(exec.agent.id).some(item => item.supervisor === metadata.owner && item.offer === true)
-      const dir = version === undefined
-        ? (config.writerSessionId === exec.agent.id ? (dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName))
-          : config.auditorSessionId === exec.agent.id ? (dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName))
-          : offered || metadata.owner === exec.agent.id ? dataStore.currentPath(datasetName) : undefined)
-        : dataStore.pathFor(datasetName, exec.agent.id, version)
-      if (dir === undefined) throw new Error('dataset is not readable by this session')
-      bindDeliverySandbox(exec.agent.id, dir, dataStore.canWrite(datasetName, exec.agent.id))
-      return JSON.stringify({ datasetName, path: dir, read: true, write: dataStore.canWrite(datasetName, exec.agent.id) })
+      const isOwner = metadata.owner === exec.agent.id
+      const isWriter = config.writerSessionId === exec.agent.id
+      const isAuditor = config.auditorSessionId === exec.agent.id
+      const offered = relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      let dir
+      if (version !== undefined) {
+        if (!isOwner && !isWriter && !isAuditor && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
+        if (!metadata.versions.some(item => item.id === version)) throw new Error('unknown dataset version')
+        dir = dataStore.versionPath(datasetName, version)
+      } else if (isOwner || isWriter || isAuditor) {
+        dir = dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName)
+      } else if (offered) {
+        dir = dataStore.currentPath(datasetName)
+      } else {
+        throw new Error('dataset is not readable by this session')
+      }
+      if (dir === undefined) throw new Error('dataset has no readable version')
+      bindDeliverySandbox(exec.agent.id, dir, false)
+      return JSON.stringify({ datasetName, path: dir, read: true, write: false })
     },
   })
   ctx.tools.register({
@@ -1304,24 +1319,38 @@ export function apply(ctx, config = {}) {
     description: 'Start or resume the next shared dataset version.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => JSON.stringify({ path: dataStore.beginWrite(exec.agent.id, String(args?.datasetName), dataStore.supervisorConfig(exec.agent.id).writerSessionId, args?.fromVersion) }),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const draftPath = dataStore.beginWrite(metadata.owner, datasetName, exec.agent.id, args?.fromVersion)
+      bindDeliverySandbox(exec.agent.id, draftPath, true)
+      return JSON.stringify({ datasetName, path: draftPath })
+    },
   })
   ctx.tools.register({
     name: 'collab_data_submit',
     description: 'Submit the current draft for publication or audit.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => JSON.stringify({ dataset: dataStore.submitWrite(exec.agent.id, String(args?.datasetName), dataStore.supervisorConfig(exec.agent.id).writerSessionId) }),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      return JSON.stringify({ dataset: dataStore.submitWrite(metadata.owner, datasetName, exec.agent.id) })
+    },
   })
   ctx.tools.register({
     name: 'collab_data_audit',
     description: 'Approve or reject a pending shared dataset version.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }, required: ['datasetName', 'version', 'decision'], additionalProperties: false },
     output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => JSON.stringify({ dataset: dataStore.auditWrite(exec.agent.id, String(args?.datasetName), String(args?.version), String(args?.decision), dataStore.supervisorConfig(exec.agent.id).auditorSessionId) }),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      return JSON.stringify({ dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id) })
+    },
   })
 
   /** Management operations used by the UI Remote instead of slash commands. */
@@ -1332,18 +1361,12 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
-    if (op === 'dataSpec') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      const specPath = path.join(dataStore.datasetDir(String(args.datasetName)), 'data_spec.md')
-      return { spec: fs.existsSync(specPath) ? fs.readFileSync(specPath, 'utf8') : '' }
-    }
     if (op === 'dataList') {
       if (!supervisor) throw new Error('not a supervisor session')
       const dataConfig = dataStore.supervisorConfig(sessionId)
       const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
       return {
-        datasets: dataStore.listForSession(sessionId, { supervisor: true }),
+        datasets: dataStore.listOwned(sessionId),
         writerSessionId: dataConfig.writerSessionId,
         auditorSessionId: dataConfig.auditorSessionId,
         workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
@@ -1378,21 +1401,6 @@ export function apply(ctx, config = {}) {
       if (!supervisor) throw new Error('not a supervisor session')
       return { dataset: dataStore.create({ ...args, owner: sessionId }) }
     }
-    if (op === 'dataGrant') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      return { dataset: args?.revoke === true ? dataStore.revoke(String(args.datasetName), String(args.sessionId)) : dataStore.grant(String(args.datasetName), String(args.sessionId), { read: args?.read !== false, write: args?.write === true }) }
-    }
-    if (op === 'dataPublish') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      return { dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: sessionId, fromSession: args?.fromSession, freshDate: args?.freshDate }) }
-    }
-    if (op === 'dataMarkAudited') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      return { dataset: dataStore.markAudited(String(args.datasetName), args?.version) }
-    }
     if (op === 'dataDeprecate') {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
@@ -1406,18 +1414,6 @@ export function apply(ctx, config = {}) {
       const expected = op === 'dataSetWriter' ? 'worker' : 'auditor'
       if (relationship.role !== expected) throw new Error(`session is not a ${expected}`)
       return { config: op === 'dataSetWriter' ? dataStore.setWriter(sessionId, target) : dataStore.setAuditor(sessionId, target) }
-    }
-    if (op === 'dataBeginWrite') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      return { path: dataStore.beginWrite(sessionId, String(args?.datasetName), String(args?.sessionId ?? sessionId), args?.fromVersion) }
-    }
-    if (op === 'dataSubmit') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      return { dataset: dataStore.submitWrite(sessionId, String(args?.datasetName), String(args?.sessionId ?? sessionId)) }
-    }
-    if (op === 'dataAudit') {
-      if (!supervisor) throw new Error('not a supervisor session')
-      return { dataset: dataStore.auditWrite(sessionId, String(args?.datasetName), String(args?.version), String(args?.decision), String(args?.sessionId ?? sessionId)) }
     }
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')
@@ -1438,7 +1434,7 @@ export function apply(ctx, config = {}) {
         subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
         requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
         conflicts: conflicts.listForSupervisor(sessionId),
-        datasets: dataStore.listForSession(sessionId, { supervisor: true }),
+        datasets: dataStore.listOwned(sessionId),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {

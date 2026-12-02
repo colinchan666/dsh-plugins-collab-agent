@@ -33,9 +33,18 @@ export function createAccessPolicy({
     if (dataset === undefined) return false
     if (dataset.owner === sessionId) return true
     const config = dataStore.supervisorConfig(dataset.owner)
-    if (write === true) return config.writerSessionId === sessionId
-    if (config.writerSessionId === sessionId || config.auditorSessionId === sessionId) return true
-    if (relative[1] !== 'versions' || relative[2] !== dataset.currentVersion) return false
+    const isVersionDir = relative[1] === 'versions' && relative.length >= 3
+    const versionId = isVersionDir ? relative[2] : undefined
+    const version = versionId === undefined ? undefined : dataset.versions?.find(item => item.id === versionId)
+    const isDraftOrPending = version !== undefined && (version.status === 'draft' || version.status === 'pending_audit')
+    const isWriter = config.writerSessionId === sessionId
+    const isAuditor = config.auditorSessionId === sessionId
+    if (write === true) {
+      if (!isWriter) return false
+      return isVersionDir && isDraftOrPending
+    }
+    if (isWriter || isAuditor) return true
+    if (!isVersionDir || versionId !== dataset.currentVersion) return false
     return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
   }
   const deliveryAccessFor = (candidate, write) => {

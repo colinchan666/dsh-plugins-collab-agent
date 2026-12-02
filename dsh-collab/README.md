@@ -255,17 +255,20 @@ Supervisors can create versioned shared datasets under:
   data.json
   data_spec.md
   versions/
-  staging/<sessionId>/
+    v1/
+    v2/
 ```
 
 `datasetName` is a lowercase semantic slug. `displayName` is the human label.
-Each dataset records status (`pending_audit`, `audited`, `deprecated`),
-`fresh_date`, versions, and read/write grants.
+Each dataset records `status` (`draft`, `pending_audit`, `published`,
+`deprecated`), `fresh_date`, `currentVersion`, and its versions.
 
-Workers and auditors use `collab_data_list` / `collab_data_path`; supervisors
-create, grant, publish, audit and deprecate datasets with the `collab_data_*`
-tools or the Shared data page. Access is enforced by the collaboration guard:
-owner, read grant, write grant, or `visibility=global`.
+One supervisor configures a single data writer and an optional data auditor in
+`<sharedRoot>/data/.supervisors/<supervisorId>.json`. Every offered worker and
+auditor reads the current version by default; the writer starts and submits new
+versions; the auditor approves or rejects pending versions. The collaboration
+guard enforces this: the writer can only write draft/pending version
+directories, and ordinary offered sessions can only read the current version.
 
 ## Audit role and audit subtasks
 
