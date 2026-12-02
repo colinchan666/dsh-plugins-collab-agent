@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
     const BOARD_TAB_KIND = 'collabSupervisorTasks'
     const WORKERS_TAB_ID = '@xmodelin/dsh-collab-sessions/supervisor-workers'
     const WORKERS_TAB_KIND = 'collabSupervisorWorkers'
+    const DATA_TAB_KIND = 'collabSupervisorData'
     let MenuItemButton
     let Button
     let IconCopyOutlineRegular
@@ -1774,7 +1775,7 @@ window.__ModuleLoader__.load({
       const main = all.find(summary => (summary.retainedBy?.mainView ?? 0) > 0)
       const supervisor = (main?.projectionValues?.agentPreset === 'supervisor' ? main : undefined)
         ?? all.find(summary => (summary.projectionValues ?? sessions?.projectionsBySession?.[summary.id]?.values)?.agentPreset === 'supervisor')
-      const sessionId = supervisor?.id
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : supervisor?.id
       const [datasets, setDatasets] = React.useState([])
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
@@ -2535,20 +2536,6 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
-          id: 'collab-data',
-          order: 21,
-          label: () => ctx.locale.bind(NS)('data.title'),
-        }, () => null))
-
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: 'collab-data',
-          locale: NS,
-          inject: () => ({ dataPanel: callPanel }),
-        }, CollabDataPanel))
-
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
           id: 'collab-auth',
           order: 20,
           label: () => ctx.locale.bind(NS)('panel.label'),
@@ -2572,6 +2559,9 @@ window.__ModuleLoader__.load({
           const workerGuide = withGuide
             ? [{ id: 'workers', title: () => t('board.workersTitle'), description: () => t('board.workersGuide'), order: 21, icon: IconUserOutlineRegular }]
             : undefined
+          const dataGuide = withGuide
+            ? [{ id: 'data', title: () => t('data.title'), description: () => t('data.desc'), order: 22 }]
+            : undefined
           tabTypeDisposers = [
             ctx.sidebarRightTabs.register({
               id: BOARD_TAB_ID,
@@ -2586,6 +2576,13 @@ window.__ModuleLoader__.load({
               priority: 'builtin',
               title: () => t('board.workersTitle'),
               guide: workerGuide,
+            }),
+            ctx.sidebarRightTabs.register({
+              id: 'collab-supervisor-data',
+              kind: DATA_TAB_KIND,
+              priority: 'builtin',
+              title: () => t('data.title'),
+              guide: dataGuide,
             }),
           ]
         }
@@ -2610,6 +2607,13 @@ window.__ModuleLoader__.load({
             openWorkers: (sessionId) => ctx.sidebarRight.openTab(WORKERS_TAB_KIND, { params: { sessionId } }),
           }),
         }, SupervisorBoardTab))
+
+        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: 'collab-supervisor-data',
+          locale: NS,
+          inject: () => ({ dataPanel: callPanel }),
+        }, CollabDataPanel))
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
