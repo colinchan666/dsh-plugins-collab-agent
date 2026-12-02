@@ -576,7 +576,7 @@ test('real browser: shared data page creates and inspects a dataset', async t =>
   const dataSelects = await browser.evaluate("document.querySelectorAll('.dsh-collab-data-select').length")
   assert.ok(dataSelects >= 2, `data selects: ${dataSelects}`)
 
-  const prefix = `e2e${Date.now()}`
+  const prefix = `e${String(Date.now()).slice(-6)}`
   const baseName = 'panel'
   const datasetName = `${prefix}-${baseName}`
   const savedPrefix = await browser.evaluate(`(() => {

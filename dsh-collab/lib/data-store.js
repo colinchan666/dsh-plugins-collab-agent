@@ -4,7 +4,7 @@ import path from 'node:path'
 import { withFileLock, readJson, writeJson, mkdirp } from './layout.js'
 
 const NAME = /^[a-z0-9][a-z0-9._-]{1,63}$/
-const PREFIX = /^[a-z0-9][a-z0-9._-]{0,31}$/
+const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
 const normalizePrefix = prefix => {
@@ -33,7 +33,7 @@ export class DataStore {
   }
   setPrefix(supervisor, prefix) {
     const normalized = normalizePrefix(prefix)
-    if (normalized === undefined) throw new Error('dataset prefix must be a lowercase slug (letters, digits, . _ -)')
+    if (normalized === undefined) throw new Error('dataset prefix must be at most 8 characters (lowercase letters, digits, . _ -)')
     // Serialize prefix assignments with a single global lock so two supervisors
     // cannot claim the same prefix concurrently.
     return withFileLock(path.join(this.supervisorDir(), '.prefixes'), () => {
@@ -98,18 +98,20 @@ export class DataStore {
   create({ name, displayName, description = '', owner, freshDate = null }) {
     const datasetName = normalizeName(name)
     if (!NAME.test(datasetName)) throw new Error('datasetName must be a lowercase semantic slug')
-    if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
-    const dir = this.datasetDir(datasetName)
-    mkdirp(dir, 0o755)
-    mkdirp(path.join(dir, 'versions'), 0o755)
-    fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
-    const metadata = {
-      version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
-      owner, status: 'draft', fresh_date: freshDate, currentVersion: null,
-      createdAt: Date.now(), updatedAt: Date.now(), versions: [],
-    }
-    writeJson(this.metadataPath(datasetName), metadata)
-    return metadata
+    return withFileLock(this.metadataPath(datasetName), () => {
+      if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
+      const dir = this.datasetDir(datasetName)
+      mkdirp(dir, 0o755)
+      mkdirp(path.join(dir, 'versions'), 0o755)
+      fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
+      const metadata = {
+        version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
+        owner, status: 'draft', fresh_date: freshDate, currentVersion: null,
+        createdAt: Date.now(), updatedAt: Date.now(), versions: [],
+      }
+      writeJson(this.metadataPath(datasetName), metadata)
+      return metadata
+    })
   }
   update(name, mutate) {
     const datasetName = normalizeName(name)

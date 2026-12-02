@@ -1308,7 +1308,7 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_set_prefix',
-    description: 'Set the dataset name prefix used to namespace this supervisor datasets.',
+    description: 'Set the dataset name prefix used to namespace this supervisor datasets. The prefix is at most 8 characters and must be unique across supervisors.',
     parameters: { type: 'object', properties: { prefix: { type: 'string' } }, required: ['prefix'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
@@ -1342,8 +1342,8 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_begin_write',
-    description: 'Start or resume the next shared dataset version.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    description: 'Start or resume the next shared dataset version. fromVersion defaults to the current version; if it names an unknown version the new version starts empty.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string', description: 'Base version to copy. Defaults to currentVersion; an unknown value starts an empty version.' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')

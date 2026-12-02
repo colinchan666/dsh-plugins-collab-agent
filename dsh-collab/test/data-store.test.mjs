@@ -140,13 +140,13 @@ test('dataset prefixes are unique across supervisors', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
   try {
     const store = new DataStore(path.join(root, 'data'))
-    store.setPrefix('session-sup-a', 'us-equity')
+    store.setPrefix('session-sup-a', 'us-eq')
     store.setPrefix('session-sup-b', 'cn-etf')
-    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-equity-')
+    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-eq-')
     assert.equal(store.supervisorConfig('session-sup-b').datasetPrefix, 'cn-etf-')
-    assert.throws(() => store.setPrefix('session-sup-b', 'us-equity'), /already in use/u)
+    assert.throws(() => store.setPrefix('session-sup-b', 'us-eq'), /already in use/u)
     // changing your own prefix to the same normalized value is fine
-    store.setPrefix('session-sup-a', 'us-equity-')
-    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-equity-')
+    store.setPrefix('session-sup-a', 'us-eq-')
+    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-eq-')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
