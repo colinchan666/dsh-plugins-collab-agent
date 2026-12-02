@@ -9,6 +9,7 @@ export function createSessionDirectory({
   agents,
   isCollabPreset = preset => preset === 'collab' || preset === 'supervisor',
   listSessions,
+  projections,
   onPrune = () => {},
 }) {
   const metadata = new Map()
@@ -30,6 +31,7 @@ export function createSessionDirectory({
       archived: entry.archived === true || archivedSessionIds?.()?.has(entry.sessionId) === true,
       online: agents?.get?.(entry.sessionId) !== undefined,
       missing: meta.missing === true,
+      blank: meta.blank === true,
       workspace: entry.originalCwd ?? null,
     }
   }
@@ -75,7 +77,15 @@ export function createSessionDirectory({
     async hydrate() {
       if (hydrateInFlight !== null) return hydrateInFlight
       hydrateInFlight = (async () => {
-        const pending = registry.list().filter(entry => cached(entry.sessionId)?.presetLoaded !== true)
+        const pending = registry.list().filter(entry => {
+          const meta = cached(entry.sessionId)
+          if (meta?.presetLoaded !== true) return true
+          if (meta.blank === true) return true
+          // Re-check blankness until the projection is readable, so a session
+          // whose first turn/start flips blank=false becomes visible again.
+          if (meta.blankChecked !== true && (meta.preset === 'collab' || meta.preset === 'supervisor')) return true
+          return false
+        })
         for (let index = 0; index < pending.length; index += 8) {
           await Promise.all(pending.slice(index, index + 8).map(async entry => {
             const previous = cached(entry.sessionId) ?? {}
@@ -88,13 +98,29 @@ export function createSessionDirectory({
             } catch { /* best effort */ }
             if (typeof sessionQuery?.inspectSession === 'function') {
               try {
-                const preset = await bounded(sessionQuery.inspectSession(
+                const info = await bounded(sessionQuery.inspectSession(
                   entry.sessionId,
-                  session => agentPresets?.presetForSession?.(session) ?? session?.header?.agentPreset,
+                  session => {
+                    const preset = agentPresets?.presetForSession?.(session) ?? session?.header?.agentPreset
+                    // blank is DSH's own sessionListMetadata projection: true until
+                    // the first turn/start. The workspace browser hides blank
+                    // sessions, so the collaboration lists must do the same.
+                    let blank
+                    try {
+                      const snapshot = projections?.()?.snapshot?.(session, ['sessionListMetadata'])
+                      const meta = snapshot?.values?.sessionListMetadata
+                      if (meta !== undefined) blank = meta.blank === true
+                    } catch { /* best effort */ }
+                    return { preset, blank }
+                  },
                 ))
-                if (preset !== undefined) {
-                  previous.preset = preset
+                if (info?.preset !== undefined) {
+                  previous.preset = info.preset
                   previous.presetLoaded = true
+                }
+                if (typeof info?.blank === 'boolean') {
+                  previous.blank = info.blank
+                  previous.blankChecked = true
                 }
               } catch { /* best effort */ }
             }

@@ -18,7 +18,7 @@ test('the session directory is the single metadata projection', () => {
     agents: { get: () => undefined },
   })
   assert.deepEqual(directory.get('session-a'), {
-    sessionId: 'session-a', title: null, preset: null, metadataReady: false, archived: false, online: false, missing: false, workspace: null,
+    sessionId: 'session-a', title: null, preset: null, metadataReady: false, archived: false, online: false, missing: false, blank: false, workspace: null,
   })
   assert.equal(directory.get('session-b').title, 'live-session-b')
   assert.equal(directory.getMany(['session-a', 'session-missing']).size, 1)
@@ -151,4 +151,25 @@ test('live sessions are never marked missing', async () => {
   await directory.hydrate()
   assert.equal(directory.get('session-a').missing, false)
   assert.equal(directory.prune(), 0)
+})
+
+test('blank sessions from the sessionListMetadata projection are exposed', async () => {
+  const entries = new Map([['session-a', { sessionId: 'session-a' }]])
+  const registry = {
+    get: id => entries.get(id),
+    list: () => [...entries.values()],
+    ignoreMany: () => {},
+    removeMany: () => {},
+  }
+  const directory = createSessionDirectory({
+    registry,
+    sessions: { get: () => undefined },
+    sessionTitle: { get: () => undefined },
+    sessionQuery: { readTitle: async () => undefined, inspectSession: async (id, read) => read({ id }) },
+    projections: () => ({ snapshot: (_session, keys) => ({ values: { sessionListMetadata: { blank: true, lastPromptAt: null } } }) }),
+    agentPresets: { presetForSession: () => 'collab' },
+    agents: { get: () => undefined },
+  })
+  await directory.hydrate()
+  assert.equal(directory.get('session-a').blank, true)
 })

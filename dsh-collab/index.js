@@ -121,6 +121,7 @@ export function apply(ctx, config = {}) {
     agentPresets: { presetForSession: session => ctx.get('agentPresets')?.presetForSession(session) },
     archivedSessionIds: () => archivedSessionIds(),
     agents: ctx.agents,
+    projections: () => ctx.get('sessionProjections'),
     onPrune: ids => audit.append('session.prune', { ids }),
   })
   const hydrateDirectory = () => {
@@ -176,7 +177,7 @@ export function apply(ctx, config = {}) {
   const isKnownCollab = (id) => {
     if (collabSessions.has(id)) return true
     const entry = sessionDirectory.get(id)
-    return entry !== undefined && entry.archived !== true && entry.missing !== true && (entry.preset === PRESET || entry.preset === SUPERVISOR)
+    return entry !== undefined && entry.archived !== true && entry.missing !== true && entry.blank !== true && (entry.preset === PRESET || entry.preset === SUPERVISOR)
   }
   const collabAdmin = {
     isKnownCollab,
@@ -186,7 +187,7 @@ export function apply(ctx, config = {}) {
       return {
         pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
         pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
-        sessions: sessionDirectory.list().filter(entry => entry.archived !== true && entry.missing !== true && (entry.metadataReady === false || entry.preset === PRESET || entry.preset === SUPERVISOR)),
+        sessions: sessionDirectory.list().filter(entry => entry.archived !== true && entry.missing !== true && entry.blank !== true && (entry.metadataReady === false || entry.preset === PRESET || entry.preset === SUPERVISOR)),
         ready: sessionDirectory.isReady(),
         directoryVersion: sessionDirectory.getVersion(),
       }
@@ -918,11 +919,11 @@ export function apply(ctx, config = {}) {
 
   const isFunctionalWorker = (sessionId) => {
     const entry = sessionDirectory.get(sessionId)
-    return entry !== undefined && entry.missing !== true && entry.preset === PRESET
+    return entry !== undefined && entry.missing !== true && entry.blank !== true && entry.preset === PRESET
   }
 
   const workerCandidates = (supervisor) => sessionDirectory.list()
-    .filter(entry => entry.sessionId !== supervisor && entry.preset === PRESET && entry.archived !== true && entry.missing !== true)
+    .filter(entry => entry.sessionId !== supervisor && entry.preset === PRESET && entry.archived !== true && entry.missing !== true && entry.blank !== true)
     .map(entry => {
       const capability = liveCapability(entry.sessionId)
       return {
