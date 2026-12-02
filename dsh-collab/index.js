@@ -1408,6 +1408,7 @@ export function apply(ctx, config = {}) {
     if (typeof selfWorkdir !== 'string') return undefined
     const { deliveryAccessFor, sharedAccessDenied, managedWriteAllowed, allowedDeliveryPaths } = createAccessPolicy({
       sharedRoot,
+      dataStore,
       sessionId,
       selfWorkdir,
       layoutWorkdir: self?.workdir ?? selfWorkdir,
