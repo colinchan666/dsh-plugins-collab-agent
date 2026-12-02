@@ -78,6 +78,7 @@ window.__ModuleLoader__.load({
       'data.supervisorOnly': '只有 supervisor 会话可以管理共享数据。',
       'data.namePlaceholder': 'dataset-name',
       'data.create': '创建数据集',
+      'data.created': '数据集已创建',
       'data.empty': '还没有数据集。',
       'data.deprecate': '废弃',
       'data.manage': '管理',
@@ -236,6 +237,7 @@ window.__ModuleLoader__.load({
       'data.supervisorOnly': 'Only a supervisor session can manage shared data.',
       'data.namePlaceholder': 'dataset-name',
       'data.create': 'Create dataset',
+      'data.created': 'Dataset created',
       'data.empty': 'No datasets yet.',
       'data.deprecate': 'Deprecate',
       'data.manage': 'Manage',
@@ -1781,15 +1783,20 @@ window.__ModuleLoader__.load({
       const [datasets, setDatasets] = React.useState([])
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
       const [selectedName, setSelectedName] = React.useState(null)
       const [version, setVersion] = React.useState('v1')
       const [grantSession, setGrantSession] = React.useState('')
       const [spec, setSpec] = React.useState(null)
       const invoke = async (operation, args) => {
-        const raw = await props.dataPanel(sessionId, operation, args)
-        const value = typeof raw === 'string' ? JSON.parse(raw) : raw
-        if (value?.ok === false) throw new Error(value.error?.message ?? 'operation failed')
-        return value?.value ?? value
+        let value = await props.dataPanel(sessionId, operation, args)
+        for (let step = 0; step < 4; step += 1) {
+          if (typeof value === 'string') { value = JSON.parse(value); continue }
+          if (value !== null && typeof value === 'object' && value.ok === false) throw new Error(value.error?.message ?? 'operation failed')
+          if (value !== null && typeof value === 'object' && 'value' in value && value.value !== undefined) { value = value.value; continue }
+          break
+        }
+        return value
       }
       const load = async () => {
         if (sessionId === undefined) return
@@ -1798,7 +1805,14 @@ window.__ModuleLoader__.load({
       React.useEffect(() => { void load() }, [sessionId])
       const create = async () => {
         if (name.trim().length === 0) return
-        try { await invoke('dataCreate', { name: name.trim() }); setName(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+        setNotice(null)
+        setError(null)
+        try {
+          await invoke('dataCreate', { name: name.trim() })
+          setName('')
+          setNotice(t('data.created'))
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const deprecate = async datasetName => {
         try { await invoke('dataDeprecate', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
@@ -1837,6 +1851,7 @@ window.__ModuleLoader__.load({
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
+        notice === null ? null : h('p', { className: 'dsh-collab-board-notice', role: 'status' }, notice),
         h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.desc'))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
