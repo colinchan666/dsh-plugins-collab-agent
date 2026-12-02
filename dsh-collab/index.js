@@ -1342,6 +1342,27 @@ export function apply(ctx, config = {}) {
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       return { dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') }
     }
+    if (op === 'dataSetWriter' || op === 'dataSetAuditor') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(sessionId, target)
+      if (relationship === undefined || relationship.offer !== true) throw new Error('session has no offer relationship')
+      const expected = op === 'dataSetWriter' ? 'worker' : 'auditor'
+      if (relationship.role !== expected) throw new Error(`session is not a ${expected}`)
+      return { config: op === 'dataSetWriter' ? dataStore.setWriter(sessionId, target) : dataStore.setAuditor(sessionId, target) }
+    }
+    if (op === 'dataBeginWrite') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { path: dataStore.beginWrite(sessionId, String(args?.datasetName), String(args?.sessionId ?? sessionId), args?.fromVersion) }
+    }
+    if (op === 'dataSubmit') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { dataset: dataStore.submitWrite(sessionId, String(args?.datasetName), String(args?.sessionId ?? sessionId)) }
+    }
+    if (op === 'dataAudit') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { dataset: dataStore.auditWrite(sessionId, String(args?.datasetName), String(args?.version), String(args?.decision), String(args?.sessionId ?? sessionId)) }
+    }
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')
       return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), sessionId, args?.note) }
