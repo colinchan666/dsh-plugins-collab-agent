@@ -84,6 +84,8 @@ window.__ModuleLoader__.load({
       'data.markAudited': '标记已审计',
       'data.grant': '授权读取',
       'data.spec': '查看规范',
+      'data.grantWrite': '授权读写',
+      'data.revoke': '撤销授权',
       'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
@@ -240,6 +242,8 @@ window.__ModuleLoader__.load({
       'data.markAudited': 'Mark audited',
       'data.grant': 'Grant read',
       'data.spec': 'View spec',
+      'data.grantWrite': 'Grant write',
+      'data.revoke': 'Revoke',
       'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
@@ -1798,9 +1802,13 @@ window.__ModuleLoader__.load({
       const deprecate = async datasetName => {
         try { await invoke('dataDeprecate', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      const grant = async () => {
+      const grant = async (write = false, revoke = false) => {
         if (selectedName === null || grantSession.trim().length === 0) return
-        try { await invoke('dataGrant', { datasetName: selectedName, sessionId: grantSession.trim(), read: true, write: false }); setGrantSession(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try {
+          await invoke('dataGrant', { datasetName: selectedName, sessionId: grantSession.trim(), read: true, write, revoke })
+          setGrantSession('')
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const viewSpec = async () => {
         if (selectedName === null) return
@@ -1841,7 +1849,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void publish() } }, t('data.publish')),
             h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void markAudited() } }, t('data.markAudited')),
             h('input', { className: 'dsh-collab-cap-search', value: grantSession, placeholder: t('data.sessionPlaceholder'), onChange: event => setGrantSession(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant() } }, t('data.grant'))),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant(false, false) } }, t('data.grant')),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant(true, false) } }, t('data.grantWrite')),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-danger': 'true', onClick: () => { void grant(false, true) } }, t('data.revoke'))),
           spec === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, spec)))
     }
 
