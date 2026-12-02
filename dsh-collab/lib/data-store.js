@@ -145,6 +145,15 @@ export class DataStore {
       metadata.fresh_date = item.fresh_date ?? metadata.fresh_date
     })
   }
+  currentPath(name) {
+    const metadata = this.read(name)
+    return metadata?.currentVersion === null || metadata?.currentVersion === undefined ? undefined : this.versionPath(metadata.datasetName, metadata.currentVersion)
+  }
+  pendingPath(name) {
+    const metadata = this.read(name)
+    const item = metadata?.versions.find(version => version.status === 'draft' || version.status === 'pending_audit')
+    return item === undefined ? undefined : this.versionPath(metadata.datasetName, item.id)
+  }
   pathFor(name, sessionId, version) {
     const metadata = this.read(name)
     if (metadata === undefined) return undefined

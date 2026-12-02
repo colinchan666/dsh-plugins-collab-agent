@@ -34,7 +34,7 @@ test('the access policy recognizes supervisor delivery reads', () => {
   }
 })
 
-test('the access policy enforces dataset owner, grants and global visibility', () => {
+test('the access policy enforces dataset owner, writer, auditor and offers', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-access-'))
   try {
     const sharedRoot = path.join(root, 'shared')
@@ -42,12 +42,11 @@ test('the access policy enforces dataset owner, grants and global visibility', (
       read: name => name === 'panel' ? {
         datasetName: 'panel',
         owner: 'session-owner',
-        visibility: 'private',
-        grants: [{ sessionId: 'session-reader', read: true }, { sessionId: 'session-writer', read: true, write: true }],
-      } : name === 'public' ? { datasetName: 'public', owner: 'session-owner', visibility: 'global', grants: [] } : undefined,
+      } : name === 'public' ? { datasetName: 'public', owner: 'session-owner' } : undefined,
+      supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
     }
     const policy = (sessionId) => createAccessPolicy({
-      sharedRoot, dataStore, sessionId, selfWorkdir: root, layoutWorkdir: root,
+      sharedRoot, dataStore, relationships: { listForWorker: id => id === 'session-reader' ? [{ supervisor: 'session-owner', offer: true }] : [] }, sessionId, selfWorkdir: root, layoutWorkdir: root,
       tasks: { task: () => undefined, listForWorker: () => [] },
       requests: { listForRequester: () => [] },
       isSupervisorSession: () => false, isManagedWorker: () => false,
@@ -56,6 +55,6 @@ test('the access policy enforces dataset owner, grants and global visibility', (
     assert.equal(policy('session-reader').dataAccessFor(path.join(sharedRoot, 'data', 'panel', 'versions', 'v1'), false), true)
     assert.equal(policy('session-reader').dataAccessFor(path.join(sharedRoot, 'data', 'panel', 'versions', 'v1'), true), false)
     assert.equal(policy('session-writer').dataAccessFor(path.join(sharedRoot, 'data', 'panel', 'staging', 'x'), true), true)
-    assert.equal(policy('session-any').dataAccessFor(path.join(sharedRoot, 'data', 'public', 'versions', 'v1'), false), true)
+    assert.equal(policy('session-any').dataAccessFor(path.join(sharedRoot, 'data', 'public', 'versions', 'v1'), false), false)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

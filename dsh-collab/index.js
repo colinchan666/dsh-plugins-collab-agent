@@ -1240,7 +1240,15 @@ export function apply(ctx, config = {}) {
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
       const version = typeof args?.version === 'string' ? args.version : undefined
-      const dir = dataStore.pathFor(datasetName, exec.agent.id, version)
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const offered = relationships.listForWorker(exec.agent.id).some(item => item.supervisor === metadata.owner && item.offer === true)
+      const dir = version === undefined
+        ? (config.writerSessionId === exec.agent.id ? (dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName))
+          : config.auditorSessionId === exec.agent.id ? (dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName))
+          : offered || metadata.owner === exec.agent.id ? dataStore.currentPath(datasetName) : undefined)
+        : dataStore.pathFor(datasetName, exec.agent.id, version)
       if (dir === undefined) throw new Error('dataset is not readable by this session')
       bindDeliverySandbox(exec.agent.id, dir, dataStore.canWrite(datasetName, exec.agent.id))
       return JSON.stringify({ datasetName, path: dir, read: true, write: dataStore.canWrite(datasetName, exec.agent.id) })
@@ -1499,6 +1507,7 @@ export function apply(ctx, config = {}) {
     const { deliveryAccessFor, sharedAccessDenied, managedWriteAllowed, allowedDeliveryPaths } = createAccessPolicy({
       sharedRoot,
       dataStore,
+      relationships,
       sessionId,
       selfWorkdir,
       layoutWorkdir: self?.workdir ?? selfWorkdir,

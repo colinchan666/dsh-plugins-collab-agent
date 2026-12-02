@@ -4,7 +4,7 @@ import path from 'node:path'
 import { canonicalPath } from './layout.js'
 
 export function createAccessPolicy({
-  sharedRoot, dataStore, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
+  sharedRoot, dataStore, relationships, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
 }) {
   const comparablePath = value => {
     const resolved = path.resolve(value)
@@ -31,10 +31,11 @@ export function createAccessPolicy({
     if (relative.length < 1) return false
     const dataset = dataStore.read(relative[0])
     if (dataset === undefined) return false
-    const grant = dataset.grants?.find(item => item.sessionId === sessionId)
-    if (write === true) return dataset.owner === sessionId || grant?.write === true
-    if (dataset.owner === sessionId || grant?.read === true || dataset.visibility === 'global') return true
-    return false
+    if (dataset.owner === sessionId) return true
+    const config = dataStore.supervisorConfig(dataset.owner)
+    if (write === true) return config.writerSessionId === sessionId
+    if (config.writerSessionId === sessionId || config.auditorSessionId === sessionId) return true
+    return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
