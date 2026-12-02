@@ -57,3 +57,35 @@ test('a published version can be copied from a writer staging directory', () => 
     assert.ok(fs.existsSync(path.join(store.versionPath('staged-panel', 'v1'), 'panel.csv')))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a supervisor-level writer publishes directly when no auditor exists', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'writer-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    const dir = store.beginWrite('session-sup', 'writer-panel', 'session-writer')
+    fs.writeFileSync(path.join(dir, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'writer-panel', 'session-writer')
+    assert.equal(store.read('writer-panel').status, 'published')
+    assert.equal(store.read('writer-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('rejected versions are terminal and the next write starts from current', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'audit-panel', owner: 'session-sup' })
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.equal(store.read('audit-panel').versions[0].status, 'pending_audit')
+    store.auditWrite('session-sup', 'audit-panel', 'v1', 'reject', 'session-auditor')
+    assert.equal(store.read('audit-panel').versions[0].status, 'rejected')
+    const second = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.ok(second.endsWith('versions/v2'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

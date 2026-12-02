@@ -9,6 +9,70 @@ const normalizeName = name => String(name ?? '').trim().toLowerCase()
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
+  supervisorPath(supervisor) { return path.join(this.root, '.supervisors', `${supervisor}.json`) }
+  supervisorConfig(supervisor) {
+    const config = readJson(this.supervisorPath(supervisor))
+    return config === undefined ? { supervisor, writerSessionId: null, auditorSessionId: null } : config
+  }
+  setWriter(supervisor, writerSessionId) {
+    const config = this.supervisorConfig(supervisor)
+    config.writerSessionId = writerSessionId
+    mkdirp(path.dirname(this.supervisorPath(supervisor)), 0o755)
+    writeJson(this.supervisorPath(supervisor), config)
+    return config
+  }
+  setAuditor(supervisor, auditorSessionId) {
+    const config = this.supervisorConfig(supervisor)
+    config.auditorSessionId = auditorSessionId
+    mkdirp(path.dirname(this.supervisorPath(supervisor)), 0o755)
+    writeJson(this.supervisorPath(supervisor), config)
+    return config
+  }
+  beginWrite(supervisor, name, sessionId, fromVersion = undefined) {
+    const config = this.supervisorConfig(supervisor)
+    if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
+    const metadata = this.update(name, data => {
+      if (data.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
+      const open = data.versions.find(item => item.status === 'draft' || item.status === 'pending_audit')
+      if (open !== undefined) return
+      const baseId = fromVersion ?? data.currentVersion
+      const base = data.versions.find(item => item.id === baseId)
+      if (base !== undefined && base.status !== 'published' && base.status !== 'rejected') throw new Error('base version is not readable')
+      const highest = data.versions.reduce((max, item) => Math.max(max, Number(item.id.slice(1)) || 0), Number((data.currentVersion ?? 'v0').slice(1)) || 0)
+      const next = highest + 1
+      const version = `v${next}`
+      const dir = this.versionPath(data.datasetName, version)
+      if (base !== undefined) fs.cpSync(this.versionPath(data.datasetName, base.id), dir, { recursive: true })
+      else mkdirp(dir, 0o755)
+      data.versions.push({ id: version, status: 'draft', createdAt: Date.now(), createdBy: sessionId, fresh_date: data.fresh_date })
+      data.status = 'draft'
+    })
+    const open = metadata.versions.find(item => item.status === 'draft' || item.status === 'pending_audit')
+    return this.versionPath(metadata.datasetName, open.id)
+  }
+  submitWrite(supervisor, name, sessionId) {
+    const config = this.supervisorConfig(supervisor)
+    return this.update(name, metadata => {
+      if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
+      if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
+      const draft = metadata.versions.find(item => item.status === 'draft')
+      if (draft === undefined) throw new Error('no draft version to submit')
+      if (config.auditorSessionId === null) { draft.status = 'published'; draft.publishedAt = Date.now(); metadata.currentVersion = draft.id; metadata.status = 'published' }
+      else { draft.status = 'pending_audit'; metadata.status = 'pending_audit' }
+    })
+  }
+  auditWrite(supervisor, name, version, decision, sessionId) {
+    const config = this.supervisorConfig(supervisor)
+    return this.update(name, metadata => {
+      if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
+      if (config.auditorSessionId !== null && config.auditorSessionId !== sessionId) throw new Error('session is not the designated data auditor')
+      const item = metadata.versions.find(candidate => candidate.id === version)
+      if (item === undefined || item.status !== 'pending_audit') throw new Error('version is not pending audit')
+      item.auditedAt = Date.now(); item.auditedBy = sessionId
+      if (decision === 'approve') { item.status = 'published'; metadata.currentVersion = item.id; metadata.status = 'published' }
+      else { item.status = 'rejected'; metadata.status = metadata.currentVersion ? 'published' : 'draft' }
+    })
+  }
   datasetDir(name) { return path.join(this.root, name) }
   metadataPath(name) { return path.join(this.datasetDir(name), 'data.json') }
   read(name) { return readJson(this.metadataPath(name)) }
