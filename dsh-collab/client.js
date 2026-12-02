@@ -2641,7 +2641,7 @@ window.__ModuleLoader__.load({
             ? [{ id: 'workers', title: () => t('board.workersTitle'), description: () => t('board.workersGuide'), order: 21, icon: IconUserOutlineRegular }]
             : undefined
           const dataGuide = withGuide
-            ? [{ id: 'data', title: () => t('data.title'), description: () => t('data.desc'), order: 22 }]
+            ? [{ id: 'data', title: () => t('data.title'), description: () => t('data.desc'), order: 22, icon: IconChecklistOutlineRegular }]
             : undefined
           tabTypeDisposers = [
             ctx.sidebarRightTabs.register({
