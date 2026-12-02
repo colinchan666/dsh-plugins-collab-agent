@@ -1316,7 +1316,15 @@ export function apply(ctx, config = {}) {
     }
     if (op === 'dataList') {
       if (!supervisor) throw new Error('not a supervisor session')
-      return { datasets: dataStore.listForSession(sessionId, { supervisor: true }) }
+      const dataConfig = dataStore.supervisorConfig(sessionId)
+      const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
+      return {
+        datasets: dataStore.listForSession(sessionId, { supervisor: true }),
+        writerSessionId: dataConfig.writerSessionId,
+        auditorSessionId: dataConfig.auditorSessionId,
+        workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
+        auditors: offers.filter(item => item.role === 'auditor').map(item => item.worker),
+      }
     }
     if (op === 'dataCreate') {
       if (!supervisor) throw new Error('not a supervisor session')
