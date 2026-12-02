@@ -81,6 +81,17 @@ window.__ModuleLoader__.load({
       'data.created': '数据集已创建',
       'data.empty': '还没有数据集。',
       'data.deprecate': '废弃',
+      'data.ownerConfig': '数据角色配置',
+      'data.writer': '数据写入',
+      'data.auditor': '数据审计',
+      'data.beginWrite': '开始写入',
+      'data.submit': '提交审计',
+      'data.approve': '审计通过',
+      'data.reject': '审计拒绝',
+      'data.started': '已开始写入',
+      'data.submitted': '已提交',
+      'data.approved': '已发布',
+      'data.rejected': '已拒绝',
       'data.manage': '管理',
       'data.publish': '发布',
       'data.markAudited': '标记已审计',
@@ -242,6 +253,17 @@ window.__ModuleLoader__.load({
       'data.created': 'Dataset created',
       'data.empty': 'No datasets yet.',
       'data.deprecate': 'Deprecate',
+      'data.ownerConfig': 'Data roles',
+      'data.writer': 'Writer',
+      'data.auditor': 'Auditor',
+      'data.beginWrite': 'Begin write',
+      'data.submit': 'Submit',
+      'data.approve': 'Approve',
+      'data.reject': 'Reject',
+      'data.started': 'Writing started',
+      'data.submitted': 'Submitted',
+      'data.approved': 'Published',
+      'data.rejected': 'Rejected',
       'data.manage': 'Manage',
       'data.publish': 'Publish',
       'data.markAudited': 'Mark audited',
@@ -1790,7 +1812,10 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [selectedName, setSelectedName] = React.useState(null)
       const [version, setVersion] = React.useState('v1')
-      const [grantSession, setGrantSession] = React.useState('')
+      const [writerSessionId, setWriterSessionId] = React.useState('')
+      const [auditorSessionId, setAuditorSessionId] = React.useState('')
+      const [workers, setWorkers] = React.useState([])
+      const [auditors, setAuditors] = React.useState([])
       const [spec, setSpec] = React.useState(null)
       const invoke = async (operation, args) => {
         let value = await props.dataPanel(sessionId, operation, args)
@@ -1804,7 +1829,14 @@ window.__ModuleLoader__.load({
       }
       const load = async () => {
         if (sessionId === undefined) return
-        try { const value = await invoke('dataList', {}); setDatasets(value.datasets ?? []) } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try {
+          const value = await invoke('dataList', {})
+          setDatasets(value.datasets ?? [])
+          setWorkers(value.workers ?? [])
+          setAuditors(value.auditors ?? [])
+          setWriterSessionId(value.writerSessionId ?? '')
+          setAuditorSessionId(value.auditorSessionId ?? '')
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       React.useEffect(() => { void load() }, [sessionId])
       const create = async () => {
@@ -1821,13 +1853,23 @@ window.__ModuleLoader__.load({
       const deprecate = async datasetName => {
         try { await invoke('dataDeprecate', { datasetName }); setSelectedName(null); setSpec(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      const grant = async (write = false, revoke = false) => {
-        if (selectedName === null || grantSession.trim().length === 0) return
-        try {
-          await invoke('dataGrant', { datasetName: selectedName, sessionId: grantSession.trim(), read: true, write, revoke })
-          setGrantSession('')
-          await load()
-        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      const setWriter = async sessionId => {
+        try { await invoke('dataSetWriter', { sessionId }); setWriterSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const setAuditor = async sessionId => {
+        try { await invoke('dataSetAuditor', { sessionId }); setAuditorSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const beginWrite = async () => {
+        if (selectedName === null || writerSessionId.length === 0) return
+        try { await invoke('dataBeginWrite', { datasetName: selectedName, sessionId: writerSessionId }); setNotice(t('data.started')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const submitWrite = async () => {
+        if (selectedName === null || writerSessionId.length === 0) return
+        try { await invoke('dataSubmit', { datasetName: selectedName, sessionId: writerSessionId }); setNotice(t('data.submitted')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const auditWrite = async decision => {
+        if (selectedName === null || auditorSessionId.length === 0) return
+        try { await invoke('dataAudit', { datasetName: selectedName, version: version.trim(), decision, sessionId: auditorSessionId }); setNotice(t(decision === 'approve' ? 'data.approved' : 'data.rejected')); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const viewSpec = async () => {
         if (selectedName === null) return
@@ -1858,6 +1900,17 @@ window.__ModuleLoader__.load({
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
         notice === null ? null : h('p', { className: 'dsh-collab-board-notice', role: 'status' }, notice),
         h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.ownerConfig'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.writer')),
+            h('select', { className: 'dsh-collab-board-select', value: writerSessionId, onChange: event => { void setWriter(event.target.value) } },
+              h('option', { value: '' }, '-'),
+              workers.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionId))),
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.auditor')),
+            h('select', { className: 'dsh-collab-board-select', value: auditorSessionId, onChange: event => { void setAuditor(event.target.value) } },
+              h('option', { value: '' }, '-'),
+              auditors.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionId))))),
+        h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.desc'))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('input', { className: 'dsh-collab-board-input', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
@@ -1873,10 +1926,10 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void publish() } }, t('data.publish')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void markAudited() } }, t('data.markAudited'))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
-            h('input', { className: 'dsh-collab-board-input', value: grantSession, placeholder: t('data.sessionPlaceholder'), onChange: event => setGrantSession(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(false, false) } }, t('data.grant')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(true, false) } }, t('data.grantWrite')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void grant(false, true) } }, t('data.revoke'))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void beginWrite() } }, t('data.beginWrite')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void submitWrite() } }, t('data.submit')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void auditWrite('approve') } }, t('data.approve')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void auditWrite('reject') } }, t('data.reject'))),
           spec === null ? null : h('div', { className: 'dsh-collab-board-section' },
             h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.spec')), h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setSpec(null) }, t('data.closeSpec'))),
             h('pre', { className: 'dsh-collab-cap-desc' }, spec))))
