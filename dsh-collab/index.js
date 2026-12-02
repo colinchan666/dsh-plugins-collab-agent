@@ -1280,12 +1280,12 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'collab_data_publish',
     description: 'Publish a dataset version.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, freshDate: { type: 'string' } }, required: ['datasetName', 'version'], additionalProperties: false },
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, freshDate: { type: 'string' }, fromSession: { type: 'string' } }, required: ['datasetName', 'version'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => {
       if (dataStore.read(String(args.datasetName))?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: exec.agent.id, freshDate: args?.freshDate }) })
+      return JSON.stringify({ dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: exec.agent.id, fromSession: args?.fromSession, freshDate: args?.freshDate }) })
     },
   })
   ctx.tools.register({
@@ -1324,7 +1324,7 @@ export function apply(ctx, config = {}) {
     if (op === 'dataPublish') {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      return { dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: sessionId, freshDate: args?.freshDate }) }
+      return { dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: sessionId, fromSession: args?.fromSession, freshDate: args?.freshDate }) }
     }
     if (op === 'dataMarkAudited') {
       if (!supervisor) throw new Error('not a supervisor session')

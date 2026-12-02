@@ -52,7 +52,7 @@ export class DataStore {
       else { grant.read = read === true; grant.write = write === true }
     })
   }
-  publish(name, version, { createdBy = null, freshDate = null } = {}) {
+  publish(name, version, { createdBy = null, fromSession = null, freshDate = null } = {}) {
     const datasetName = normalizeName(name)
     const versionId = String(version ?? '').trim()
     if (!/^v[0-9]+$/u.test(versionId)) throw new Error('version must look like v1')
@@ -60,7 +60,7 @@ export class DataStore {
       if (metadata.versions.some(item => item.id === versionId)) throw new Error(`version already exists: ${versionId}`)
       const dir = this.versionPath(datasetName, versionId)
       mkdirp(dir, 0o755)
-      const staging = createdBy === null ? undefined : this.stagingPath(datasetName, createdBy)
+      const staging = fromSession === null ? undefined : this.stagingPath(datasetName, fromSession)
       if (staging !== undefined && fs.existsSync(staging)) fs.cpSync(staging, dir, { recursive: true })
       const spec = path.join(this.datasetDir(datasetName), 'data_spec.md')
       if (!fs.existsSync(spec)) throw new Error('data_spec.md is required before publish')

@@ -44,3 +44,16 @@ test('publishing requires audit before a readable current path is exposed', () =
     assert.equal(store.read('factor-panel').status, 'audited')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a published version can be copied from a writer staging directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'staged-panel', owner: 'session-sup' })
+    const staging = store.stagingPath('staged-panel', 'session-writer')
+    fs.mkdirSync(staging, { recursive: true })
+    fs.writeFileSync(path.join(staging, 'panel.csv'), 'a,b\n1,2\n')
+    store.publish('staged-panel', 'v1', { fromSession: 'session-writer' })
+    assert.ok(fs.existsSync(path.join(store.versionPath('staged-panel', 'v1'), 'panel.csv')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
