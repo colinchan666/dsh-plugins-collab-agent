@@ -87,6 +87,10 @@ window.__ModuleLoader__.load({
       'data.freshUnknown': '新鲜度未标注',
       'data.emptyTree': '目录为空',
       'data.ownerConfig': '数据角色配置',
+      'data.prefix': '数据集前缀',
+      'data.prefixPlaceholder': 'e.g. us-equity',
+      'data.savePrefix': '保存前缀',
+      'data.prefixSaved': '前缀已保存',
       'data.writer': '数据写入',
       'data.auditor': '数据审计',
       'data.manage': '管理',
@@ -248,6 +252,10 @@ window.__ModuleLoader__.load({
       'data.freshUnknown': 'Freshness not set',
       'data.emptyTree': 'Directory is empty',
       'data.ownerConfig': 'Data roles',
+      'data.prefix': 'Dataset prefix',
+      'data.prefixPlaceholder': 'e.g. us-equity',
+      'data.savePrefix': 'Save prefix',
+      'data.prefixSaved': 'Prefix saved',
       'data.writer': 'Writer',
       'data.auditor': 'Auditor',
       'data.manage': 'Manage',
@@ -1795,6 +1803,8 @@ window.__ModuleLoader__.load({
       const [auditorSessionId, setAuditorSessionId] = React.useState('')
       const [workers, setWorkers] = React.useState([])
       const [auditors, setAuditors] = React.useState([])
+      const [datasetPrefix, setDatasetPrefix] = React.useState('')
+      const [prefixInput, setPrefixInput] = React.useState('')
       const [tree, setTree] = React.useState([])
       const [file, setFile] = React.useState(null)
       const [confirmDeprecate, setConfirmDeprecate] = React.useState(null)
@@ -1815,6 +1825,8 @@ window.__ModuleLoader__.load({
           setDatasets(value.datasets ?? [])
           setWorkers(value.workers ?? [])
           setAuditors(value.auditors ?? [])
+          setDatasetPrefix(value.datasetPrefix ?? '')
+          setPrefixInput(value.datasetPrefix ?? '')
           setWriterSessionId(value.writerSessionId ?? '')
           setAuditorSessionId(value.auditorSessionId ?? '')
         } catch (failure) { setError(String(failure?.message ?? failure)) }
@@ -1851,6 +1863,16 @@ window.__ModuleLoader__.load({
       const loadFile = async (datasetName, filePath) => {
         try { const value = await invoke('dataFile', { datasetName, path: filePath }); setFile({ path: value.path ?? filePath, content: value.content ?? '' }) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
+      const savePrefix = async () => {
+        if (prefixInput.trim().length === 0) return
+        setNotice(null)
+        setError(null)
+        try {
+          await invoke('dataSetPrefix', { prefix: prefixInput.trim() })
+          setNotice(t('data.prefixSaved'))
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
       const setWriter = async sessionId => {
         try { await invoke('dataSetWriter', { sessionId }); setWriterSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
@@ -1865,9 +1887,7 @@ window.__ModuleLoader__.load({
             h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
             h('span', { className: 'dsh-collab-board-status' }, dataset.status),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setConfirmDeprecate(null); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(dataset.datasetName) }, confirmDeprecate === dataset.datasetName ? t('data.confirmYes') : t('data.deprecate')),
-            dataset.status === 'deprecated' || confirmDeprecate !== dataset.datasetName ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel'))))
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setConfirmDeprecate(null); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
@@ -1875,6 +1895,11 @@ window.__ModuleLoader__.load({
         notice === null ? null : h('p', { className: 'dsh-collab-board-notice', role: 'status' }, notice),
         h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.ownerConfig'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.prefix')),
+            h('input', { className: 'dsh-collab-board-input', value: prefixInput, placeholder: t('data.prefixPlaceholder'), onChange: event => setPrefixInput(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void savePrefix() } }, t('data.savePrefix')),
+            datasetPrefix.length === 0 ? null : h('span', { className: 'dsh-collab-board-muted' }, datasetPrefix)),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('span', { className: 'dsh-collab-board-muted' }, t('data.writer')),
             h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: writerSessionId, onChange: event => { void setWriter(event.target.value) } },
@@ -1903,7 +1928,10 @@ window.__ModuleLoader__.load({
                   disabled: entry.path !== 'data.json' && entry.path !== 'data_spec.md',
                   onClick: () => { void loadFile(selectedName, entry.path) },
                 }, entry.path))),
-          file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content)))
+          file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(selectedName) }, confirmDeprecate === selectedName ? t('data.confirmYes') : t('data.deprecate')),
+            confirmDeprecate === selectedName ? h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel')) : null)))
     }
 
     function SupervisorBoardTab(props) {

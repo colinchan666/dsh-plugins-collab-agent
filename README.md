@@ -245,6 +245,11 @@ Supervisors own versioned shared datasets under:
   versions/v1/
 ```
 
+Each supervisor configures a dataset **name prefix** (required before creating
+datasets or granting the writer role, and unique across supervisors); every new
+dataset is created as `<prefix><name>` so supervisors do not collide in the
+global dataset namespace.
+
 One supervisor sets a single data **writer** and an optional data **auditor**
 in `<sharedRoot>/data/.supervisors/<supervisorId>.json`.
 

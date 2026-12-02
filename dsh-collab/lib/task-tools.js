@@ -10,7 +10,7 @@ import { SUPERVISOR_PRESET as SUPERVISOR } from './presets.js'
 export function createTaskTools({
   ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
   sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
-  effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
+  effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
   requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
   clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
 }) {
@@ -180,14 +180,16 @@ export function createTaskTools({
       description: 'Accept an assigned task and return its instructions, acceptance criteria, and delivery directory.',
       parameters: TASK_ID_PARAMETERS,
       output: TEXT_OUTPUT,
-      when: ({ agent }) => isManagedWorker(agent.id),
+      when: ({ agent }) => isManagedExecutor(agent.id),
       execute: (args, exec) => {
-        const self = requireWorker(exec)
+        const self = requireExecutor(exec)
         const task = tasks.get(String(args?.taskId ?? ''))
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const accepted = tasks.accept(task.id, self.sessionId)
         const deliveryDir = deliveryDirFor(accepted)
-        bindDeliverySandbox(self.sessionId, deliveryDir)
+        // Auditors get the artifacts directory read-only; their writable root is
+        // the task audit directory, which assign() already bound.
+        bindDeliverySandbox(self.sessionId, deliveryDir, accepted.kind !== 'audit')
         return JSON.stringify({ ...taskDetail(accepted), deliveryDir })
       },
     },
@@ -196,9 +198,9 @@ export function createTaskTools({
       description: 'Record progress on an accepted task.',
       parameters: TASK_PROGRESS_PARAMETERS,
       output: TEXT_OUTPUT,
-      when: ({ agent }) => isManagedWorker(agent.id),
+      when: ({ agent }) => isManagedExecutor(agent.id),
       execute: (args, exec) => {
-        const self = requireWorker(exec)
+        const self = requireExecutor(exec)
         const task = tasks.get(String(args?.taskId ?? ''))
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const progressed = tasks.progress(task.id, self.sessionId, String(args?.note ?? ''))
@@ -210,9 +212,9 @@ export function createTaskTools({
       description: 'Complete a task and notify its supervisor with the result summary.',
       parameters: TASK_COMPLETE_PARAMETERS,
       output: TEXT_OUTPUT,
-      when: ({ agent }) => isManagedWorker(agent.id),
+      when: ({ agent }) => isManagedExecutor(agent.id),
       execute: async (args, exec) => {
-        const self = requireWorker(exec)
+        const self = requireExecutor(exec)
         const task = tasks.get(String(args?.taskId ?? ''))
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const completed = tasks.complete(task.id, self.sessionId, {
@@ -239,9 +241,9 @@ export function createTaskTools({
       description: 'Report a task failure to its supervisor.',
       parameters: TASK_FAIL_PARAMETERS,
       output: TEXT_OUTPUT,
-      when: ({ agent }) => isManagedWorker(agent.id),
+      when: ({ agent }) => isManagedExecutor(agent.id),
       execute: async (args, exec) => {
-        const self = requireWorker(exec)
+        const self = requireExecutor(exec)
         const task = tasks.get(String(args?.taskId ?? ''))
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const failed = tasks.fail(task.id, self.sessionId, String(args?.reason ?? ''))

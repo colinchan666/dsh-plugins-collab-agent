@@ -16,11 +16,14 @@ export function createAccessPolicy({
     return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`)
   }
   const canonicalSharedRoot = canonicalPath(sharedRoot)
-  const taskIdFromShared = (resolved) => {
+  const parseShared = (resolved) => {
     if (!pathInside(resolved, canonicalSharedRoot)) return undefined
     const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean)
-    if (relative.length < 2 || relative[1] !== 'artifacts') return undefined
-    return relative[0]
+    if (relative.length < 2) return undefined
+    const taskId = relative[0]
+    if (relative[1] === 'artifacts') return { taskId, section: 'artifacts' }
+    if (relative[1] === 'audit' && relative.length >= 3) return { taskId, section: 'audit', ownerSessionId: relative[2] }
+    return undefined
   }
   const dataAccessFor = (candidate, write) => {
     if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false
@@ -50,20 +53,29 @@ export function createAccessPolicy({
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
-    const taskId = taskIdFromShared(resolved)
-    if (taskId === undefined) return false
-    const task = tasks.task(taskId)
+    const shared = parseShared(resolved)
+    if (shared === undefined) return false
+    const task = tasks.task(shared.taskId)
     if (task === undefined) return false
+    if (shared.section === 'audit') {
+      if (isSupervisorSession(sessionId)) return task.supervisor === sessionId && write !== true
+      if (write) {
+        return shared.ownerSessionId === sessionId && tasks.listForWorker(sessionId).some(subtask => (
+          subtask.taskId === shared.taskId && subtask.kind === 'audit' && (subtask.status === 'open' || subtask.status === 'accepted')
+        ))
+      }
+      return tasks.listForWorker(sessionId).some(subtask => subtask.taskId === shared.taskId)
+    }
     if (isSupervisorSession(sessionId)) return task.supervisor === sessionId && write !== true
     if (isManagedWorker(sessionId)) {
       if (write && task.status !== 'open') return false
       return tasks.listForWorker(sessionId).some(subtask => (
-        subtask.taskId === taskId && subtask.supervisor === task.supervisor
+        subtask.taskId === shared.taskId && subtask.supervisor === task.supervisor
       ))
     }
     if (write) return false
     return requests.listForRequester(sessionId).some(request => (
-      request.taskId === taskId
+      request.taskId === shared.taskId
       && (request.status === 'delivered' || (request.status === 'accepted' && request.delivery !== null))
       && task.requestId === request.id
       && request.delivery !== null

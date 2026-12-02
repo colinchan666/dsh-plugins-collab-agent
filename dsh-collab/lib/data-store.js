@@ -3,20 +3,73 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { withFileLock, readJson, writeJson, mkdirp } from './layout.js'
 
-const NAME = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const NAME = /^[a-z0-9][a-z0-9._-]*$/
+const NAME_MAX = 63
+const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
+const normalizePrefix = prefix => {
+  const value = String(prefix ?? '').trim().toLowerCase()
+  if (value.length === 0) return undefined
+  if (!PREFIX.test(value)) return undefined
+  return /[.-]$/.test(value) ? value : `${value}-`
+}
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
-  supervisorPath(supervisor) { return path.join(this.root, '.supervisors', `${supervisor}.json`) }
+  supervisorDir() { return path.join(this.root, '.supervisors') }
+  supervisorPath(supervisor) { return path.join(this.supervisorDir(), `${supervisor}.json`) }
+  listSupervisorConfigs() {
+    let entries
+    try { entries = fs.readdirSync(this.supervisorDir(), { withFileTypes: true }) } catch { return [] }
+    return entries
+      .filter(entry => entry.isFile() && entry.name.endsWith('.json') && !entry.name.startsWith('.'))
+      .map(entry => path.join(this.supervisorDir(), entry.name))
+  }
   supervisorConfig(supervisor) {
     const config = readJson(this.supervisorPath(supervisor))
-    return config === undefined ? { supervisor, writerSessionId: null, auditorSessionId: null } : config
+    return config === undefined
+      ? { supervisor, datasetPrefix: null, writerSessionId: null, auditorSessionId: null }
+      : { datasetPrefix: null, writerSessionId: null, auditorSessionId: null, ...config }
+  }
+  setPrefix(supervisor, prefix) {
+    const normalized = normalizePrefix(prefix)
+    if (normalized === undefined) throw new Error('dataset prefix must be at most 8 characters (lowercase letters, digits, . _ -)')
+    // Serialize prefix assignments with a single global lock so two supervisors
+    // cannot claim the same prefix concurrently.
+    return withFileLock(path.join(this.supervisorDir(), '.prefixes'), () => {
+      for (const file of this.listSupervisorConfigs()) {
+        if (path.basename(file, '.json') === supervisor) continue
+        const other = readJson(file)
+        if (other?.datasetPrefix === normalized) {
+          throw new Error(`dataset prefix is already in use by another supervisor: ${normalized}`)
+        }
+      }
+      const config = this.supervisorConfig(supervisor)
+      config.datasetPrefix = normalized
+      writeJson(this.supervisorPath(supervisor), config)
+      return config
+    })
+  }
+  resolveDatasetName(supervisor, name) {
+    const config = this.supervisorConfig(supervisor)
+    if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
+      throw new Error('configure a dataset name prefix before creating datasets')
+    }
+    const base = normalizeName(name)
+    if (base.length === 0) throw new Error('dataset name is required')
+    return `${config.datasetPrefix}${base}`
+  }
+  createForSupervisor(supervisor, args) {
+    const name = this.resolveDatasetName(supervisor, args?.name)
+    return this.create({ ...args, name, owner: supervisor })
   }
   setWriter(supervisor, writerSessionId) {
     return withFileLock(this.supervisorPath(supervisor), () => {
       const config = this.supervisorConfig(supervisor)
+      if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
+        throw new Error('configure a dataset name prefix before adding a data writer')
+      }
       config.writerSessionId = writerSessionId
       writeJson(this.supervisorPath(supervisor), config)
       return config
@@ -46,18 +99,21 @@ export class DataStore {
   create({ name, displayName, description = '', owner, freshDate = null }) {
     const datasetName = normalizeName(name)
     if (!NAME.test(datasetName)) throw new Error('datasetName must be a lowercase semantic slug')
-    if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
-    const dir = this.datasetDir(datasetName)
-    mkdirp(dir, 0o755)
-    mkdirp(path.join(dir, 'versions'), 0o755)
-    fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
-    const metadata = {
-      version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
-      owner, status: 'draft', fresh_date: freshDate, currentVersion: null,
-      createdAt: Date.now(), updatedAt: Date.now(), versions: [],
-    }
-    writeJson(this.metadataPath(datasetName), metadata)
-    return metadata
+    if (datasetName.length > NAME_MAX) throw new Error(`dataset name must be at most ${NAME_MAX} characters (including the prefix)`)
+    return withFileLock(this.metadataPath(datasetName), () => {
+      if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
+      const dir = this.datasetDir(datasetName)
+      mkdirp(dir, 0o755)
+      mkdirp(path.join(dir, 'versions'), 0o755)
+      fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
+      const metadata = {
+        version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
+        owner, status: 'draft', fresh_date: freshDate, currentVersion: null,
+        createdAt: Date.now(), updatedAt: Date.now(), versions: [],
+      }
+      writeJson(this.metadataPath(datasetName), metadata)
+      return metadata
+    })
   }
   update(name, mutate) {
     const datasetName = normalizeName(name)

@@ -149,7 +149,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 53)
+    assert.equal(harness.tools.length, 54)
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)
     const doctorOutput = JSON.parse(doctor.definition.execute({}, { agent: a }))
@@ -1152,6 +1152,197 @@ test('changing a session away from a collaboration preset removes its registry e
     assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8')).sessions[A])
     await harness.emit('agent-preset/selected', A, 'standard')
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8')).sessions[A], undefined)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an auditor audits completed work read-only and the worker reads the audit report', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-audit-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, worker, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+
+    const link = harness.commands.find(entry => entry.name === 'collab-link')
+    const encode = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+    await link.handler({
+      agent: supervisor,
+      rawInput: `link ${B} ${encode({ capability: { name: 'worker' }, offer: true })}`,
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    const linkedAuditor = await link.handler({
+      agent: supervisor,
+      rawInput: `link ${D} ${encode({ capability: { name: 'auditor' }, offer: true, role: 'auditor' })}`,
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    assert.equal(linkedAuditor.kind, 'success', linkedAuditor.text)
+
+    const create = harness.tools.find(entry => entry.definition.name === 'collab_task_create')
+    const assign = harness.tools.find(entry => entry.definition.name === 'collab_task_assign')
+    const accept = harness.tools.find(entry => entry.definition.name === 'collab_task_accept')
+    const complete = harness.tools.find(entry => entry.definition.name === 'collab_task_complete')
+    const parentTaskId = openParentTask(harness, supervisor)
+
+    const built = JSON.parse(create.definition.execute(
+      { taskId: parentTaskId, title: 'Build', instruction: 'Build it', acceptance: 'Done' },
+      { agent: supervisor },
+    ))
+    const executeId = built.subtask.id
+    await assign.definition.execute({ taskId: executeId, worker: B }, { agent: supervisor })
+    accept.definition.execute({ taskId: executeId }, { agent: worker })
+    await complete.definition.execute({ taskId: executeId, summary: 'built' }, { agent: worker })
+
+    // An executor cannot take an audit subtask.
+    const badAudit = JSON.parse(create.definition.execute(
+      { taskId: parentTaskId, title: 'Bad audit', instruction: 'x', acceptance: 'x', kind: 'audit', auditOf: [executeId] },
+      { agent: supervisor },
+    ))
+    await assert.rejects(
+      assign.definition.execute({ taskId: badAudit.subtask.id, worker: B }, { agent: supervisor }),
+      /auditor/u,
+    )
+
+    const audited = JSON.parse(create.definition.execute(
+      { taskId: parentTaskId, title: 'Audit', instruction: 'Audit it', acceptance: 'Verdict', kind: 'audit', auditOf: [executeId] },
+      { agent: supervisor },
+    ))
+    const auditId = audited.subtask.id
+    await assign.definition.execute({ taskId: auditId, worker: D }, { agent: supervisor })
+    accept.definition.execute({ taskId: auditId }, { agent: auditor })
+
+    const guard = harness.guards[0]
+    const artifacts = path.join(root, 'shared', parentTaskId, 'artifacts')
+    const auditDir = path.join(root, 'shared', parentTaskId, 'audit', D)
+    // The auditor must not write artifacts.
+    assert.ok(guard({ agent: auditor, name: 'write', arguments: { path: path.join(artifacts, 'x.txt') } }))
+    // The auditor writes only its own audit report.
+    assert.equal(guard({ agent: auditor, name: 'write', arguments: { path: path.join(auditDir, 'report.md') } }), undefined)
+    // The worker reads the audit report but cannot write it.
+    assert.equal(guard({ agent: worker, name: 'read', arguments: { path: path.join(auditDir, 'report.md') } }), undefined)
+    assert.ok(guard({ agent: worker, name: 'write', arguments: { path: path.join(auditDir, 'x.md') } }))
+
+    await complete.definition.execute({ taskId: auditId, summary: 'pass' }, { agent: auditor })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the shared-data panel lists, creates, reads and configures datasets', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-panel-data-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, worker, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const link = harness.commands.find(entry => entry.name === 'collab-link')
+    const encode = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+    await link.handler({ agent: supervisor, rawInput: `link ${B} ${encode({ offer: true })}`, attachments: [], signal: new AbortController().signal })
+    await link.handler({ agent: supervisor, rawInput: `link ${D} ${encode({ offer: true, role: 'auditor' })}`, attachments: [], signal: new AbortController().signal })
+    const admin = harness.ctx.get('collabAdmin')
+    assert.equal(typeof admin.panel, 'function')
+
+    // Creating datasets requires a configured prefix.
+    assert.throws(() => admin.panel(A, 'dataCreate', { name: 'panel-data' }), /dataset name prefix/u)
+    const prefixed = admin.panel(A, 'dataSetPrefix', { prefix: 'e2e' })
+    assert.equal(prefixed.config.datasetPrefix, 'e2e-')
+    const created = admin.panel(A, 'dataCreate', { name: 'panel-data', displayName: 'Panel data' })
+    assert.equal(created.dataset.datasetName, 'e2e-panel-data')
+    const listed = admin.panel(A, 'dataList', {})
+    assert.deepEqual(listed.datasets.map(item => item.datasetName), ['e2e-panel-data'])
+    assert.deepEqual(listed.workers, [B])
+    assert.deepEqual(listed.auditors, [D])
+
+    const tree = admin.panel(A, 'dataTree', { datasetName: 'e2e-panel-data' })
+    assert.deepEqual(tree.entries.map(item => item.path), ['data.json', 'data_spec.md', 'versions'])
+    const metadata = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data.json' })
+    assert.match(metadata.content, /"datasetName": "e2e-panel-data"/u)
+    assert.equal(metadata.content.includes('\n  "'), true)
+    const spec = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data_spec.md' })
+    assert.match(spec.content, /# Data Spec: e2e-panel-data/u)
+    assert.throws(() => admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'versions/v1' }), /only data\.json/u)
+
+    const writer = admin.panel(A, 'dataSetWriter', { sessionId: B })
+    assert.equal(writer.config.writerSessionId, B)
+    const auditorConfig = admin.panel(A, 'dataSetAuditor', { sessionId: D })
+    assert.equal(auditorConfig.config.auditorSessionId, D)
+    assert.throws(() => admin.panel(A, 'dataSetWriter', { sessionId: D }), /not a worker/u)
+
+    assert.throws(() => admin.panel(B, 'dataList', {}), /supervisor/u)
+    assert.throws(() => admin.panel(A, 'dataTree', { datasetName: 'unknown' }), /not owned/u)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a supervisor lists and resolves its own pending conflicts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-conflict-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const otherSupervisor = harness.makeAgent(E, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    for (const agent of [supervisor, otherSupervisor, worker]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const link = harness.commands.find(entry => entry.name === 'collab-link')
+    const encode = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+    await link.handler({ agent: supervisor, rawInput: `link ${B} ${encode({ offer: true })}`, attachments: [], signal: new AbortController().signal })
+
+    const raise = harness.tools.find(entry => entry.definition.name === 'collab_conflict_raise')
+    const list = harness.tools.find(entry => entry.definition.name === 'collab_conflict_list')
+    const resolve = harness.tools.find(entry => entry.definition.name === 'collab_conflict_resolve')
+    const raised = JSON.parse(raise.definition.execute({ message: 'needs approval', requestedAction: 'write a file' }, { agent: worker }))
+    assert.equal(raised.conflict.status, 'pending')
+
+    const own = JSON.parse(list.definition.execute({}, { agent: supervisor }))
+    assert.equal(own.conflicts.some(item => item.id === raised.conflict.id), true)
+    const other = JSON.parse(list.definition.execute({}, { agent: otherSupervisor }))
+    assert.equal(other.conflicts.some(item => item.id === raised.conflict.id), false)
+    assert.throws(() => resolve.definition.execute({ conflictId: raised.conflict.id, decision: 'approve' }, { agent: otherSupervisor }), /unknown conflict/u)
+
+    const resolved = JSON.parse(resolve.definition.execute({ conflictId: raised.conflict.id, decision: 'approve' }, { agent: supervisor }))
+    assert.equal(resolved.conflict.status, 'approved')
+    const after = JSON.parse(list.definition.execute({}, { agent: supervisor }))
+    assert.equal(after.conflicts.some(item => item.id === raised.conflict.id), false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('collab_peers reports the auditor role', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-peers-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, worker, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const link = harness.commands.find(entry => entry.name === 'collab-link')
+    const encode = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+    await link.handler({ agent: supervisor, rawInput: `link ${B} ${encode({ offer: true })}`, attachments: [], signal: new AbortController().signal })
+    await link.handler({ agent: supervisor, rawInput: `link ${D} ${encode({ offer: true, role: 'auditor' })}`, attachments: [], signal: new AbortController().signal })
+
+    const peers = harness.tools.find(entry => entry.definition.name === 'collab_peers')
+    const text = peers.definition.execute({}, { agent: supervisor })
+    assert.match(text, new RegExp(`${B}.*role=worker`, 'u'))
+    assert.match(text, new RegExp(`${D}.*role=auditor`, 'u'))
+    assert.doesNotMatch(text, /role=ordinary/u)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

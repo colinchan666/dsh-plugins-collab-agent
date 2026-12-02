@@ -90,7 +90,7 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
     ...header,
     'Session-to-session messaging:',
     '- Pair authorization is bilateral. If collab_send is refused for authorization, reply with exactly: 未授权：请在“协同授权”页授权双方。 Do not call collab_peers to diagnose it, do not speculate about expiry, and do not add steps or explanations.',
-    '- collab_peers lists collaboration sessions with their role (ordinary/worker/supervisor) and authorized state.',
+    '- collab_peers lists collaboration sessions with their role (ordinary/worker/auditor/supervisor) and authorized state.',
     '- collab_send sends an authenticated chat message to one authorized peer session id, including a supervisor or worker.',
     '- collab_inbox reads and acknowledges messages queued for this session. Chat has kind=chat; request notices have kind=request; task notices have kind=task.',
     '- To request work, use collab_request_submit with a supervisor id; no offer relationship is required, only bilateral authorization.',

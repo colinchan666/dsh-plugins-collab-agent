@@ -554,7 +554,13 @@ export function apply(ctx, config = {}) {
       const credential = readJson(credentialPath(self.workdir, entry.sessionId)) !== undefined
       const unread = inboxCount(self.workdir, entry.sessionId)
       const authorized = auth.isAuthorized(self.sessionId, entry.sessionId)
-      const role = isSupervisorSession(entry.sessionId) ? 'supervisor' : (isManagedWorker(entry.sessionId) ? 'worker' : 'ordinary')
+      const role = isSupervisorSession(entry.sessionId)
+        ? 'supervisor'
+        : relationships.hasAuditOffer(entry.sessionId)
+          ? 'auditor'
+          : isManagedWorker(entry.sessionId)
+            ? 'worker'
+            : 'ordinary'
       const title = typeof entry.title === 'string' && entry.title.length > 0 ? `  title=${JSON.stringify(entry.title)}` : ''
       lines.push(
         `- ${entry.sessionId}  role=${role}  ${online ? 'online' : 'offline'}  authorized=${authorized ? 'yes' : 'no'}  unread=${unread}  credential=${credential ? 'yes' : 'no'}${title}`,
@@ -833,6 +839,16 @@ export function apply(ctx, config = {}) {
     return requireSelf(exec)
   }
 
+  // Auditors accept/complete their audit subtasks too, so task execution tools
+  // must accept either role while worker-only tools keep using requireWorker.
+  const isManagedExecutor = (sessionId) => isManagedWorker(sessionId) || relationships.hasAuditOffer(sessionId)
+
+  const requireExecutor = (exec) => {
+    const sessionId = exec?.agent?.id
+    if (!isManagedExecutor(sessionId)) throw new Error('this tool is available only to a registered worker or auditor session')
+    return requireSelf(exec)
+  }
+
   /** Stable short digest of one capability description. */
   const capabilityVersionOf = (name, description) => crypto
     .createHash('sha256')
@@ -970,7 +986,7 @@ export function apply(ctx, config = {}) {
   const taskTools = createTaskTools({
     ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
     sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
-    effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
+    effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
     requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
   })
@@ -1138,6 +1154,7 @@ export function apply(ctx, config = {}) {
         const live = liveCapability(worker)
         const override = payload?.override === true ? (payload?.capability ?? null) : undefined
         const offer = payload?.offer !== false
+        const role = payload?.role === 'auditor' ? 'auditor' : 'worker'
         try {
           const relationship = relationships.upsert({
             supervisor,
@@ -1145,6 +1162,7 @@ export function apply(ctx, config = {}) {
             capabilityOverride: override,
             capabilityVersion: live?.version,
             offer,
+            role,
             createdBy: 'human',
           })
           auth.authorize(supervisor, worker, 'relationship')
@@ -1286,7 +1304,15 @@ export function apply(ctx, config = {}) {
     parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => JSON.stringify({ dataset: dataStore.create({ ...args, owner: exec.agent.id }) }),
+    execute: (args, exec) => JSON.stringify({ dataset: dataStore.createForSupervisor(exec.agent.id, args) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_prefix',
+    description: 'Set the dataset name prefix used to namespace this supervisor datasets. The prefix is at most 8 characters and must be unique across supervisors.',
+    parameters: { type: 'object', properties: { prefix: { type: 'string' } }, required: ['prefix'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ config: dataStore.setPrefix(exec.agent.id, String(args?.prefix ?? '')) }),
   })
   ctx.tools.register({
     name: 'collab_data_set_writer',
@@ -1316,8 +1342,8 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_begin_write',
-    description: 'Start or resume the next shared dataset version.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    description: 'Start or resume the next shared dataset version. fromVersion defaults to the current version; if it names an unknown version the new version starts empty.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string', description: 'Base version to copy. Defaults to currentVersion; an unknown value starts an empty version.' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
@@ -1367,6 +1393,7 @@ export function apply(ctx, config = {}) {
       const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
       return {
         datasets: dataStore.listOwned(sessionId),
+        datasetPrefix: dataConfig.datasetPrefix,
         writerSessionId: dataConfig.writerSessionId,
         auditorSessionId: dataConfig.auditorSessionId,
         workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
@@ -1404,7 +1431,11 @@ export function apply(ctx, config = {}) {
     }
     if (op === 'dataCreate') {
       if (!supervisor) throw new Error('not a supervisor session')
-      return { dataset: dataStore.create({ ...args, owner: sessionId }) }
+      return { dataset: dataStore.createForSupervisor(sessionId, args) }
+    }
+    if (op === 'dataSetPrefix') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { config: dataStore.setPrefix(sessionId, String(args?.prefix ?? '')) }
     }
     if (op === 'dataDeprecate') {
       if (!supervisor) throw new Error('not a supervisor session')
@@ -1798,6 +1829,9 @@ export function apply(ctx, config = {}) {
         try { registry.upsert({ ...entry, archived: true }) } catch { /* best effort */ }
       }
     } else {
+      // Tombstone before removing so scanWorkspaces cannot re-add the leftover
+      // .dsh-collab/sessions/<id>/session.json on the next refresh.
+      try { registry.ignoreMany([sessionId]) } catch { /* best effort */ }
       try { registry.remove(sessionId) } catch { /* best effort */ }
     }
     collabSessions.delete(sessionId)
@@ -1832,7 +1866,6 @@ export function apply(ctx, config = {}) {
     try { cleanupArchivedSession(sessionId, 'session.removed') } catch (error) { warn(`could not clean removed session ${String(sessionId)}: ${describeError(error)}`) }
   })
 
-  let reconciledCollabRegistry = false
   function archivedSessionIds() {
     const domain = ctx.get('storageDomain')?.get?.('workspace')
     try {
@@ -1866,14 +1899,12 @@ export function apply(ctx, config = {}) {
   }
 
   const reconcileCollabRegistry = (currentSessionId) => {
-    if (reconciledCollabRegistry) return
     const workspaces = ctx.get('workspaceRegistry')
     if (workspaces === undefined) return
     let known
     try { known = new Set(workspaces.list().flatMap(workspace => workspace.sessionIds)) } catch { return }
     const archived = archivedSessionIds()
     if (known.size === 0 && archived === undefined) return
-    reconciledCollabRegistry = true
     for (const entry of registry.list()) {
       if (entry.sessionId === currentSessionId) continue
       const liveSession = ctx.get('sessions')?.get?.(entry.sessionId)
