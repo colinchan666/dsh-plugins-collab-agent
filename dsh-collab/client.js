@@ -1906,7 +1906,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-collab-board-muted' }, t('data.writer')),
             h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: writerSessionId, onChange: event => { void setWriter(event.target.value) } },
               h('option', { value: '' }, '-'),
-              workers.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionId))),
+              workers.map(sessionId => h('option', { key: sessionId, value: sessionId }, sessionTitle(sessionId, sessions)))),
             h('span', { className: 'dsh-collab-board-muted' }, t('data.auditor')),
             h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: auditorSessionId, onChange: event => { void setAuditor(event.target.value) } },
               h('option', { value: '' }, '-'),
