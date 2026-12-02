@@ -554,7 +554,13 @@ export function apply(ctx, config = {}) {
       const credential = readJson(credentialPath(self.workdir, entry.sessionId)) !== undefined
       const unread = inboxCount(self.workdir, entry.sessionId)
       const authorized = auth.isAuthorized(self.sessionId, entry.sessionId)
-      const role = isSupervisorSession(entry.sessionId) ? 'supervisor' : (isManagedWorker(entry.sessionId) ? 'worker' : 'ordinary')
+      const role = isSupervisorSession(entry.sessionId)
+        ? 'supervisor'
+        : relationships.hasAuditOffer(entry.sessionId)
+          ? 'auditor'
+          : isManagedWorker(entry.sessionId)
+            ? 'worker'
+            : 'ordinary'
       const title = typeof entry.title === 'string' && entry.title.length > 0 ? `  title=${JSON.stringify(entry.title)}` : ''
       lines.push(
         `- ${entry.sessionId}  role=${role}  ${online ? 'online' : 'offline'}  authorized=${authorized ? 'yes' : 'no'}  unread=${unread}  credential=${credential ? 'yes' : 'no'}${title}`,

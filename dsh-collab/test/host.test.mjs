@@ -1321,3 +1321,29 @@ test('a supervisor lists and resolves its own pending conflicts', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('collab_peers reports the auditor role', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-peers-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, worker, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const link = harness.commands.find(entry => entry.name === 'collab-link')
+    const encode = value => Buffer.from(JSON.stringify(value), 'utf8').toString('base64')
+    await link.handler({ agent: supervisor, rawInput: `link ${B} ${encode({ offer: true })}`, attachments: [], signal: new AbortController().signal })
+    await link.handler({ agent: supervisor, rawInput: `link ${D} ${encode({ offer: true, role: 'auditor' })}`, attachments: [], signal: new AbortController().signal })
+
+    const peers = harness.tools.find(entry => entry.definition.name === 'collab_peers')
+    const text = peers.definition.execute({}, { agent: supervisor })
+    assert.match(text, new RegExp(`${B}.*role=worker`, 'u'))
+    assert.match(text, new RegExp(`${D}.*role=auditor`, 'u'))
+    assert.doesNotMatch(text, /role=ordinary/u)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
