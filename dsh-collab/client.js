@@ -915,10 +915,8 @@ window.__ModuleLoader__.load({
         },
       }, confirmRevoke === `pending:${grant.from}|${grant.to}` ? t('panel.confirmRevoke') : t('panel.revoke'))))
 
-      const sessionRows = directoryReady === false
-        ? [h('p', { key: 'loading', className: 'dsh-collab-auth-muted' }, t('panel.loading'))]
-        : sorted.length === 0
-        ? [h('p', { key: 'empty', className: 'dsh-collab-auth-muted' }, t('panel.emptySessions'))]
+      const sessionRows = sorted.length === 0
+        ? [h('p', { key: directoryReady ? 'empty' : 'loading', className: 'dsh-collab-auth-muted' }, t(directoryReady ? 'panel.emptySessions' : 'panel.loading'))]
         : sorted.map(summary => h('label', {
             key: summary.id,
             className: 'dsh-collab-auth-row',
