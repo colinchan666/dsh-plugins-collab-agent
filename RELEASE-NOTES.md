@@ -36,6 +36,23 @@
   workspace.
 - Registry reconciliation is no longer one-shot and re-runs when agents start.
 
+### Session visibility
+
+- Session lists (authorization page and registration center) now read DSH's own
+  `sessionListMetadata.blank` projection and hide blank sessions, matching the
+  workspace browser. A session that gains its first turn reappears automatically.
+- Collaboration registries drop entries absent from the persisted session
+  corpus, so a leftover workdir without a session log no longer appears as a
+  live peer.
+
+### Preset tool mounts
+
+- The collaboration preset resolves its built-in skills directory from the DSH
+  install when the package-relative path is unavailable, and the profile-context
+  guard tolerates a missing `ctx`. A profile-installed copy therefore keeps
+  mounting the preset's full plugin list (`read`, `bash`, …) instead of
+  silently dropping every tool and failing with `unknown tool "read"`.
+
 ## 0.0.18
 
 ### Audit role and conflict approval
