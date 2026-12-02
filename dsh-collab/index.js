@@ -1414,6 +1414,7 @@ export function apply(ctx, config = {}) {
         subtasks: tasks.listForSupervisor(sessionId).map(subtask => TaskStore.summary(subtask)),
         requests: requests.listForSupervisor(sessionId).map(request => RequestStore.summary(request)),
         conflicts: conflicts.listForSupervisor(sessionId),
+        datasets: dataStore.listForSession(sessionId, { supervisor: true }),
       }
     }
     if (op === 'baseGet' || op === 'baseSet') {

@@ -2358,7 +2358,8 @@ window.__ModuleLoader__.load({
 
     const GUIDE_COUNT_CSS = `
 [data-sidebar-right-guide-entry="collabSupervisorTasks"]::after,
-[data-sidebar-right-guide-entry="collabSupervisorWorkers"]::after{content:attr(data-collab-count);margin-left:auto;padding-left:12px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4;white-space:nowrap;flex:none}
+[data-sidebar-right-guide-entry="collabSupervisorWorkers"]::after,
+[data-sidebar-right-guide-entry="collabSupervisorData"]::after{content:attr(data-collab-count);margin-left:auto;padding-left:12px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.4;white-space:nowrap;flex:none}
 `
 
     function CollabGuideCounts(props) {
@@ -2376,14 +2377,17 @@ window.__ModuleLoader__.load({
         const apply = (card, kind, data) => {
           const relationships = Array.isArray(data?.relationships) ? data.relationships : []
           const tasks = Array.isArray(data?.tasks) ? data.tasks : []
+          const datasets = Array.isArray(data?.datasets) ? data.datasets : []
           const text = kind === 'collabSupervisorTasks'
             ? `${tasks.filter(task => task.status === 'open').length}/${tasks.length}`
-            : String(relationships.filter(relationship => relationship.offer === true).length)
+            : kind === 'collabSupervisorData'
+              ? `${datasets.filter(dataset => dataset.status !== 'deprecated').length}/${datasets.length}`
+              : String(relationships.filter(relationship => relationship.offer === true).length)
           card.setAttribute('data-collab-count', text)
         }
         const refresh = () => {
           if (!alive) return
-          const cards = document.querySelectorAll('[data-sidebar-right-guide-entry="collabSupervisorTasks"], [data-sidebar-right-guide-entry="collabSupervisorWorkers"]')
+          const cards = document.querySelectorAll('[data-sidebar-right-guide-entry="collabSupervisorTasks"], [data-sidebar-right-guide-entry="collabSupervisorWorkers"], [data-sidebar-right-guide-entry="collabSupervisorData"]')
           for (const card of cards) {
             const kind = card.getAttribute('data-sidebar-right-guide-entry')
             const sessionId = card.closest('[data-sidebar-right-session]')?.getAttribute('data-sidebar-right-session')
