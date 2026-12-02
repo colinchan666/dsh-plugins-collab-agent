@@ -19,6 +19,18 @@ test('datasets are named by a semantic slug and keep a data spec', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
+test('hidden control directories are never listed as datasets', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'visible-panel', owner: 'session-sup' })
+    const hidden = path.join(root, 'data', '.supervisors')
+    fs.mkdirSync(hidden, { recursive: true })
+    fs.writeFileSync(path.join(hidden, 'data.json'), '{"datasetName":".supervisors"}')
+    assert.deepEqual(store.list().map(item => item.datasetName), ['visible-panel'])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
 test('datasets are listed only for their owner', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
   try {

@@ -1375,17 +1375,17 @@ export function apply(ctx, config = {}) {
     }
     if (op === 'dataTree') {
       if (!supervisor) throw new Error('not a supervisor session')
-      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
-      const root = dataStore.datasetDir(String(args.datasetName))
-      const entries = []
-      const walk = (dir, prefix) => {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-          const relative = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`
-          if (entry.isDirectory()) { entries.push({ path: relative, type: 'dir' }); walk(path.join(dir, entry.name), relative) }
-          else entries.push({ path: relative, type: 'file', bytes: fs.statSync(path.join(dir, entry.name)).size })
-        }
-      }
-      if (fs.existsSync(root)) walk(root, '')
+      const datasetName = String(args?.datasetName)
+      const metadata = dataStore.read(datasetName)
+      if (metadata?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      // Only expose the viewable metadata files and the version directory skeleton;
+      // never walk into version directories to list large data payloads.
+      const entries = [
+        { path: 'data.json', type: 'file' },
+        { path: 'data_spec.md', type: 'file' },
+        { path: 'versions', type: 'dir' },
+        ...(metadata?.versions ?? []).map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
+      ]
       return { entries }
     }
     if (op === 'dataFile') {
@@ -1395,7 +1395,12 @@ export function apply(ctx, config = {}) {
       if (relative !== 'data.json' && relative !== 'data_spec.md') throw new Error('only data.json and data_spec.md can be viewed')
       const file = path.join(dataStore.datasetDir(String(args.datasetName)), relative)
       if (!fs.existsSync(file)) throw new Error('file does not exist')
-      return { path: relative, content: fs.readFileSync(file, 'utf8') }
+      const raw = fs.readFileSync(file, 'utf8')
+      let content = raw
+      if (relative === 'data.json') {
+        try { content = JSON.stringify(JSON.parse(raw), null, 2) } catch { /* keep raw */ }
+      }
+      return { path: relative, content }
     }
     if (op === 'dataCreate') {
       if (!supervisor) throw new Error('not a supervisor session')

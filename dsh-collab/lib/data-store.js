@@ -37,7 +37,10 @@ export class DataStore {
   list() {
     let entries
     try { entries = fs.readdirSync(this.root, { withFileTypes: true }) } catch { return [] }
-    return entries.filter(entry => entry.isDirectory()).map(entry => this.read(entry.name)).filter(Boolean)
+    return entries
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(entry => this.read(entry.name))
+      .filter(Boolean)
   }
   listOwned(supervisor) { return this.list().filter(dataset => dataset.owner === supervisor) }
   create({ name, displayName, description = '', owner, freshDate = null }) {
