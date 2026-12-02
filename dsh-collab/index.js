@@ -1308,6 +1308,34 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
+    if (op === 'dataList') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { datasets: dataStore.listForSession(sessionId, { supervisor: true }) }
+    }
+    if (op === 'dataCreate') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { dataset: dataStore.create({ ...args, owner: sessionId }) }
+    }
+    if (op === 'dataGrant') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: args?.revoke === true ? dataStore.revoke(String(args.datasetName), String(args.sessionId)) : dataStore.grant(String(args.datasetName), String(args.sessionId), { read: args?.read !== false, write: args?.write === true }) }
+    }
+    if (op === 'dataPublish') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: sessionId, freshDate: args?.freshDate }) }
+    }
+    if (op === 'dataMarkAudited') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.markAudited(String(args.datasetName), args?.version) }
+    }
+    if (op === 'dataDeprecate') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') }
+    }
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')
       return { conflict: conflicts.resolve(String(args?.id ?? ''), String(args?.decision ?? ''), sessionId, args?.note) }
