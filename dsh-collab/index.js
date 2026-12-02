@@ -833,6 +833,16 @@ export function apply(ctx, config = {}) {
     return requireSelf(exec)
   }
 
+  // Auditors accept/complete their audit subtasks too, so task execution tools
+  // must accept either role while worker-only tools keep using requireWorker.
+  const isManagedExecutor = (sessionId) => isManagedWorker(sessionId) || relationships.hasAuditOffer(sessionId)
+
+  const requireExecutor = (exec) => {
+    const sessionId = exec?.agent?.id
+    if (!isManagedExecutor(sessionId)) throw new Error('this tool is available only to a registered worker or auditor session')
+    return requireSelf(exec)
+  }
+
   /** Stable short digest of one capability description. */
   const capabilityVersionOf = (name, description) => crypto
     .createHash('sha256')
@@ -970,7 +980,7 @@ export function apply(ctx, config = {}) {
   const taskTools = createTaskTools({
     ctx, tasks, relationships, auth, registry, requests, audit, deliveryRoot, deliveryDirFor,
     sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
-    effectiveCapability, isSupervisorSession, isManagedWorker, requireSupervisor, requireWorker,
+    effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
     requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
   })
@@ -1138,6 +1148,7 @@ export function apply(ctx, config = {}) {
         const live = liveCapability(worker)
         const override = payload?.override === true ? (payload?.capability ?? null) : undefined
         const offer = payload?.offer !== false
+        const role = payload?.role === 'auditor' ? 'auditor' : 'worker'
         try {
           const relationship = relationships.upsert({
             supervisor,
@@ -1145,6 +1156,7 @@ export function apply(ctx, config = {}) {
             capabilityOverride: override,
             capabilityVersion: live?.version,
             offer,
+            role,
             createdBy: 'human',
           })
           auth.authorize(supervisor, worker, 'relationship')

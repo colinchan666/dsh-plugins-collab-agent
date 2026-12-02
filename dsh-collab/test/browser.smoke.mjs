@@ -279,19 +279,23 @@ test('real browser: collab entry, menu, and authorization page', async t => {
   assert.ok(authButtons.some(text => text.startsWith('已授权会话对')))
   assert.ok(authButtons.some(text => text.startsWith('协同会话')))
   assert.ok(authButtons.includes('刷新'))
-  const clickedTab = await browser.evaluate(`(() => {
-    const button = Array.from(document.querySelectorAll('button'))
-      .find(element => element.textContent.trim().startsWith('协同会话 ('))
-    if (button === undefined) return false
-    button.click()
-    return true
-  })()`)
-  assert.equal(clickedTab, true)
-  await waitFor(browser.evaluate, "document.body.innerText.includes('勾选两个会话')")
-  const authPresets = await browser.evaluate(`Array.from(document.querySelectorAll('[data-collab-preset]'))
-    .map(element => element.getAttribute('data-collab-preset'))`)
-  assert.ok(authPresets.length > 0, 'authorization page has no collaboration rows')
-  assert.equal(authPresets.every(preset => preset === 'collab' || preset === 'supervisor'), true)
+  // A fresh isolated profile has no collaboration sessions yet, so the
+  // pre-populated authorization rows only exist on a real profile.
+  if (process.env.DSH_BROWSER_ISOLATED !== '1') {
+    const clickedTab = await browser.evaluate(`(() => {
+      const button = Array.from(document.querySelectorAll('button'))
+        .find(element => element.textContent.trim().startsWith('协同会话 ('))
+      if (button === undefined) return false
+      button.click()
+      return true
+    })()`)
+    assert.equal(clickedTab, true)
+    await waitFor(browser.evaluate, "document.body.innerText.includes('勾选两个会话')")
+    const authPresets = await browser.evaluate(`Array.from(document.querySelectorAll('[data-collab-preset]'))
+      .map(element => element.getAttribute('data-collab-preset'))`)
+    assert.ok(authPresets.length > 0, 'authorization page has no collaboration rows')
+    assert.equal(authPresets.every(preset => preset === 'collab' || preset === 'supervisor'), true)
+  }
 
   if (process.env.DSH_BROWSER_CREATE_SUPERVISOR === '1') {
     await browser.evaluate("document.querySelector('.dsh-collab-new-button').click()")
@@ -375,7 +379,6 @@ test('real browser: collab entry, menu, and authorization page', async t => {
       assert.equal(openedTaskAfterSwitch, true)
       await waitFor(browser.evaluate, `document.querySelector('.dsh-collab-board-tab-title') !== null`, 10_000)
     }
-
   }
 
   const exceptions = browser.events
@@ -477,8 +480,138 @@ test('real browser: supervisor tabs seed when the right sidebar opens', async t 
     .filter(Boolean)`)
   assert.ok(tabs.some(text => text.includes('任务')), `tabs: ${tabs.join(', ')}`)
   assert.ok(tabs.some(text => text.includes('注册')), `tabs: ${tabs.join(', ')}`)
+  assert.ok(tabs.some(text => text.includes('共享')), `tabs: ${tabs.join(', ')}`)
   const exceptions = browser.events
     .filter(event => event.method === 'Runtime.exceptionThrown')
     .map(event => event.params?.exceptionDetails?.text ?? 'unknown exception')
+  assert.deepEqual(exceptions, [])
+})
+
+test('real browser: shared data page creates and inspects a dataset', async t => {
+  if (!ENABLED) {
+    t.skip('set DSH_BROWSER_TEST=1 to run the browser smoke test')
+    return
+  }
+  if (process.env.DSH_BROWSER_CREATE_SUPERVISOR !== '1') {
+    t.skip('set DSH_BROWSER_CREATE_SUPERVISOR=1 to run the shared-data test')
+    return
+  }
+  if (process.env.DSH_BROWSER_ISOLATED === '1') {
+    t.skip('the shared-data page test needs a real profile with a valid session title')
+    return
+  }
+  if (WEB_URL === undefined || CHROME === undefined) {
+    t.skip('DSH_WEB_URL or Chrome is missing')
+    return
+  }
+  const secret = browserSecret()
+  if (secret === undefined) {
+    t.skip('the local DSH browser-session credential is not readable')
+    return
+  }
+
+  const port = await freePort()
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-browser-'))
+  const chrome = spawn(CHROME, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${port}`,
+    'about:blank',
+  ], { stdio: 'ignore' })
+  t.after(() => {
+    try { chrome.kill('SIGKILL') } catch { /* already gone */ }
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  })
+
+  await waitForHttp(port)
+  const target = await pageTarget(port)
+  const browser = await connect(target.webSocketDebuggerUrl)
+  t.after(() => browser.socket.close())
+
+  await browser.send('Network.enable')
+  await browser.send('Page.enable')
+  await browser.send('Runtime.enable')
+  await browser.send('Log.enable')
+  const cookie = browserCookie(WEB_URL, secret)
+  const cookieResult = await browser.send('Network.setCookie', { ...cookie, url: WEB_URL, path: '/', httpOnly: true, sameSite: 'Strict' })
+  assert.equal(cookieResult.result?.success, true)
+  await browser.send('Page.navigate', { url: WEB_URL })
+  await new Promise(resolve => setTimeout(resolve, 3000))
+
+  await browser.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find(element => element.getAttribute('aria-label') === '打开侧边栏')
+    if (button !== undefined) button.click()
+  })()`)
+  await waitFor(browser.evaluate, "document.querySelector('.dsh-collab-new-button') !== null", 15_000)
+  await browser.evaluate("document.querySelector('.dsh-collab-new-button').click()")
+  await waitFor(browser.evaluate, "document.querySelector('[role=\"menuitem\"]') !== null")
+  await browser.evaluate(`(() => {
+    const item = Array.from(document.querySelectorAll('[role="menuitem"]'))
+      .find(element => element.textContent.includes('超级会话'))
+    if (item !== undefined) item.click()
+  })()`)
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  await browser.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find(element => element.getAttribute('aria-label') === '打开右侧边栏')
+    if (button !== undefined) button.click()
+  })()`)
+  await waitFor(browser.evaluate, "document.body.innerText.includes('任务列表')", 10_000)
+
+  const openedDataTab = await browser.evaluate(`(() => {
+    const card = document.querySelector('[data-sidebar-right-guide-entry="collabSupervisorData"]')
+    if (card === null) return false
+    card.click()
+    return true
+  })()`)
+  assert.equal(openedDataTab, true)
+  await waitFor(browser.evaluate, "document.body.innerText.includes('数据角色配置')", 10_000)
+  const dataSelects = await browser.evaluate("document.querySelectorAll('.dsh-collab-data-select').length")
+  assert.ok(dataSelects >= 2, `data selects: ${dataSelects}`)
+
+  const datasetName = `e2e-panel-${Date.now()}`
+  const createdDataset = await browser.evaluate(`(() => {
+    const input = document.querySelector('.dsh-collab-board-input')
+    if (input === null) return false
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, ${JSON.stringify(datasetName)})
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === '创建数据集')
+    if (button === undefined) return false
+    button.click()
+    return true
+  })()`)
+  assert.equal(createdDataset, true)
+  await waitFor(browser.evaluate, `document.body.innerText.includes(${JSON.stringify(datasetName)})`, 10_000)
+
+  const openedManage = await browser.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.includes('管理'))
+    if (button === undefined) return false
+    button.click()
+    return true
+  })()`)
+  assert.equal(openedManage, true)
+  await waitFor(browser.evaluate, "document.body.innerText.includes('data_spec.md')", 10_000)
+
+  const viewedJson = await browser.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === 'data.json')
+    if (button === undefined) return false
+    button.click()
+    return true
+  })()`)
+  assert.equal(viewedJson, true)
+  const expectedJson = `"datasetName": "${datasetName}"`
+  await waitFor(browser.evaluate, `document.body.innerText.includes(${JSON.stringify(expectedJson)})`, 10_000)
+
+  const exceptions = browser.events
+    .filter(event => event.method === 'Runtime.exceptionThrown')
+    .map(event => JSON.stringify(event.params?.exceptionDetails ?? {}))
   assert.deepEqual(exceptions, [])
 })
