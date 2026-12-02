@@ -79,6 +79,11 @@ window.__ModuleLoader__.load({
       'data.create': '创建数据集',
       'data.empty': '还没有数据集。',
       'data.deprecate': '废弃',
+      'data.manage': '管理',
+      'data.publish': '发布',
+      'data.markAudited': '标记已审计',
+      'data.grant': '授权读取',
+      'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
       'panel.oneSided': '单方已授权',
@@ -229,6 +234,11 @@ window.__ModuleLoader__.load({
       'data.create': 'Create dataset',
       'data.empty': 'No datasets yet.',
       'data.deprecate': 'Deprecate',
+      'data.manage': 'Manage',
+      'data.publish': 'Publish',
+      'data.markAudited': 'Mark audited',
+      'data.grant': 'Grant read',
+      'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
       'panel.oneSided': 'One-sided',
@@ -1764,6 +1774,9 @@ window.__ModuleLoader__.load({
       const [datasets, setDatasets] = React.useState([])
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
+      const [selectedName, setSelectedName] = React.useState(null)
+      const [version, setVersion] = React.useState('v1')
+      const [grantSession, setGrantSession] = React.useState('')
       const invoke = async (operation, args) => {
         const raw = await props.dataPanel(sessionId, operation, args)
         const value = typeof raw === 'string' ? JSON.parse(raw) : raw
@@ -1782,6 +1795,18 @@ window.__ModuleLoader__.load({
       const deprecate = async datasetName => {
         try { await invoke('dataDeprecate', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
+      const grant = async () => {
+        if (selectedName === null || grantSession.trim().length === 0) return
+        try { await invoke('dataGrant', { datasetName: selectedName, sessionId: grantSession.trim(), read: true, write: false }); setGrantSession(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const publish = async () => {
+        if (selectedName === null || version.trim().length === 0) return
+        try { await invoke('dataPublish', { datasetName: selectedName, version: version.trim() }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const markAudited = async () => {
+        if (selectedName === null) return
+        try { await invoke('dataMarkAudited', { datasetName: selectedName, version: version.trim() }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-auth' }, h('p', { className: 'dsh-collab-auth-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
         ? h('p', { className: 'dsh-collab-auth-muted' }, t('data.empty'))
@@ -1790,6 +1815,7 @@ window.__ModuleLoader__.load({
             h('code', { className: 'dsh-collab-auth-id' }, dataset.datasetName),
             h('span', { className: 'dsh-collab-auth-badge' }, dataset.status),
             h('span', { className: 'dsh-collab-auth-badge' }, dataset.fresh_date ?? '-'),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => setSelectedName(dataset.datasetName) }, t('data.manage')),
             dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
       return h('div', { className: 'dsh-collab-auth' },
         h('div', { className: 'dsh-collab-auth-head' },
@@ -1800,7 +1826,14 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-collab-auth-actions' },
             h('input', { className: 'dsh-collab-cap-search', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
             h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
-          rows))
+          rows,
+          selectedName === null ? null : h('div', { className: 'dsh-collab-auth-actions' },
+            h('code', { className: 'dsh-collab-auth-id' }, selectedName),
+            h('input', { className: 'dsh-collab-cap-search', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void publish() } }, t('data.publish')),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void markAudited() } }, t('data.markAudited')),
+            h('input', { className: 'dsh-collab-cap-search', value: grantSession, placeholder: t('data.sessionPlaceholder'), onChange: event => setGrantSession(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant() } }, t('data.grant')))))
     }
 
     function SupervisorBoardTab(props) {
