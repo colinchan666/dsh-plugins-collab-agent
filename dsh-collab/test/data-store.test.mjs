@@ -16,6 +16,7 @@ test('datasets are named by a semantic slug and keep a data spec', () => {
     assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data.json')))
     assert.ok(fs.existsSync(path.join(root, 'data', 'us-equity-daily-panel', 'data_spec.md')))
     assert.throws(() => store.create({ name: 'US Equity Panel', owner: 'session-sup' }), /slug/u)
+    assert.throws(() => store.create({ name: 'a'.repeat(64), owner: 'session-sup' }), /at most 63 characters/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 

@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { withFileLock, readJson, writeJson, mkdirp } from './layout.js'
 
-const NAME = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const NAME = /^[a-z0-9][a-z0-9._-]*$/
+const NAME_MAX = 63
 const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
@@ -98,6 +99,7 @@ export class DataStore {
   create({ name, displayName, description = '', owner, freshDate = null }) {
     const datasetName = normalizeName(name)
     if (!NAME.test(datasetName)) throw new Error('datasetName must be a lowercase semantic slug')
+    if (datasetName.length > NAME_MAX) throw new Error(`dataset name must be at most ${NAME_MAX} characters (including the prefix)`)
     return withFileLock(this.metadataPath(datasetName), () => {
       if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
       const dir = this.datasetDir(datasetName)
