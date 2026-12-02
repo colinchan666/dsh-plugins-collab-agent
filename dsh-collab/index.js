@@ -1235,12 +1235,12 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'collab_data_path',
     description: 'Resolve a readable shared dataset version path.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, staging: { type: 'boolean' } }, required: ['datasetName'], additionalProperties: false },
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
       const version = typeof args?.version === 'string' ? args.version : undefined
-      const dir = args?.staging === true ? dataStore.pathForWrite(datasetName, exec.agent.id) : dataStore.pathFor(datasetName, exec.agent.id, version)
+      const dir = dataStore.pathFor(datasetName, exec.agent.id, version)
       if (dir === undefined) throw new Error('dataset is not readable by this session')
       bindDeliverySandbox(exec.agent.id, dir, dataStore.canWrite(datasetName, exec.agent.id))
       return JSON.stringify({ datasetName, path: dir, read: true, write: dataStore.canWrite(datasetName, exec.agent.id) })
@@ -1265,41 +1265,6 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ dataset: dataStore.create({ ...args, owner: exec.agent.id }) }),
   })
-  ctx.tools.register({
-    name: 'collab_data_grant',
-    description: 'Grant or revoke shared dataset access.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, sessionId: { type: 'string' }, read: { type: 'boolean' }, write: { type: 'boolean' }, revoke: { type: 'boolean' } }, required: ['datasetName', 'sessionId'], additionalProperties: false },
-    output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => {
-      const metadata = registry.get(String(args.datasetName))
-      if (dataStore.read(String(args.datasetName))?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: args?.revoke === true ? dataStore.revoke(String(args.datasetName), String(args.sessionId)) : dataStore.grant(String(args.datasetName), String(args.sessionId), { read: args?.read !== false, write: args?.write === true }) })
-    },
-  })
-  ctx.tools.register({
-    name: 'collab_data_publish',
-    description: 'Publish a dataset version.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, freshDate: { type: 'string' }, fromSession: { type: 'string' } }, required: ['datasetName', 'version'], additionalProperties: false },
-    output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => {
-      if (dataStore.read(String(args.datasetName))?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.publish(String(args.datasetName), String(args.version), { createdBy: exec.agent.id, fromSession: args?.fromSession, freshDate: args?.freshDate }) })
-    },
-  })
-  ctx.tools.register({
-    name: 'collab_data_mark_audited',
-    description: 'Mark a dataset version audited.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
-    output: TEXT_OUTPUT,
-    when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => {
-      if (dataStore.read(String(args.datasetName))?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.markAudited(String(args.datasetName), args?.version) })
-    },
-  })
-
   ctx.tools.register({
     name: 'collab_data_set_writer',
     description: 'Set the single shared-data writer for this supervisor.',
