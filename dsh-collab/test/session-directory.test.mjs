@@ -18,7 +18,7 @@ test('the session directory is the single metadata projection', () => {
     agents: { get: () => undefined },
   })
   assert.deepEqual(directory.get('session-a'), {
-    sessionId: 'session-a', title: null, preset: null, metadataReady: false, archived: false, online: false, workspace: null,
+    sessionId: 'session-a', title: null, preset: null, metadataReady: false, archived: false, online: false, missing: false, workspace: null,
   })
   assert.equal(directory.get('session-b').title, 'live-session-b')
   assert.equal(directory.getMany(['session-a', 'session-missing']).size, 1)
@@ -101,4 +101,54 @@ test('the directory prunes non-collaboration entries in one batch', async () => 
   assert.deepEqual(batches, [['ignore', ['session-a']], ['remove', ['session-a']]])
   assert.equal(entries.has('session-a'), false)
   assert.equal(entries.has('session-b'), true)
+})
+
+test('the directory marks entries missing when the persisted session corpus lacks them', async () => {
+  const entries = new Map([
+    ['session-a', { sessionId: 'session-a' }],
+    ['session-b', { sessionId: 'session-b' }],
+  ])
+  const batches = []
+  const registry = {
+    get: id => entries.get(id),
+    list: () => [...entries.values()],
+    ignoreMany: ids => batches.push(['ignore', ids]),
+    removeMany: ids => { batches.push(['remove', ids]); for (const id of ids) entries.delete(id) },
+  }
+  const directory = createSessionDirectory({
+    registry,
+    sessions: { get: () => undefined },
+    sessionTitle: { get: () => undefined },
+    sessionQuery: { readTitle: async () => undefined, inspectSession: async (id, read) => read({ id }) },
+    listSessions: async () => [{ header: { id: 'session-b' } }],
+    agentPresets: { presetForSession: () => 'collab' },
+    agents: { get: () => undefined },
+  })
+  await directory.hydrate()
+  assert.equal(directory.get('session-a').missing, true)
+  assert.equal(directory.get('session-b').missing, false)
+  assert.equal(directory.prune(), 1)
+  assert.deepEqual(batches, [['ignore', ['session-a']], ['remove', ['session-a']]])
+})
+
+test('live sessions are never marked missing', async () => {
+  const entries = new Map([['session-a', { sessionId: 'session-a' }]])
+  const registry = {
+    get: id => entries.get(id),
+    list: () => [...entries.values()],
+    ignoreMany: () => {},
+    removeMany: () => {},
+  }
+  const directory = createSessionDirectory({
+    registry,
+    sessions: { get: () => undefined },
+    sessionTitle: { get: () => undefined },
+    sessionQuery: { readTitle: async () => undefined, inspectSession: async (id, read) => read({ id }) },
+    listSessions: async () => [],
+    agentPresets: { presetForSession: () => 'collab' },
+    agents: { get: id => id === 'session-a' ? {} : undefined },
+  })
+  await directory.hydrate()
+  assert.equal(directory.get('session-a').missing, false)
+  assert.equal(directory.prune(), 0)
 })
