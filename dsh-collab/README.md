@@ -246,6 +246,27 @@ declare the `session` resource, while `list` remains a global owner-only read.
 The owner check is kept as the current policy, so resource metadata cannot
 silently broaden access.
 
+## Shared datasets
+
+Supervisors can create versioned shared datasets under:
+
+```text
+<sharedRoot>/data/<datasetName>/
+  data.json
+  data_spec.md
+  versions/
+  staging/<sessionId>/
+```
+
+`datasetName` is a lowercase semantic slug. `displayName` is the human label.
+Each dataset records status (`pending_audit`, `audited`, `deprecated`),
+`fresh_date`, versions, and read/write grants.
+
+Workers and auditors use `collab_data_list` / `collab_data_path`; supervisors
+create, grant, publish, audit and deprecate datasets with the `collab_data_*`
+tools or the Shared data page. Access is enforced by the collaboration guard:
+owner, read grant, write grant, or `visibility=global`.
+
 ## Audit role and audit subtasks
 
 A supervisor may register a collaboration session with one role:
