@@ -72,6 +72,13 @@ window.__ModuleLoader__.load({
       'panel.sessionsTab': '协同会话',
       'panel.sessions': '协同会话',
       'panel.emptyPairs': '还没有双方都授权的会话对。',
+      'data.title': '共享数据',
+      'data.desc': '管理 supervisor 拥有的共享数据集。',
+      'data.supervisorOnly': '只有 supervisor 会话可以管理共享数据。',
+      'data.namePlaceholder': 'dataset-name',
+      'data.create': '创建数据集',
+      'data.empty': '还没有数据集。',
+      'data.deprecate': '废弃',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
       'panel.oneSided': '单方已授权',
@@ -215,6 +222,13 @@ window.__ModuleLoader__.load({
       'panel.sessionsTab': 'Collab sessions',
       'panel.sessions': 'Collab sessions',
       'panel.emptyPairs': 'No pair has both sides authorized yet.',
+      'data.title': 'Shared data',
+      'data.desc': 'Manage datasets owned by this supervisor.',
+      'data.supervisorOnly': 'Only a supervisor session can manage shared data.',
+      'data.namePlaceholder': 'dataset-name',
+      'data.create': 'Create dataset',
+      'data.empty': 'No datasets yet.',
+      'data.deprecate': 'Deprecate',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
       'panel.oneSided': 'One-sided',
@@ -1739,6 +1753,56 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-collab-offer-item-desc' }, t('board.offerAuditorDesc')))) : null)
     }
 
+    function CollabDataPanel(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessions = props.useSessions(selectSnapshot)
+      const all = Object.values(sessions?.byId ?? {})
+      const main = all.find(summary => (summary.retainedBy?.mainView ?? 0) > 0)
+      const supervisor = (main?.projectionValues?.agentPreset === 'supervisor' ? main : undefined)
+        ?? all.find(summary => (summary.projectionValues ?? sessions?.projectionsBySession?.[summary.id]?.values)?.agentPreset === 'supervisor')
+      const sessionId = supervisor?.id
+      const [datasets, setDatasets] = React.useState([])
+      const [name, setName] = React.useState('')
+      const [error, setError] = React.useState(null)
+      const invoke = async (operation, args) => {
+        const raw = await props.dataPanel(sessionId, operation, args)
+        const value = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (value?.ok === false) throw new Error(value.error?.message ?? 'operation failed')
+        return value?.value ?? value
+      }
+      const load = async () => {
+        if (sessionId === undefined) return
+        try { const value = await invoke('dataList', {}); setDatasets(value.datasets ?? []) } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      React.useEffect(() => { void load() }, [sessionId])
+      const create = async () => {
+        if (name.trim().length === 0) return
+        try { await invoke('dataCreate', { name: name.trim() }); setName(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const deprecate = async datasetName => {
+        try { await invoke('dataDeprecate', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      if (sessionId === undefined) return h('div', { className: 'dsh-collab-auth' }, h('p', { className: 'dsh-collab-auth-muted' }, t('data.supervisorOnly')))
+      const rows = datasets.length === 0
+        ? h('p', { className: 'dsh-collab-auth-muted' }, t('data.empty'))
+        : datasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-auth-row' },
+            h('span', { className: 'dsh-collab-auth-title-cell' }, dataset.displayName ?? dataset.datasetName),
+            h('code', { className: 'dsh-collab-auth-id' }, dataset.datasetName),
+            h('span', { className: 'dsh-collab-auth-badge' }, dataset.status),
+            h('span', { className: 'dsh-collab-auth-badge' }, dataset.fresh_date ?? '-'),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
+      return h('div', { className: 'dsh-collab-auth' },
+        h('div', { className: 'dsh-collab-auth-head' },
+          h('h1', { className: 'dsh-collab-auth-title' }, t('data.title')),
+          h('p', { className: 'dsh-collab-auth-desc' }, t('data.desc'))),
+        error === null ? null : h('p', { className: 'dsh-collab-auth-error', role: 'alert' }, error),
+        h('section', { className: 'dsh-collab-auth-card' },
+          h('div', { className: 'dsh-collab-auth-actions' },
+            h('input', { className: 'dsh-collab-cap-search', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
+          rows))
+    }
+
     function SupervisorBoardTab(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const mode = props.mode === 'workers' ? 'workers' : 'tasks'
@@ -2418,6 +2482,20 @@ window.__ModuleLoader__.load({
           name: 'shell.overlay',
           id: 'collab-copy-session-styles',
         }, CollabCopySessionStyles))
+
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: 'collab-data',
+          order: 21,
+          label: () => ctx.locale.bind(NS)('data.title'),
+        }, () => null))
+
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: 'collab-data',
+          locale: NS,
+          inject: () => ({ dataPanel: callPanel }),
+        }, CollabDataPanel))
 
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
