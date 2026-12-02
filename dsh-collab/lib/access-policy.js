@@ -35,6 +35,7 @@ export function createAccessPolicy({
     const config = dataStore.supervisorConfig(dataset.owner)
     if (write === true) return config.writerSessionId === sessionId
     if (config.writerSessionId === sessionId || config.auditorSessionId === sessionId) return true
+    if (relative[1] !== 'versions' || relative[2] !== dataset.currentVersion) return false
     return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
   }
   const deliveryAccessFor = (candidate, write) => {

@@ -81,7 +81,7 @@ export class DataStore {
     try { entries = fs.readdirSync(this.root, { withFileTypes: true }) } catch { return [] }
     return entries.filter(entry => entry.isDirectory()).map(entry => this.read(entry.name)).filter(Boolean)
   }
-  create({ name, displayName, description = '', owner, visibility = 'private', freshDate = null, status = 'pending_audit' }) {
+  create({ name, displayName, description = '', owner, freshDate = null, status = 'pending_audit' }) {
     const datasetName = normalizeName(name)
     if (!NAME.test(datasetName)) throw new Error('datasetName must be a lowercase semantic slug')
     if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
@@ -92,7 +92,7 @@ export class DataStore {
     fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
     const metadata = {
       version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
-      owner, visibility, status, fresh_date: freshDate, currentVersion: null,
+      owner, status, fresh_date: freshDate, currentVersion: null,
       createdAt: Date.now(), updatedAt: Date.now(), versions: [], grants: [],
     }
     writeJson(this.metadataPath(datasetName), metadata)

@@ -42,7 +42,8 @@ test('the access policy enforces dataset owner, writer, auditor and offers', () 
       read: name => name === 'panel' ? {
         datasetName: 'panel',
         owner: 'session-owner',
-      } : name === 'public' ? { datasetName: 'public', owner: 'session-owner' } : undefined,
+        currentVersion: 'v1',
+      } : name === 'public' ? { datasetName: 'public', owner: 'session-owner', currentVersion: 'v1' } : undefined,
       supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
     }
     const policy = (sessionId) => createAccessPolicy({

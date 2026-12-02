@@ -1268,7 +1268,7 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'collab_data_create',
     description: 'Create a supervisor-owned shared dataset.',
-    parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' }, visibility: { type: 'string', enum: ['private', 'team', 'global'] } }, required: ['name'], additionalProperties: false },
+    parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ dataset: dataStore.create({ ...args, owner: exec.agent.id }) }),
