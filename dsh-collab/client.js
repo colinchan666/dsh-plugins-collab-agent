@@ -1821,36 +1821,38 @@ window.__ModuleLoader__.load({
         if (selectedName === null) return
         try { await invoke('dataMarkAudited', { datasetName: selectedName, version: version.trim() }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      if (sessionId === undefined) return h('div', { className: 'dsh-collab-auth' }, h('p', { className: 'dsh-collab-auth-muted' }, t('data.supervisorOnly')))
+      if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
-        ? h('p', { className: 'dsh-collab-auth-muted' }, t('data.empty'))
-        : datasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-auth-row' },
-            h('span', { className: 'dsh-collab-auth-title-cell' }, dataset.displayName ?? dataset.datasetName),
-            h('code', { className: 'dsh-collab-auth-id' }, dataset.datasetName),
-            h('span', { className: 'dsh-collab-auth-badge' }, dataset.status),
-            h('span', { className: 'dsh-collab-auth-badge' }, dataset.fresh_date ?? '-'),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => setSelectedName(dataset.datasetName) }, t('data.manage')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
-      return h('div', { className: 'dsh-collab-auth' },
-        h('div', { className: 'dsh-collab-auth-head' },
-          h('h1', { className: 'dsh-collab-auth-title' }, t('data.title')),
-          h('p', { className: 'dsh-collab-auth-desc' }, t('data.desc'))),
-        error === null ? null : h('p', { className: 'dsh-collab-auth-error', role: 'alert' }, error),
-        h('section', { className: 'dsh-collab-auth-card' },
-          h('div', { className: 'dsh-collab-auth-actions' },
+        ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
+        : datasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-board-row' },
+            h('span', { className: 'dsh-collab-board-row-main' }, dataset.displayName ?? dataset.datasetName),
+            h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
+            h('span', { className: 'dsh-collab-board-status' }, dataset.status),
+            h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ?? '-'),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setSelectedName(dataset.datasetName) }, t('data.manage')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
+      return h('div', { className: 'dsh-collab-board' },
+        h('style', null, BOARD_CSS),
+        h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
+        error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
+        h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.desc'))),
+          h('div', { className: 'dsh-collab-board-actions' },
             h('input', { className: 'dsh-collab-cap-search', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
-          rows,
-          selectedName === null ? null : h('div', { className: 'dsh-collab-auth-actions' },
-            h('code', { className: 'dsh-collab-auth-id' }, selectedName),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
+          rows),
+        selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, selectedName)),
+          h('div', { className: 'dsh-collab-board-actions' },
             h('input', { className: 'dsh-collab-cap-search', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void viewSpec() } }, t('data.spec')),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void publish() } }, t('data.publish')),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void markAudited() } }, t('data.markAudited')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void viewSpec() } }, t('data.spec')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void publish() } }, t('data.publish')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void markAudited() } }, t('data.markAudited'))),
+          h('div', { className: 'dsh-collab-board-actions' },
             h('input', { className: 'dsh-collab-cap-search', value: grantSession, placeholder: t('data.sessionPlaceholder'), onChange: event => setGrantSession(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant(false, false) } }, t('data.grant')),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant(true, false) } }, t('data.grantWrite')),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', 'data-danger': 'true', onClick: () => { void grant(false, true) } }, t('data.revoke'))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(false, false) } }, t('data.grant')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void grant(true, false) } }, t('data.grantWrite')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void grant(false, true) } }, t('data.revoke'))),
           spec === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, spec)))
     }
 
