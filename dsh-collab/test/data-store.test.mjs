@@ -47,6 +47,7 @@ test('a supervisor-level writer publishes directly when no auditor exists', () =
   try {
     const store = new DataStore(path.join(root, 'data'))
     store.create({ name: 'writer-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
     store.setWriter('session-sup', 'session-writer')
     const dir = store.beginWrite('session-sup', 'writer-panel', 'session-writer')
     fs.writeFileSync(path.join(dir, 'x.csv'), 'x')
@@ -61,6 +62,7 @@ test('only the designated writer can begin and submit a version', () => {
   try {
     const store = new DataStore(path.join(root, 'data'))
     store.create({ name: 'writer-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
     store.setWriter('session-sup', 'session-writer')
     assert.throws(() => store.beginWrite('session-sup', 'writer-panel', 'session-intruder'), /designated data writer/u)
     assert.throws(() => store.submitWrite('session-sup', 'writer-panel', 'session-intruder'), /designated data writer/u)
@@ -72,6 +74,7 @@ test('an auditor approves a pending version into current', () => {
   try {
     const store = new DataStore(path.join(root, 'data'))
     store.create({ name: 'audit-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
     store.setWriter('session-sup', 'session-writer')
     store.setAuditor('session-sup', 'session-auditor')
     const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
@@ -89,6 +92,7 @@ test('rejected versions are terminal and the next write starts from current', ()
   try {
     const store = new DataStore(path.join(root, 'data'))
     store.create({ name: 'audit-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
     store.setWriter('session-sup', 'session-writer')
     store.setAuditor('session-sup', 'session-auditor')
     const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
@@ -107,6 +111,7 @@ test('a writer resumes a draft but cannot reopen a pending audit', () => {
   try {
     const store = new DataStore(path.join(root, 'data'))
     store.create({ name: 'resume-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
     store.setWriter('session-sup', 'session-writer')
     store.setAuditor('session-sup', 'session-auditor')
     const draft = store.beginWrite('session-sup', 'resume-panel', 'session-writer')

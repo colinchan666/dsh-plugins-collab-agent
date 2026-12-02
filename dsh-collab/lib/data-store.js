@@ -4,19 +4,54 @@ import path from 'node:path'
 import { withFileLock, readJson, writeJson, mkdirp } from './layout.js'
 
 const NAME = /^[a-z0-9][a-z0-9._-]{1,63}$/
+const PREFIX = /^[a-z0-9][a-z0-9._-]{0,31}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
+const normalizePrefix = prefix => {
+  const value = String(prefix ?? '').trim().toLowerCase()
+  if (value.length === 0) return undefined
+  if (!PREFIX.test(value)) return undefined
+  return /[.-]$/.test(value) ? value : `${value}-`
+}
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
   supervisorPath(supervisor) { return path.join(this.root, '.supervisors', `${supervisor}.json`) }
   supervisorConfig(supervisor) {
     const config = readJson(this.supervisorPath(supervisor))
-    return config === undefined ? { supervisor, writerSessionId: null, auditorSessionId: null } : config
+    return config === undefined
+      ? { supervisor, datasetPrefix: null, writerSessionId: null, auditorSessionId: null }
+      : { datasetPrefix: null, writerSessionId: null, auditorSessionId: null, ...config }
+  }
+  setPrefix(supervisor, prefix) {
+    const normalized = normalizePrefix(prefix)
+    if (normalized === undefined) throw new Error('dataset prefix must be a lowercase slug (letters, digits, . _ -)')
+    return withFileLock(this.supervisorPath(supervisor), () => {
+      const config = this.supervisorConfig(supervisor)
+      config.datasetPrefix = normalized
+      writeJson(this.supervisorPath(supervisor), config)
+      return config
+    })
+  }
+  resolveDatasetName(supervisor, name) {
+    const config = this.supervisorConfig(supervisor)
+    if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
+      throw new Error('configure a dataset name prefix before creating datasets')
+    }
+    const base = normalizeName(name)
+    if (base.length === 0) throw new Error('dataset name is required')
+    return `${config.datasetPrefix}${base}`
+  }
+  createForSupervisor(supervisor, args) {
+    const name = this.resolveDatasetName(supervisor, args?.name)
+    return this.create({ ...args, name, owner: supervisor })
   }
   setWriter(supervisor, writerSessionId) {
     return withFileLock(this.supervisorPath(supervisor), () => {
       const config = this.supervisorConfig(supervisor)
+      if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
+        throw new Error('configure a dataset name prefix before adding a data writer')
+      }
       config.writerSessionId = writerSessionId
       writeJson(this.supervisorPath(supervisor), config)
       return config

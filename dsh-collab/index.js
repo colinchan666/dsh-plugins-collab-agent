@@ -1298,7 +1298,15 @@ export function apply(ctx, config = {}) {
     parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
-    execute: (args, exec) => JSON.stringify({ dataset: dataStore.create({ ...args, owner: exec.agent.id }) }),
+    execute: (args, exec) => JSON.stringify({ dataset: dataStore.createForSupervisor(exec.agent.id, args) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_prefix',
+    description: 'Set the dataset name prefix used to namespace this supervisor datasets.',
+    parameters: { type: 'object', properties: { prefix: { type: 'string' } }, required: ['prefix'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ config: dataStore.setPrefix(exec.agent.id, String(args?.prefix ?? '')) }),
   })
   ctx.tools.register({
     name: 'collab_data_set_writer',
@@ -1379,6 +1387,7 @@ export function apply(ctx, config = {}) {
       const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
       return {
         datasets: dataStore.listOwned(sessionId),
+        datasetPrefix: dataConfig.datasetPrefix,
         writerSessionId: dataConfig.writerSessionId,
         auditorSessionId: dataConfig.auditorSessionId,
         workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
@@ -1416,7 +1425,11 @@ export function apply(ctx, config = {}) {
     }
     if (op === 'dataCreate') {
       if (!supervisor) throw new Error('not a supervisor session')
-      return { dataset: dataStore.create({ ...args, owner: sessionId }) }
+      return { dataset: dataStore.createForSupervisor(sessionId, args) }
+    }
+    if (op === 'dataSetPrefix') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { config: dataStore.setPrefix(sessionId, String(args?.prefix ?? '')) }
     }
     if (op === 'dataDeprecate') {
       if (!supervisor) throw new Error('not a supervisor session')

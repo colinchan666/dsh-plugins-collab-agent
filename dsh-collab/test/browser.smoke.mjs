@@ -576,12 +576,28 @@ test('real browser: shared data page creates and inspects a dataset', async t =>
   const dataSelects = await browser.evaluate("document.querySelectorAll('.dsh-collab-data-select').length")
   assert.ok(dataSelects >= 2, `data selects: ${dataSelects}`)
 
-  const datasetName = `e2e-panel-${Date.now()}`
-  const createdDataset = await browser.evaluate(`(() => {
+  const prefix = `e2e${Date.now()}`
+  const baseName = 'panel'
+  const datasetName = `${prefix}-${baseName}`
+  const savedPrefix = await browser.evaluate(`(() => {
     const input = document.querySelector('.dsh-collab-board-input')
     if (input === null) return false
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-    setter.call(input, ${JSON.stringify(datasetName)})
+    setter.call(input, ${JSON.stringify(prefix)})
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === '保存前缀')
+    if (button === undefined) return false
+    button.click()
+    return true
+  })()`)
+  assert.equal(savedPrefix, true)
+  await waitFor(browser.evaluate, `document.body.innerText.includes(${JSON.stringify(`${prefix}-`)})`, 10_000)
+  const createdDataset = await browser.evaluate(`(() => {
+    const inputs = Array.from(document.querySelectorAll('.dsh-collab-board-input'))
+    const input = inputs[1]
+    if (input === undefined) return false
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, ${JSON.stringify(baseName)})
     input.dispatchEvent(new Event('input', { bubbles: true }))
     const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === '创建数据集')
     if (button === undefined) return false

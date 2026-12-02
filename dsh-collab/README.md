@@ -263,6 +263,12 @@ Supervisors can create versioned shared datasets under:
 Each dataset records `status` (`draft`, `pending_audit`, `published`,
 `deprecated`), `fresh_date`, `currentVersion`, and its versions.
 
+Dataset names share one global namespace across supervisors, so each supervisor
+must configure a **dataset name prefix** before creating datasets or granting
+the data-writer role. The prefix is normalized to end with `-` and prepended to
+every new dataset name (`<prefix><name>`), which keeps supervisors from
+colliding on names such as `panel`.
+
 One supervisor configures a single data writer and an optional data auditor in
 `<sharedRoot>/data/.supervisors/<supervisorId>.json`. Every offered worker and
 auditor reads the current version by default; the writer starts and submits new
