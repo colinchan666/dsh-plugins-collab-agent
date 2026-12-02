@@ -1877,14 +1877,6 @@ window.__ModuleLoader__.load({
         if (spec !== null) { setSpec(null); return }
         try { const value = await invoke('dataSpec', { datasetName: selectedName }); setSpec(value.spec ?? '') } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      const publish = async () => {
-        if (selectedName === null || version.trim().length === 0) return
-        try { await invoke('dataPublish', { datasetName: selectedName, version: version.trim() }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
-      const markAudited = async () => {
-        if (selectedName === null) return
-        try { await invoke('dataMarkAudited', { datasetName: selectedName, version: version.trim() }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
-      }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
@@ -1924,8 +1916,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('input', { className: 'dsh-collab-board-input', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void viewSpec() } }, spec === null ? t('data.spec') : t('data.closeSpec')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void publish() } }, t('data.publish')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void markAudited() } }, t('data.markAudited'))),
+            ),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void beginWrite() } }, t('data.beginWrite')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void submitWrite() } }, t('data.submit')),
