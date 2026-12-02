@@ -1,5 +1,41 @@
 # Release notes
 
+## 0.0.19
+
+### Shared dataset naming
+
+- Each supervisor configures a dataset **name prefix** before creating datasets
+  or granting the data-writer role. The prefix is at most 8 characters, is
+  normalized to end with `-`, and must be unique across supervisors.
+- New datasets are created as `<prefix><name>` so supervisors share one global
+  dataset namespace without colliding.
+- Over-long dataset names now report an explicit
+  `dataset name must be at most 63 characters` error instead of a generic slug
+  error.
+- Dataset creation is file-locked against concurrent creates.
+
+### Audit role fixes
+
+- Auditors can accept, progress, complete and fail their audit subtasks.
+- `collab_task_accept` keeps the artifacts directory read-only for auditors; their
+  writable root remains the task audit directory.
+- `collab_peers` reports `auditor` instead of `ordinary` for auditor offers.
+- `/collab-link` forwards the requested `worker`/`auditor` role.
+
+### Shared data page
+
+- The dataset tree viewer and the deprecation action are available from the
+  selected dataset's management area; deprecation is no longer shown on every
+  dataset row.
+
+### Session registry
+
+- Orphaned or removed collaboration sessions are tombstoned before removal, so
+  the workspace scan no longer re-adds leftover
+  `.dsh-collab/sessions/<id>/session.json` entries that no longer exist in the
+  workspace.
+- Registry reconciliation is no longer one-shot and re-runs when agents start.
+
 ## 0.0.18
 
 ### Audit role and conflict approval
