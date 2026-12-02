@@ -1308,6 +1308,12 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
+    if (op === 'dataSpec') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const specPath = path.join(dataStore.datasetDir(String(args.datasetName)), 'data_spec.md')
+      return { spec: fs.existsSync(specPath) ? fs.readFileSync(specPath, 'utf8') : '' }
+    }
     if (op === 'dataList') {
       if (!supervisor) throw new Error('not a supervisor session')
       return { datasets: dataStore.listForSession(sessionId, { supervisor: true }) }

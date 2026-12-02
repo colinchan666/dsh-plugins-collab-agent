@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
       'data.publish': '发布',
       'data.markAudited': '标记已审计',
       'data.grant': '授权读取',
+      'data.spec': '查看规范',
       'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
       'panel.pending': '单方已授权（通信仍被拒绝）',
@@ -238,6 +239,7 @@ window.__ModuleLoader__.load({
       'data.publish': 'Publish',
       'data.markAudited': 'Mark audited',
       'data.grant': 'Grant read',
+      'data.spec': 'View spec',
       'data.sessionPlaceholder': 'session-id',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
       'panel.pending': 'One-sided grants (communication still refused)',
@@ -1777,6 +1779,7 @@ window.__ModuleLoader__.load({
       const [selectedName, setSelectedName] = React.useState(null)
       const [version, setVersion] = React.useState('v1')
       const [grantSession, setGrantSession] = React.useState('')
+      const [spec, setSpec] = React.useState(null)
       const invoke = async (operation, args) => {
         const raw = await props.dataPanel(sessionId, operation, args)
         const value = typeof raw === 'string' ? JSON.parse(raw) : raw
@@ -1798,6 +1801,10 @@ window.__ModuleLoader__.load({
       const grant = async () => {
         if (selectedName === null || grantSession.trim().length === 0) return
         try { await invoke('dataGrant', { datasetName: selectedName, sessionId: grantSession.trim(), read: true, write: false }); setGrantSession(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const viewSpec = async () => {
+        if (selectedName === null) return
+        try { const value = await invoke('dataSpec', { datasetName: selectedName }); setSpec(value.spec ?? '') } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const publish = async () => {
         if (selectedName === null || version.trim().length === 0) return
@@ -1830,10 +1837,12 @@ window.__ModuleLoader__.load({
           selectedName === null ? null : h('div', { className: 'dsh-collab-auth-actions' },
             h('code', { className: 'dsh-collab-auth-id' }, selectedName),
             h('input', { className: 'dsh-collab-cap-search', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void viewSpec() } }, t('data.spec')),
             h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void publish() } }, t('data.publish')),
             h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void markAudited() } }, t('data.markAudited')),
             h('input', { className: 'dsh-collab-cap-search', value: grantSession, placeholder: t('data.sessionPlaceholder'), onChange: event => setGrantSession(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant() } }, t('data.grant')))))
+            h('button', { type: 'button', className: 'dsh-collab-auth-button', onClick: () => { void grant() } }, t('data.grant'))),
+          spec === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, spec)))
     }
 
     function SupervisorBoardTab(props) {
