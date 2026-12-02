@@ -8,6 +8,8 @@ export function createSessionDirectory({
   agentPresets,
   agents,
   isCollabPreset = preset => preset === 'collab' || preset === 'supervisor',
+  listSessions,
+  projections,
   onPrune = () => {},
 }) {
   const metadata = new Map()
@@ -28,6 +30,8 @@ export function createSessionDirectory({
       metadataReady: meta.presetLoaded === true,
       archived: entry.archived === true || archivedSessionIds?.()?.has(entry.sessionId) === true,
       online: agents?.get?.(entry.sessionId) !== undefined,
+      missing: meta.missing === true,
+      blank: meta.blank === true,
       workspace: entry.originalCwd ?? null,
     }
   }
@@ -59,6 +63,7 @@ export function createSessionDirectory({
       const removed = []
       for (const entry of registry.list()) {
         const meta = cached(entry.sessionId)
+        if (meta?.missing === true) { removed.push(entry.sessionId); continue }
         if (meta?.presetLoaded !== true || meta.preset === null) continue
         if (isCollabPreset(meta.preset)) continue
         removed.push(entry.sessionId)
@@ -72,7 +77,15 @@ export function createSessionDirectory({
     async hydrate() {
       if (hydrateInFlight !== null) return hydrateInFlight
       hydrateInFlight = (async () => {
-        const pending = registry.list().filter(entry => cached(entry.sessionId)?.presetLoaded !== true)
+        const pending = registry.list().filter(entry => {
+          const meta = cached(entry.sessionId)
+          if (meta?.presetLoaded !== true) return true
+          if (meta.blank === true) return true
+          // Re-check blankness until the projection is readable, so a session
+          // whose first turn/start flips blank=false becomes visible again.
+          if (meta.blankChecked !== true && (meta.preset === 'collab' || meta.preset === 'supervisor')) return true
+          return false
+        })
         for (let index = 0; index < pending.length; index += 8) {
           await Promise.all(pending.slice(index, index + 8).map(async entry => {
             const previous = cached(entry.sessionId) ?? {}
@@ -85,18 +98,60 @@ export function createSessionDirectory({
             } catch { /* best effort */ }
             if (typeof sessionQuery?.inspectSession === 'function') {
               try {
-                const preset = await bounded(sessionQuery.inspectSession(
+                const info = await bounded(sessionQuery.inspectSession(
                   entry.sessionId,
-                  session => agentPresets?.presetForSession?.(session) ?? session?.header?.agentPreset,
+                  session => {
+                    const preset = agentPresets?.presetForSession?.(session) ?? session?.header?.agentPreset
+                    // blank is DSH's own sessionListMetadata projection: true until
+                    // the first turn/start. The workspace browser hides blank
+                    // sessions, so the collaboration lists must do the same.
+                    let blank
+                    try {
+                      const snapshot = projections?.()?.snapshot?.(session, ['sessionListMetadata'])
+                      const meta = snapshot?.values?.sessionListMetadata
+                      if (meta !== undefined) blank = meta.blank === true
+                    } catch { /* best effort */ }
+                    return { preset, blank }
+                  },
                 ))
-                if (preset !== undefined) {
-                  previous.preset = preset
+                if (info?.preset !== undefined) {
+                  previous.preset = info.preset
                   previous.presetLoaded = true
+                }
+                if (typeof info?.blank === 'boolean') {
+                  previous.blank = info.blank
+                  previous.blankChecked = true
                 }
               } catch { /* best effort */ }
             }
             metadata.set(entry.sessionId, previous)
           }))
+        }
+        // A leftover workdir/projcache keeps scanWorkspaces discovering a
+        // session whose DSH log is gone, and inspectSession can still resolve
+        // its preset. The persisted session corpus is the only authoritative
+        // "this session exists" check, so mark entries absent from it as
+        // missing (prune later tombstones them). Live sessions are never marked.
+        if (typeof listSessions === 'function' && registry.list().length > 0) {
+          try {
+            const records = await bounded(listSessions(), 10000)
+            if (Array.isArray(records) && records.length > 0) {
+              const corpus = new Set()
+              for (const record of records) {
+                const id = record?.header?.id ?? record?.sessionId
+                if (typeof id === 'string') corpus.add(id)
+              }
+              for (const entry of registry.list()) {
+                if (corpus.has(entry.sessionId)) continue
+                if (agents?.get?.(entry.sessionId) !== undefined) continue
+                if (sessions?.get?.(entry.sessionId) !== undefined) continue
+                const previous = cached(entry.sessionId) ?? {}
+                if (previous.missing === true) continue
+                metadata.set(entry.sessionId, { ...previous, missing: true })
+                version += 1
+              }
+            }
+          } catch { /* best effort */ }
         }
         if (!ready) { ready = true; version += 1 }
       })().finally(() => { hydrateInFlight = null })

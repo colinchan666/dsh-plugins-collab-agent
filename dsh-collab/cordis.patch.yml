@@ -54,8 +54,7 @@
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
-              customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+              customSkillDirs: !!js (() => { const m = process.getBuiltinModule('node:module'), p = process.getBuiltinModule('node:path'), env = process.env.DSH_INSTALL_DIR, bases = [baseUrl]; if (env) bases.push(env + '/'); for (const b of bases) { try { return [p.join(p.dirname(m.createRequire(b).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')] } catch {} } return [] })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: command-goal
@@ -145,7 +144,7 @@
             name: '@deepseek-ai/dsh-tool-office'
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: !!js "!ctx.get('profileContext')"
+            disabled: !!js "(() => { try { return !ctx.get('profileContext') } catch { return false } })()"
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
