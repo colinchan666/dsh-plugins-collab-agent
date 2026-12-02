@@ -1300,6 +1300,57 @@ export function apply(ctx, config = {}) {
     },
   })
 
+  ctx.tools.register({
+    name: 'collab_data_set_writer',
+    description: 'Set the single shared-data writer for this supervisor.',
+    parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(exec.agent.id, target)
+      if (relationship?.offer !== true || relationship.role !== 'worker') throw new Error('session is not an offered worker')
+      return JSON.stringify({ config: dataStore.setWriter(exec.agent.id, target) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_auditor',
+    description: 'Set the single shared-data auditor for this supervisor.',
+    parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const target = String(args?.sessionId ?? '')
+      const relationship = relationships.get(exec.agent.id, target)
+      if (relationship?.offer !== true || relationship.role !== 'auditor') throw new Error('session is not an offered auditor')
+      return JSON.stringify({ config: dataStore.setAuditor(exec.agent.id, target) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_begin_write',
+    description: 'Start or resume the next shared dataset version.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ path: dataStore.beginWrite(exec.agent.id, String(args?.datasetName), dataStore.supervisorConfig(exec.agent.id).writerSessionId, args?.fromVersion) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_submit',
+    description: 'Submit the current draft for publication or audit.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ dataset: dataStore.submitWrite(exec.agent.id, String(args?.datasetName), dataStore.supervisorConfig(exec.agent.id).writerSessionId) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_audit',
+    description: 'Approve or reject a pending shared dataset version.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }, required: ['datasetName', 'version', 'decision'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ dataset: dataStore.auditWrite(exec.agent.id, String(args?.datasetName), String(args?.version), String(args?.decision), dataStore.supervisorConfig(exec.agent.id).auditorSessionId) }),
+  })
+
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
     if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')

@@ -149,7 +149,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 51)
+    assert.equal(harness.tools.length, 56)
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)
     const doctorOutput = JSON.parse(doctor.definition.execute({}, { agent: a }))
