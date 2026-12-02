@@ -11,6 +11,10 @@ A DeepSeek Harness plugin for **collaboration between sessions**:
 - authenticated peer messaging, gated by **bilateral human authorization**;
 - supervisor/worker task coordination with parent **tasks** and worker
   **subtasks**;
+- a single **worker / auditor** relationship role with read-only audit
+  subtasks;
+- generic role/prompt **conflict detection and approval**;
+- supervisor-owned, versioned **shared datasets** with a writer/auditor flow;
 - canonical delivery directories and sanitized delivery manifests.
 
 Activating the sidebar entry starts a New Session under the selected preset **in
@@ -26,8 +30,11 @@ button uses. It does not create a new Workspace per session.
 | Messaging | HMAC-authenticated `collab_send` / `collab_inbox` between collab sessions |
 | Authorization | Both directions must be granted in **Collaboration authorization** |
 | Task model | A request becomes a task; a supervisor assigns subtasks to workers |
+| Audit role | A session is offered as **worker** or **auditor**; auditors read artifacts read-only and write only their own audit report |
+| Conflicts | Role/prompt conflicts are detected and approved/rejected per supervisor |
+| Shared data | Supervisor-owned versioned datasets: a single writer + optional auditor, `draft → pending_audit → published` |
 | Delivery | Workers publish under `shared/<taskId>/artifacts`; requester gets an opaque manifest |
-| Boards | **Task list** and **Registration center** in the supervisor's right sidebar |
+| Boards | **Task list**, **Registration center**, and **Shared data** in the supervisor's right sidebar |
 | Preset visibility | Collab presets are hidden from ordinary New-session menus; DSH core locks preset changes after the first turn |
 | Windows | Uses PowerShell instead of Bash; per-session OS sandbox is disabled and the collaboration guard remains the boundary |
 
@@ -73,11 +80,11 @@ bundle therefore installs and activates both halves.
 Target release:
 
 ```text
-@xmodelin/dsh-collab-sessions@0.0.15
-@xmodelin/dsh-collab-auth-api@0.0.15
+@xmodelin/dsh-collab-sessions@0.0.18
+@xmodelin/dsh-collab-auth-api@0.0.18
 ```
 
-If `npm view` returns 404 for `0.0.15`, the release is staged and must be
+If `npm view` returns 404 for `0.0.18`, the release is staged and must be
 approved first:
 
 ```sh
@@ -92,13 +99,13 @@ npm view @xmodelin/dsh-collab-auth-api version
 npm view @xmodelin/dsh-collab-sessions version
 ```
 
-Both should print `0.0.15`.
+Both should print `0.0.18`.
 
 1. In DSH open **Plugins** and add an npm package, or install the bundle with
    the plugin manager using this spec:
 
    ```text
-   @xmodelin/dsh-collab-sessions@0.0.15
+   @xmodelin/dsh-collab-sessions@0.0.18
    ```
 
 2. Do **not** separately install or enable `@xmodelin/dsh-collab-auth-api`; its
@@ -180,10 +187,14 @@ enough for Host and client changes.
 1. Open a Workspace.
 2. Open the left sidebar's New-session dropdown and choose **Collaboration session** or
    **Supervisor session**.
-3. Open the right sidebar once; a supervisor session seeds **Task list** and
-   **Registration center**.
+3. Open the right sidebar once; a supervisor session seeds **Task list**,
+   **Registration center**, and **Shared data**.
 4. Open **Collaboration authorization** and authorize a pair.
-5. Create and switch Workspaces while a collab session is active; the new
+5. In **Registration center**, offer a worker (and optionally an auditor) with
+   the role menu.
+6. In **Shared data**, choose a data writer and an optional data auditor, then
+   create a dataset.
+7. Create and switch Workspaces while a collab session is active; the new
    Workspace blank should keep the collab preset.
 
 ### 5. Rebuild the API (only when needed)
@@ -223,6 +234,33 @@ extra writable roots apply to file tools but not to sandboxed shell processes, s
 worker delivery writes would fail. The collaboration guard handles PowerShell
 writes instead.
 
+## Shared data and audit
+
+Supervisors own versioned shared datasets under:
+
+```text
+<sharedRoot>/data/<datasetName>/
+  data.json
+  data_spec.md
+  versions/v1/
+```
+
+One supervisor sets a single data **writer** and an optional data **auditor**
+in `<sharedRoot>/data/.supervisors/<supervisorId>.json`.
+
+- the writer starts a `draft` version and submits it;
+- with an auditor: `pending_audit` → `published` (current);
+- without an auditor: `draft` → `published` (current);
+- rejected versions are terminal and never become current;
+- offered workers and auditors read the current version only;
+- the writer writes only its draft/pending version directory.
+
+The supervisor's **Shared data** page selects the writer/auditor, creates and
+deprecates datasets, and previews `data.json` / `data_spec.md`. Agent tools:
+`collab_data_create`, `collab_data_list`, `collab_data_path`,
+`collab_data_set_writer`, `collab_data_set_auditor`, `collab_data_begin_write`,
+`collab_data_submit`, `collab_data_audit`, `collab_data_deprecate`.
+
 ## Preset behavior
 
 The sidebar entry creates sessions under the bundled presets. Ordinary
@@ -237,10 +275,11 @@ would require a DSH core entry-token API.
 ## Documentation
 
 - [`dsh-collab/README.md`](dsh-collab/README.md) — detailed architecture,
-  authorization, task/subtask state, delivery, manual state repair, and Windows
-  behavior.
+  authorization, task/subtask state, audit role, shared datasets, delivery,
+  manual state repair, and Windows behavior.
 - [`dsh-collab-api/README.md`](dsh-collab-api/README.md) — generated
   authorization Remote workspace and build details.
+- [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — per-release changelog.
 
 ## Publishing to npm
 
@@ -336,5 +375,5 @@ DSH, re-sync `dsh-collab/cordis.patch.yml` from the installed
 
 ## Release branch
 
-The current release line is `release-v0.0.15`. Both it and `main` must stay in
+The current release line is `release-v0.0.18`. Both it and `main` must stay in
 sync for plugin-only changes.

@@ -9,6 +9,9 @@
 - 每个会话独立的 `.dsh-collab/sessions/<sessionId>/` 工作目录；
 - 经过双方人工授权的会话间消息；
 - supervisor/worker 的任务、子任务与交付流；
+- **worker / auditor** 单一角色，以及只读审计子任务；
+- 通用的角色/提示词**冲突检测与审批**；
+- supervisor 拥有的、带版本的**共享数据集**（writer/auditor 流程）；
 - 规范化的 delivery 目录与脱敏 manifest。
 
 ## 术语
@@ -32,8 +35,11 @@
 | 消息 | 协同会话之间通过 `collab_send` / `collab_inbox`，使用 HMAC 认证 |
 | 授权 | 双方必须互相授权；单边授权只显示为 pending |
 | 任务 | 请求转换为任务；supervisor 创建子任务并分配给 worker |
+| 审计角色 | 会话以 **worker** 或 **auditor** 身份被 offer；auditor 只读产物，只写自己的审计报告目录 |
+| 冲突 | 角色/提示词冲突按 supervisor 隔离，可 approve / reject |
+| 共享数据 | supervisor 拥有带版本的数据集：单一 writer + 可选 auditor，`draft → pending_audit → published` |
 | 交付 | worker 在 `shared/<taskId>/artifacts` 发布产物 |
-| 看板 | supervisor 右侧边栏包含 **Task list** 与 **Registration center** |
+| 看板 | supervisor 右侧边栏包含 **Task list**、**Registration center** 与 **Shared data** |
 | Preset | Collab preset 不出现在普通 New-session 菜单；DSH 在首轮后锁定 preset |
 | Windows | 使用 PowerShell；per-session OS sandbox 关闭，由协作访问守卫兜底 |
 
@@ -41,9 +47,40 @@
 
 1. 从左侧 **Collab** 下拉选择 **协同会话** 或 **超级会话**；
 2. 打开 **协同授权**，选择两个会话并双向授权；
-3. supervisor 打开右侧边栏的 **Task list** 与 **Registration center**；
-4. 在 Registration center 对 worker 执行 **Offer**；
-5. supervisor 创建任务/子任务，worker 执行并交付。
+3. supervisor 打开右侧边栏的 **Task list**、**Registration center** 与 **Shared data**；
+4. 在 Registration center 通过角色菜单对 worker 执行 **Offer**（Worker / Auditor）；
+5. supervisor 创建任务/子任务，worker 执行并交付；
+6. 需要共享数据时，在 **Shared data** 选择 writer 与可选 auditor，再创建数据集。
+
+## 共享数据与审计角色
+
+supervisor 拥有带版本的共享数据集：
+
+```text
+<sharedRoot>/data/<datasetName>/
+  data.json
+  data_spec.md
+  versions/v1/
+```
+
+每个 supervisor 在 `<sharedRoot>/data/.supervisors/<supervisorId>.json` 中配置：
+
+- 唯一的数据 **writer**（offer worker）；
+- 可选的 **auditor**（offer auditor）。
+
+版本流程：
+
+- 有 auditor：`draft` → `pending_audit` → `published`（current）；
+- 无 auditor：`draft` → `published`（current）；
+- `rejected` 版本是终态，不会成为 current；
+- 其他 offer worker/auditor 只读 current；
+- writer 只能写 draft/pending 版本目录。
+
+supervisor 的 **Shared data** 页面用于选择 writer/auditor、创建与废弃数据集，并查看
+`data.json`（格式化）与 `data_spec.md`。Agent 工具：
+`collab_data_create`、`collab_data_list`、`collab_data_path`、
+`collab_data_set_writer`、`collab_data_set_auditor`、`collab_data_begin_write`、
+`collab_data_submit`、`collab_data_audit`、`collab_data_deprecate`。
 
 ## 会话元数据
 
@@ -175,3 +212,4 @@ npx npm@latest stage approve <sessions-stage-id>
 - [English README](./README.md)
 - [插件详细说明](./dsh-collab/README.md)
 - [Auth API](./dsh-collab-api/README.md)
+- [发布说明](./RELEASE-NOTES.md)
