@@ -135,3 +135,18 @@ test('setStatus validates dataset status and deprecates', () => {
     assert.equal(store.read('deprecate-panel').status, 'deprecated')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('dataset prefixes are unique across supervisors', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.setPrefix('session-sup-a', 'us-equity')
+    store.setPrefix('session-sup-b', 'cn-etf')
+    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-equity-')
+    assert.equal(store.supervisorConfig('session-sup-b').datasetPrefix, 'cn-etf-')
+    assert.throws(() => store.setPrefix('session-sup-b', 'us-equity'), /already in use/u)
+    // changing your own prefix to the same normalized value is fine
+    store.setPrefix('session-sup-a', 'us-equity-')
+    assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-equity-')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

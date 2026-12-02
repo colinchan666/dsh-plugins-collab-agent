@@ -265,9 +265,10 @@ Each dataset records `status` (`draft`, `pending_audit`, `published`,
 
 Dataset names share one global namespace across supervisors, so each supervisor
 must configure a **dataset name prefix** before creating datasets or granting
-the data-writer role. The prefix is normalized to end with `-` and prepended to
-every new dataset name (`<prefix><name>`), which keeps supervisors from
-colliding on names such as `panel`.
+the data-writer role. The prefix is normalized to end with `-`, must be unique
+across supervisors, and is prepended to every new dataset name
+(`<prefix><name>`), which keeps supervisors from colliding on names such as
+`panel`.
 
 One supervisor configures a single data writer and an optional data auditor in
 `<sharedRoot>/data/.supervisors/<supervisorId>.json`. Every offered worker and

@@ -16,7 +16,15 @@ const normalizePrefix = prefix => {
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
-  supervisorPath(supervisor) { return path.join(this.root, '.supervisors', `${supervisor}.json`) }
+  supervisorDir() { return path.join(this.root, '.supervisors') }
+  supervisorPath(supervisor) { return path.join(this.supervisorDir(), `${supervisor}.json`) }
+  listSupervisorConfigs() {
+    let entries
+    try { entries = fs.readdirSync(this.supervisorDir(), { withFileTypes: true }) } catch { return [] }
+    return entries
+      .filter(entry => entry.isFile() && entry.name.endsWith('.json') && !entry.name.startsWith('.'))
+      .map(entry => path.join(this.supervisorDir(), entry.name))
+  }
   supervisorConfig(supervisor) {
     const config = readJson(this.supervisorPath(supervisor))
     return config === undefined
@@ -26,7 +34,16 @@ export class DataStore {
   setPrefix(supervisor, prefix) {
     const normalized = normalizePrefix(prefix)
     if (normalized === undefined) throw new Error('dataset prefix must be a lowercase slug (letters, digits, . _ -)')
-    return withFileLock(this.supervisorPath(supervisor), () => {
+    // Serialize prefix assignments with a single global lock so two supervisors
+    // cannot claim the same prefix concurrently.
+    return withFileLock(path.join(this.supervisorDir(), '.prefixes'), () => {
+      for (const file of this.listSupervisorConfigs()) {
+        if (path.basename(file, '.json') === supervisor) continue
+        const other = readJson(file)
+        if (other?.datasetPrefix === normalized) {
+          throw new Error(`dataset prefix is already in use by another supervisor: ${normalized}`)
+        }
+      }
       const config = this.supervisorConfig(supervisor)
       config.datasetPrefix = normalized
       writeJson(this.supervisorPath(supervisor), config)
