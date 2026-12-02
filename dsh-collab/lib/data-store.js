@@ -60,6 +60,8 @@ export class DataStore {
       if (metadata.versions.some(item => item.id === versionId)) throw new Error(`version already exists: ${versionId}`)
       const dir = this.versionPath(datasetName, versionId)
       mkdirp(dir, 0o755)
+      const staging = createdBy === null ? undefined : this.stagingPath(datasetName, createdBy)
+      if (staging !== undefined && fs.existsSync(staging)) fs.cpSync(staging, dir, { recursive: true })
       const spec = path.join(this.datasetDir(datasetName), 'data_spec.md')
       if (!fs.existsSync(spec)) throw new Error('data_spec.md is required before publish')
       metadata.versions.push({ id: versionId, path: `versions/${versionId}`, status: 'pending_audit', fresh_date: freshDate ?? metadata.fresh_date, createdAt: Date.now(), createdBy })
@@ -103,4 +105,12 @@ export class DataStore {
     return metadata?.owner === sessionId || metadata?.grants.some(grant => grant.sessionId === sessionId && grant.write === true) === true
   }
   versionPath(name, version) { return path.join(this.datasetDir(name), 'versions', version) }
+  stagingPath(name, sessionId) { return path.join(this.datasetDir(name), 'staging', sessionId) }
+  pathForWrite(name, sessionId) {
+    const metadata = this.read(name)
+    if (metadata === undefined) return undefined
+    const grant = metadata.grants.find(item => item.sessionId === sessionId)
+    if (metadata.owner !== sessionId && grant?.write !== true) return undefined
+    return this.stagingPath(metadata.datasetName, sessionId)
+  }
 }
