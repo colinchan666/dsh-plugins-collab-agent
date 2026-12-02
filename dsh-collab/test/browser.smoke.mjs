@@ -311,6 +311,7 @@ test('real browser: collab entry, menu, and authorization page', async t => {
     const guideCards = await browser.evaluate(`Array.from(document.querySelectorAll('button')).map(element => element.textContent.trim()).filter(Boolean)`)
     assert.equal(guideCards.filter(text => text.includes('任务列表')).length, 1, `guide cards: ${guideCards.join(', ')}`)
     assert.equal(guideCards.filter(text => text.includes('注册中心')).length, 1, `guide cards: ${guideCards.join(', ')}`)
+    assert.equal(guideCards.filter(text => text.includes('共享数据')).length, 1, `guide cards: ${guideCards.join(', ')}`)
     const guideIcons = await browser.evaluate(`Array.from(document.querySelectorAll('[data-sidebar-right-guide-entry]')).map(element => ({
       kind: element.getAttribute('data-sidebar-right-guide-entry'),
       icon: element.querySelector('svg')?.outerHTML ?? '',
