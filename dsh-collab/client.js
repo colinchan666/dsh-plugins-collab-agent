@@ -83,6 +83,8 @@ window.__ModuleLoader__.load({
       'data.deprecate': '废弃',
       'data.freshness': '新鲜度',
       'data.freshUnknown': '新鲜度未标注',
+      'data.confirmDeprecate': '确定废弃该数据集？',
+      'data.emptyTree': '目录为空',
       'data.ownerConfig': '数据角色配置',
       'data.writer': '数据写入',
       'data.auditor': '数据审计',
@@ -257,6 +259,8 @@ window.__ModuleLoader__.load({
       'data.deprecate': 'Deprecate',
       'data.freshness': 'Freshness',
       'data.freshUnknown': 'Freshness not set',
+      'data.confirmDeprecate': 'Deprecate this dataset?',
+      'data.emptyTree': 'Directory is empty',
       'data.ownerConfig': 'Data roles',
       'data.writer': 'Writer',
       'data.auditor': 'Auditor',
@@ -1741,6 +1745,11 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-input{flex:0 1 220px;min-width:120px;height:28px;padding:0 10px;box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:26px;outline:none}',
       '.dsh-collab-board-input:focus{border-color:var(--dsw-alias-brand-primary)}',
       '.dsh-collab-data-select{flex:0 0 180px;max-width:180px;width:180px}',
+      '.dsh-collab-board-tree{display:flex;flex-direction:column;gap:2px;padding:4px 0;font-size:11px;line-height:18px}',
+      '.dsh-collab-board-tree-dir{color:var(--dsw-alias-label-secondary);padding-left:4px}',
+      '.dsh-collab-board-tree-file{text-align:left;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;line-height:18px;padding:0 4px;border-radius:4px;cursor:pointer}',
+      '.dsh-collab-board-tree-file:hover:enabled{background:var(--dsw-alias-bg-layer-2)}',
+      '.dsh-collab-board-tree-file:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}',
       '.dsh-collab-board-open{appearance:none;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:20px;padding:2px 6px;cursor:pointer}',
       '.dsh-collab-board-open:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
       '.dsh-collab-board-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px}',
@@ -1822,6 +1831,8 @@ window.__ModuleLoader__.load({
       const [workers, setWorkers] = React.useState([])
       const [auditors, setAuditors] = React.useState([])
       const [spec, setSpec] = React.useState(null)
+      const [tree, setTree] = React.useState([])
+      const [file, setFile] = React.useState(null)
       const invoke = async (operation, args) => {
         let value = await props.dataPanel(sessionId, operation, args)
         for (let step = 0; step < 4; step += 1) {
@@ -1856,7 +1867,14 @@ window.__ModuleLoader__.load({
         } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const deprecate = async datasetName => {
-        try { await invoke('dataDeprecate', { datasetName }); setSelectedName(null); setSpec(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+        if (typeof window !== 'undefined' && window.confirm(t('data.confirmDeprecate')) !== true) return
+        try { await invoke('dataDeprecate', { datasetName }); setSelectedName(null); setSpec(null); setTree([]); setFile(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const loadTree = async datasetName => {
+        try { const value = await invoke('dataTree', { datasetName }); setTree(value.entries ?? []); setFile(null) } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const loadFile = async (datasetName, filePath) => {
+        try { const value = await invoke('dataFile', { datasetName, path: filePath }); setFile({ path: value.path ?? filePath, content: value.content ?? '' }) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const setWriter = async sessionId => {
         try { await invoke('dataSetWriter', { sessionId }); setWriterSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
@@ -1889,7 +1907,7 @@ window.__ModuleLoader__.load({
             h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
             h('span', { className: 'dsh-collab-board-status' }, dataset.status),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(current => current === dataset.datasetName ? null : dataset.datasetName); setSpec(null) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setSpec(null); setFile(null); setTree([]); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage')),
             dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deprecate(dataset.datasetName) } }, t('data.deprecate'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
@@ -1916,19 +1934,17 @@ window.__ModuleLoader__.load({
         selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' },
             h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setSpec(null) } }, t('data.close'))),
-          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
-            h('input', { className: 'dsh-collab-board-input', value: version, placeholder: 'v1', onChange: event => setVersion(event.target.value) }),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void viewSpec() } }, spec === null ? t('data.spec') : t('data.closeSpec')),
-            ),
-          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void beginWrite() } }, t('data.beginWrite')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void submitWrite() } }, t('data.submit')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void auditWrite('approve') } }, t('data.approve')),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void auditWrite('reject') } }, t('data.reject'))),
-          spec === null ? null : h('div', { className: 'dsh-collab-board-section' },
-            h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.spec')), h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setSpec(null) }, t('data.closeSpec'))),
-            h('pre', { className: 'dsh-collab-cap-desc' }, spec))))
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]) } }, t('data.close'))),
+          h('div', { className: 'dsh-collab-board-tree' },
+            tree.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.emptyTree')) : tree.map(entry => entry.type === 'dir'
+              ? h('span', { key: entry.path, className: 'dsh-collab-board-tree-dir' }, entry.path + '/')
+              : h('button', {
+                  key: entry.path, type: 'button',
+                  className: 'dsh-collab-board-tree-file',
+                  disabled: entry.path !== 'data.json' && entry.path !== 'data_spec.md',
+                  onClick: () => { void loadFile(selectedName, entry.path) },
+                }, entry.path))),
+          file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content)))
     }
 
     function SupervisorBoardTab(props) {

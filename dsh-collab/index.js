@@ -1350,6 +1350,30 @@ export function apply(ctx, config = {}) {
         auditors: offers.filter(item => item.role === 'auditor').map(item => item.worker),
       }
     }
+    if (op === 'dataTree') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const root = dataStore.datasetDir(String(args.datasetName))
+      const entries = []
+      const walk = (dir, prefix) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const relative = prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`
+          if (entry.isDirectory()) { entries.push({ path: relative, type: 'dir' }); walk(path.join(dir, entry.name), relative) }
+          else entries.push({ path: relative, type: 'file', bytes: fs.statSync(path.join(dir, entry.name)).size })
+        }
+      }
+      if (fs.existsSync(root)) walk(root, '')
+      return { entries }
+    }
+    if (op === 'dataFile') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const relative = String(args?.path ?? '')
+      if (relative !== 'data.json' && relative !== 'data_spec.md') throw new Error('only data.json and data_spec.md can be viewed')
+      const file = path.join(dataStore.datasetDir(String(args.datasetName)), relative)
+      if (!fs.existsSync(file)) throw new Error('file does not exist')
+      return { path: relative, content: fs.readFileSync(file, 'utf8') }
+    }
     if (op === 'dataCreate') {
       if (!supervisor) throw new Error('not a supervisor session')
       return { dataset: dataStore.create({ ...args, owner: sessionId }) }
