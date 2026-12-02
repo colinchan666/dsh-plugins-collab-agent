@@ -187,7 +187,9 @@ export function createTaskTools({
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const accepted = tasks.accept(task.id, self.sessionId)
         const deliveryDir = deliveryDirFor(accepted)
-        bindDeliverySandbox(self.sessionId, deliveryDir)
+        // Auditors get the artifacts directory read-only; their writable root is
+        // the task audit directory, which assign() already bound.
+        bindDeliverySandbox(self.sessionId, deliveryDir, accepted.kind !== 'audit')
         return JSON.stringify({ ...taskDetail(accepted), deliveryDir })
       },
     },
