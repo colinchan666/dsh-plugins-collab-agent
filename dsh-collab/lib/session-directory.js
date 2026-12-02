@@ -8,6 +8,7 @@ export function createSessionDirectory({
   agentPresets,
   agents,
   isCollabPreset = preset => preset === 'collab' || preset === 'supervisor',
+  listSessions,
   onPrune = () => {},
 }) {
   const metadata = new Map()
@@ -28,6 +29,7 @@ export function createSessionDirectory({
       metadataReady: meta.presetLoaded === true,
       archived: entry.archived === true || archivedSessionIds?.()?.has(entry.sessionId) === true,
       online: agents?.get?.(entry.sessionId) !== undefined,
+      missing: meta.missing === true,
       workspace: entry.originalCwd ?? null,
     }
   }
@@ -59,6 +61,7 @@ export function createSessionDirectory({
       const removed = []
       for (const entry of registry.list()) {
         const meta = cached(entry.sessionId)
+        if (meta?.missing === true) { removed.push(entry.sessionId); continue }
         if (meta?.presetLoaded !== true || meta.preset === null) continue
         if (isCollabPreset(meta.preset)) continue
         removed.push(entry.sessionId)
@@ -97,6 +100,32 @@ export function createSessionDirectory({
             }
             metadata.set(entry.sessionId, previous)
           }))
+        }
+        // A leftover workdir/projcache keeps scanWorkspaces discovering a
+        // session whose DSH log is gone, and inspectSession can still resolve
+        // its preset. The persisted session corpus is the only authoritative
+        // "this session exists" check, so mark entries absent from it as
+        // missing (prune later tombstones them). Live sessions are never marked.
+        if (typeof listSessions === 'function' && registry.list().length > 0) {
+          try {
+            const records = await bounded(listSessions(), 10000)
+            if (Array.isArray(records) && records.length > 0) {
+              const corpus = new Set()
+              for (const record of records) {
+                const id = record?.header?.id ?? record?.sessionId
+                if (typeof id === 'string') corpus.add(id)
+              }
+              for (const entry of registry.list()) {
+                if (corpus.has(entry.sessionId)) continue
+                if (agents?.get?.(entry.sessionId) !== undefined) continue
+                if (sessions?.get?.(entry.sessionId) !== undefined) continue
+                const previous = cached(entry.sessionId) ?? {}
+                if (previous.missing === true) continue
+                metadata.set(entry.sessionId, { ...previous, missing: true })
+                version += 1
+              }
+            }
+          } catch { /* best effort */ }
         }
         if (!ready) { ready = true; version += 1 }
       })().finally(() => { hydrateInFlight = null })
