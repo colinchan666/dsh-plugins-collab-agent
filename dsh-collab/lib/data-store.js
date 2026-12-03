@@ -19,7 +19,6 @@ const normalizePrefix = prefix => {
 }
 const majorOfId = id => String(id).split('.')[0]
 const roundOfId = id => Number(String(id).split('.')[1] ?? 0)
-const nextMajorOf = major => `v${(Number(String(major).slice(1)) || 0) + 1}`
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
@@ -204,17 +203,22 @@ export class DataStore {
   nextRoundPlan(metadata, fromVersion) {
     const roundsOf = major => metadata.versions.filter(item => item.kind === 'round' && item.major === major)
     const maxRound = major => roundsOf(major).reduce((max, item) => Math.max(max, Number(item.round) || 0), 0)
+    const maxMajor = metadata.versions.reduce((max, item) => {
+      if (item.kind !== 'major' && item.kind !== 'round') return max
+      return Math.max(max, Number(String(item.major ?? item.id).slice(1)) || 0)
+    }, 0)
+    const nextMajor = () => `v${maxMajor + 1}`
     const publishedMajors = new Set(metadata.versions.filter(item => item.kind === 'major').map(item => item.id))
     if (fromVersion !== undefined) {
       const found = metadata.versions.find(item => item.id === fromVersion)
       if (found !== undefined) {
         if (found.kind === 'major') {
-          const major = nextMajorOf(found.id)
+          const major = nextMajor()
           return { id: `${major}.1`, major, round: 1, baseId: found.id }
         }
         const major = found.major
         if (publishedMajors.has(major)) {
-          const next = nextMajorOf(major)
+          const next = nextMajor()
           return { id: `${next}.1`, major: next, round: 1, baseId: found.id }
         }
         const round = maxRound(major) + 1
@@ -231,7 +235,7 @@ export class DataStore {
       }
     }
     if (metadata.currentVersion !== null && metadata.currentVersion !== undefined) {
-      const major = nextMajorOf(metadata.currentVersion)
+      const major = nextMajor()
       return { id: `${major}.1`, major, round: 1, baseId: metadata.currentVersion }
     }
     return { id: 'v1.1', major: 'v1', round: 1, baseId: undefined }
