@@ -305,9 +305,10 @@ would require a DSH core entry-token API.
 - [`dsh-collab-api/README.md`](dsh-collab-api/README.md) — generated
   authorization Remote workspace and build details.
 - [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — per-release changelog.
-- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — shared-dataset
-  user manual for application developers: directory layout, data roles, and the
-  production/audit workflow.
+- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — 共享数据框架使用手册
+  (中文)：目录设计、数据角色、数据生产流程。
+- [`docs/shared-data-manual.en.md`](docs/shared-data-manual.en.md) — the same
+  manual in English.
 - [`docs/0.0.20-version-model.md`](docs/0.0.20-version-model.md) — the
   major/round version-model implementation checklist.
 
