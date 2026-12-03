@@ -70,7 +70,7 @@ test('only the designated writer can begin and submit a version', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
-test('an auditor approves a pending version into current', () => {
+test('an auditor approves a round into a published major and archives the rounds', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
   try {
     const store = new DataStore(path.join(root, 'data'))
@@ -79,16 +79,25 @@ test('an auditor approves a pending version into current', () => {
     store.setWriter('session-sup', 'session-writer')
     store.setAuditor('session-sup', 'session-auditor')
     const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.ok(first.endsWith(path.join('versions', 'v1.1')))
     fs.writeFileSync(path.join(first, 'x.csv'), 'x')
     store.submitWrite('session-sup', 'audit-panel', 'session-writer')
-    assert.equal(store.read('audit-panel').versions[0].status, 'pending_audit')
-    store.auditWrite('session-sup', 'audit-panel', 'v1', 'approve', 'session-auditor')
-    assert.equal(store.read('audit-panel').status, 'published')
-    assert.equal(store.read('audit-panel').currentVersion, 'v1')
+    assert.equal(store.read('audit-panel').versions.find(item => item.id === 'v1.1').status, 'pending_audit')
+    store.auditWrite('session-sup', 'audit-panel', 'v1.1', 'approve', 'session-auditor')
+    const metadata = store.read('audit-panel')
+    assert.equal(metadata.status, 'published')
+    assert.equal(metadata.currentVersion, 'v1')
+    assert.equal(metadata.activeRound, null)
+    assert.ok(fs.existsSync(path.join(root, 'data', 'audit-panel', 'versions', 'v1')))
+    assert.ok(!fs.existsSync(path.join(root, 'data', 'audit-panel', 'versions', 'v1.1')))
+    assert.ok(fs.existsSync(path.join(root, 'data', 'audit-panel', 'archive', 'v1', 'v1.1')))
+    const round = metadata.versions.find(item => item.id === 'v1.1')
+    assert.equal(round.archived, true)
+    assert.equal(round.archivePath, 'archive/v1/v1.1')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
-test('rejected versions are terminal and the next write starts from current', () => {
+test('a rejected round closes the line and the next write opens the next round', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
   try {
     const store = new DataStore(path.join(root, 'data'))
@@ -97,13 +106,14 @@ test('rejected versions are terminal and the next write starts from current', ()
     store.setWriter('session-sup', 'session-writer')
     store.setAuditor('session-sup', 'session-auditor')
     const first = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
+    assert.ok(first.endsWith(path.join('versions', 'v1.1')))
     fs.writeFileSync(path.join(first, 'x.csv'), 'x')
     store.submitWrite('session-sup', 'audit-panel', 'session-writer')
-    assert.equal(store.read('audit-panel').versions[0].status, 'pending_audit')
-    store.auditWrite('session-sup', 'audit-panel', 'v1', 'reject', 'session-auditor')
-    assert.equal(store.read('audit-panel').versions[0].status, 'rejected')
+    store.auditWrite('session-sup', 'audit-panel', 'v1.1', 'reject', 'session-auditor')
+    assert.equal(store.read('audit-panel').versions.find(item => item.id === 'v1.1').status, 'rejected')
     const second = store.beginWrite('session-sup', 'audit-panel', 'session-writer')
-    assert.ok(second.endsWith('versions/v2'))
+    assert.ok(second.endsWith(path.join('versions', 'v1.2')))
+    assert.equal(store.read('audit-panel').versions.filter(item => item.kind === 'round').length, 2)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -119,10 +129,10 @@ test('a writer resumes a draft but cannot reopen a pending audit', () => {
     const resumed = store.beginWrite('session-sup', 'resume-panel', 'session-writer')
     assert.equal(resumed, draft)
     store.submitWrite('session-sup', 'resume-panel', 'session-writer')
-    assert.equal(store.read('resume-panel').versions[0].status, 'pending_audit')
-    // pending_audit is not resumed as a new draft; a new version is created instead.
+    assert.equal(store.read('resume-panel').versions.find(item => item.id === 'v1.1').status, 'pending_audit')
+    // pending_audit is not resumed as a new draft; the next round is created instead.
     const next = store.beginWrite('session-sup', 'resume-panel', 'session-writer')
-    assert.ok(next.endsWith('versions/v2'))
+    assert.ok(next.endsWith(path.join('versions', 'v1.2')))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -149,5 +159,85 @@ test('dataset prefixes are unique across supervisors', () => {
     // changing your own prefix to the same normalized value is fine
     store.setPrefix('session-sup-a', 'us-eq-')
     assert.equal(store.supervisorConfig('session-sup-a').datasetPrefix, 'us-eq-')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a published major starts the next major line on begin_write', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'line-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'line-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'x.csv'), 'x')
+    store.submitWrite('session-sup', 'line-panel', 'session-writer')
+    store.auditWrite('session-sup', 'line-panel', 'v1.1', 'approve', 'session-auditor')
+    const next = store.beginWrite('session-sup', 'line-panel', 'session-writer')
+    assert.ok(next.endsWith(path.join('versions', 'v2.1')))
+    assert.equal(store.read('line-panel').activeRound, 'v2.1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a new round copies content but never the audit directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'copy-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'copy-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'data.json'), '{"rows":[]}')
+    fs.mkdirSync(path.join(first, 'audit', 'session-auditor'), { recursive: true })
+    fs.writeFileSync(path.join(first, 'audit', 'session-auditor', 'report.md'), 'rejected')
+    store.submitWrite('session-sup', 'copy-panel', 'session-writer')
+    store.auditWrite('session-sup', 'copy-panel', 'v1.1', 'reject', 'session-auditor')
+    const second = store.beginWrite('session-sup', 'copy-panel', 'session-writer')
+    assert.ok(fs.existsSync(path.join(second, 'data.json')))
+    assert.ok(!fs.existsSync(path.join(second, 'audit')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('legacy v1 documents migrate their version directories into rounds', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'legacy-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const datasetDir = path.join(root, 'data', 'legacy-panel')
+    fs.mkdirSync(path.join(datasetDir, 'versions', 'v1'), { recursive: true })
+    fs.writeFileSync(path.join(datasetDir, 'versions', 'v1', 'data.json'), '{}')
+    const metadata = JSON.parse(fs.readFileSync(path.join(datasetDir, 'data.json'), 'utf8'))
+    fs.writeFileSync(path.join(datasetDir, 'data.json'), JSON.stringify({
+      ...metadata, version: 1, activeRound: undefined, currentVersion: null,
+      versions: [{ id: 'v1', status: 'draft', createdAt: Date.now(), createdBy: 'session-writer', fresh_date: null }],
+    }))
+    const dir = store.beginWrite('session-sup', 'legacy-panel', 'session-writer')
+    assert.ok(dir.endsWith(path.join('versions', 'v1.1')))
+    assert.ok(fs.existsSync(path.join(datasetDir, 'versions', 'v1.1')))
+    assert.ok(!fs.existsSync(path.join(datasetDir, 'versions', 'v1')))
+    assert.equal(store.read('legacy-panel').versions.find(item => item.id === 'v1.1').status, 'draft')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('version paths follow archived rounds while currentPath stays on the major', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'path-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'path-panel', 'session-writer')
+    store.submitWrite('session-sup', 'path-panel', 'session-writer')
+    store.auditWrite('session-sup', 'path-panel', 'v1.1', 'approve', 'session-auditor')
+    assert.ok(first.endsWith(path.join('versions', 'v1.1')))
+    assert.ok(store.currentPath('path-panel').endsWith(path.join('versions', 'v1')))
+    assert.ok(store.resolveVersionPath('path-panel', 'v1').endsWith(path.join('versions', 'v1')))
+    assert.ok(store.resolveVersionPath('path-panel', 'v1.1').endsWith(path.join('archive', 'v1', 'v1.1')))
+    assert.equal(store.pendingPath('path-panel'), undefined)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

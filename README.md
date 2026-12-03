@@ -236,14 +236,24 @@ writes instead.
 
 ## Shared data and audit
 
-Supervisors own versioned shared datasets under:
+Supervisors own shared datasets under:
 
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
   data_spec.md
-  versions/v1/
+  versions/
+    v1/                 # published major (content snapshot)
+    v2.1/               # open audit round
+      audit/<auditorId>/  # audit notes and findings
+  archive/
+    v1/v1.1/            # rounds archived after the major was published
 ```
+
+A **major** (`vN`) is the externally published version. A **round** (`vN.M`) is
+one audit cycle inside that major. Worker and auditor can iterate `v1.1`,
+`v1.2`, ... without bumping the major; the round the auditor approves becomes
+`v1`.
 
 Each supervisor configures a dataset **name prefix** (required before creating
 datasets or granting the writer role, and unique across supervisors); every new
@@ -253,18 +263,28 @@ global dataset namespace.
 One supervisor sets a single data **writer** and an optional data **auditor**
 in `<sharedRoot>/data/.supervisors/<supervisorId>.json`.
 
-- the writer starts a `draft` version and submits it;
-- with an auditor: `pending_audit` → `published` (current);
-- without an auditor: `draft` → `published` (current);
-- rejected versions are terminal and never become current;
-- offered workers and auditors read the current version only;
-- the writer writes only its draft/pending version directory.
+- the writer starts a `draft` round and submits it;
+- with an auditor: `pending_audit` → `approved` (published as `vN`) or
+  `rejected` (the round closes, the next write opens `vN.M+1`);
+- without an auditor: `draft` → `approved` (published as `vN`) directly;
+- the auditor writes only `versions/vN.M/audit/<auditorId>/`; the round's
+  content stays writer-only;
+- approving a round copies its content to `versions/vN/` and archives every
+  `vN.1 … vN.M` round under `archive/vN/`, so `versions/` keeps only published
+  majors and the open round;
+- archived rounds and their audit evidence are read-only and never deleted;
+- rejected rounds are round-terminal, not dataset-terminal: the next write is
+  the next round of the same major;
+- offered workers and auditors read the current published major only;
+- the writer writes only the open round's content directory.
 
-The supervisor's **Shared data** page selects the writer/auditor, creates and
-deprecates datasets, and previews `data.json` / `data_spec.md`. Agent tools:
+The supervisor's **Shared data** page shows the current version and active
+round, selects the writer/auditor, creates and deprecates datasets, and
+previews `data.json` / `data_spec.md`. Agent tools:
 `collab_data_create`, `collab_data_list`, `collab_data_path`,
 `collab_data_set_writer`, `collab_data_set_auditor`, `collab_data_begin_write`,
-`collab_data_submit`, `collab_data_audit`, `collab_data_deprecate`.
+`collab_data_submit`, `collab_data_audit`, `collab_data_history`,
+`collab_data_deprecate`.
 
 ## Preset behavior
 

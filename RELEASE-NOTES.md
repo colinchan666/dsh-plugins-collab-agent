@@ -1,5 +1,74 @@
 # Release notes
 
+## 0.0.20
+
+### Major and round versions
+
+- Shared datasets now separate the published **major** (`vN`) from audit
+  **rounds** (`vN.M`). A rejected round closes the round, not the dataset; the
+  next write opens `vN.M+1` instead of bumping the major.
+- Approving a round publishes its content as `vN` and archives every round of
+  that major under `archive/vN/`, keeping `versions/` small while preserving the
+  full audit trail.
+- The auditor writes `versions/<round>/audit/<auditorId>/` while the round is
+  pending; round content stays writer-only and published evidence is read-only.
+- New `collab_data_history` tool lists rounds, including archived ones.
+- Legacy datasets migrate on first write: a published `vN` stays a major, while
+  a draft/pending/rejected `vN` becomes `vN.1`.
+
+## 0.0.19
+
+### Shared dataset naming
+
+- Each supervisor configures a dataset **name prefix** before creating datasets
+  or granting the data-writer role. The prefix is at most 8 characters, is
+  normalized to end with `-`, and must be unique across supervisors.
+- New datasets are created as `<prefix><name>` so supervisors share one global
+  dataset namespace without colliding.
+- Over-long dataset names now report an explicit
+  `dataset name must be at most 63 characters` error instead of a generic slug
+  error.
+- Dataset creation is file-locked against concurrent creates.
+
+### Audit role fixes
+
+- Auditors can accept, progress, complete and fail their audit subtasks.
+- `collab_task_accept` keeps the artifacts directory read-only for auditors; their
+  writable root remains the task audit directory.
+- `collab_peers` reports `auditor` instead of `ordinary` for auditor offers.
+- `/collab-link` forwards the requested `worker`/`auditor` role.
+
+### Shared data page
+
+- The dataset tree viewer and the deprecation action are available from the
+  selected dataset's management area; deprecation is no longer shown on every
+  dataset row.
+
+### Session registry
+
+- Orphaned or removed collaboration sessions are tombstoned before removal, so
+  the workspace scan no longer re-adds leftover
+  `.dsh-collab/sessions/<id>/session.json` entries that no longer exist in the
+  workspace.
+- Registry reconciliation is no longer one-shot and re-runs when agents start.
+
+### Session visibility
+
+- Session lists (authorization page and registration center) now read DSH's own
+  `sessionListMetadata.blank` projection and hide blank sessions, matching the
+  workspace browser. A session that gains its first turn reappears automatically.
+- Collaboration registries drop entries absent from the persisted session
+  corpus, so a leftover workdir without a session log no longer appears as a
+  live peer.
+
+### Preset tool mounts
+
+- The collaboration preset resolves its built-in skills directory from the DSH
+  install when the package-relative path is unavailable, and the profile-context
+  guard tolerates a missing `ctx`. A profile-installed copy therefore keeps
+  mounting the preset's full plugin list (`read`, `bash`, …) instead of
+  silently dropping every tool and failing with `unknown tool "read"`.
+
 ## 0.0.18
 
 ### Audit role and conflict approval
