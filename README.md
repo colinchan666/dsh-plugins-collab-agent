@@ -305,6 +305,11 @@ would require a DSH core entry-token API.
 - [`dsh-collab-api/README.md`](dsh-collab-api/README.md) — generated
   authorization Remote workspace and build details.
 - [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — per-release changelog.
+- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — shared-dataset
+  user manual for application developers: directory layout, data roles, and the
+  production/audit workflow.
+- [`docs/0.0.20-version-model.md`](docs/0.0.20-version-model.md) — the
+  major/round version-model implementation checklist.
 
 ## Publishing to npm
 
