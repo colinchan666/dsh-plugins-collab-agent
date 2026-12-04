@@ -7,6 +7,9 @@ const NAME = /^[a-z0-9][a-z0-9._-]*$/
 const NAME_MAX = 63
 const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
+const ROUND_STATUS = new Set(['draft', 'pending_audit', 'approved', 'rejected'])
+const SCHEMA_VERSION = 2
+const LEGACY_SPEC_FILE = 'data_spec.md'
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
 const normalizePrefix = prefix => {
   const value = String(prefix ?? '').trim().toLowerCase()
@@ -14,6 +17,8 @@ const normalizePrefix = prefix => {
   if (!PREFIX.test(value)) return undefined
   return /[.-]$/.test(value) ? value : `${value}-`
 }
+const majorOfId = id => String(id).split('.')[0]
+const roundOfId = id => Number(String(id).split('.')[1] ?? 0)
 
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
@@ -85,8 +90,52 @@ export class DataStore {
   }
   datasetDir(name) { return path.join(this.root, name) }
   metadataPath(name) { return path.join(this.datasetDir(name), 'data.json') }
-  versionPath(name, version) { return path.join(this.datasetDir(name), 'versions', version) }
-  read(name) { return readJson(this.metadataPath(name)) }
+  versionsDir(name) { return path.join(this.datasetDir(name), 'versions') }
+  versionPath(name, version) { return path.join(this.versionsDir(name), version) }
+  archiveRoot(name) { return path.join(this.datasetDir(name), 'archive') }
+  archiveDir(name, major) { return path.join(this.archiveRoot(name), major) }
+
+  /** Upgrade a v1 document in memory without touching the filesystem. */
+  upgrade(raw) {
+    if (raw === undefined || raw.version >= SCHEMA_VERSION) return raw
+    const versions = (raw.versions ?? []).map(item => {
+      if (item.kind !== undefined) return item
+      if (item.status === 'published') return { ...item, kind: 'major', major: item.id }
+      return { ...item, kind: 'round', major: item.id, round: 1, legacyDir: item.id }
+    })
+    const published = versions.find(item => item.kind === 'major')
+    const openRound = versions.find(item => item.kind === 'round' && item.status !== 'approved')
+    return {
+      ...raw,
+      version: SCHEMA_VERSION,
+      versions,
+      currentVersion: raw.currentVersion ?? published?.id ?? null,
+      activeRound: raw.activeRound ?? openRound?.id ?? null,
+    }
+  }
+
+  /** Rename legacy version directories and persist the v2 shape; callers hold the lock. */
+  migrateLocked(metadata) {
+    for (const item of metadata.versions) {
+      if (item.legacyDir === undefined) continue
+      const old = item.legacyDir
+      const next = `${item.major}.1`
+      const from = this.versionPath(metadata.datasetName, old)
+      const to = this.versionPath(metadata.datasetName, next)
+      if (fs.existsSync(from) && !fs.existsSync(to)) {
+        try { fs.renameSync(from, to) } catch { fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }) }
+      }
+      item.id = next
+      item.round = 1
+      delete item.legacyDir
+      if (metadata.activeRound === old) metadata.activeRound = next
+      if (metadata.currentVersion === old) metadata.currentVersion = next
+    }
+    metadata.version = SCHEMA_VERSION
+    return metadata
+  }
+
+  read(name) { return this.upgrade(readJson(this.metadataPath(name))) }
   list() {
     let entries
     try { entries = fs.readdirSync(this.root, { withFileTypes: true }) } catch { return [] }
@@ -96,6 +145,7 @@ export class DataStore {
       .filter(Boolean)
   }
   listOwned(supervisor) { return this.list().filter(dataset => dataset.owner === supervisor) }
+
   create({ name, displayName, description = '', owner, freshDate = null }) {
     const datasetName = normalizeName(name)
     if (!NAME.test(datasetName)) throw new Error('datasetName must be a lowercase semantic slug')
@@ -104,11 +154,11 @@ export class DataStore {
       if (this.read(datasetName) !== undefined) throw new Error(`dataset already exists: ${datasetName}`)
       const dir = this.datasetDir(datasetName)
       mkdirp(dir, 0o755)
-      mkdirp(path.join(dir, 'versions'), 0o755)
-      fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
+      mkdirp(this.versionsDir(datasetName), 0o755)
+      fs.writeFileSync(path.join(dir, 'dataset-spec.md'), `# Dataset Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
       const metadata = {
-        version: 1, datasetName, displayName: String(displayName ?? datasetName), description,
-        owner, status: 'draft', fresh_date: freshDate, currentVersion: null,
+        version: SCHEMA_VERSION, datasetName, displayName: String(displayName ?? datasetName), description,
+        owner, status: 'draft', fresh_date: freshDate, currentVersion: null, activeRound: null,
         createdAt: Date.now(), updatedAt: Date.now(), versions: [],
       }
       writeJson(this.metadataPath(datasetName), metadata)
@@ -120,85 +170,216 @@ export class DataStore {
     return withFileLock(this.metadataPath(datasetName), () => {
       const metadata = this.read(datasetName)
       if (metadata === undefined) throw new Error(`unknown dataset: ${datasetName}`)
+      this.migrateLocked(metadata)
       mutate(metadata)
       metadata.updatedAt = Date.now()
       writeJson(this.metadataPath(datasetName), metadata)
       return metadata
     })
   }
+
+  /** Path of one version id, following an archived round to its archive directory. */
+  entryPath(name, metadata, versionId) {
+    const item = metadata?.versions?.find(version => version.id === versionId)
+    if (item === undefined) return undefined
+    if (item.archived === true && typeof item.archivePath === 'string') return path.join(this.datasetDir(name), item.archivePath)
+    return this.versionPath(name, versionId)
+  }
+  resolveVersionPath(name, versionId) {
+    const metadata = this.read(name)
+    return metadata === undefined ? undefined : this.entryPath(name, metadata, versionId)
+  }
   currentPath(name) {
     const metadata = this.read(name)
-    return metadata?.currentVersion === null || metadata?.currentVersion === undefined
-      ? undefined
-      : this.versionPath(metadata.datasetName, metadata.currentVersion)
+    if (metadata?.currentVersion === null || metadata?.currentVersion === undefined) return undefined
+    return this.entryPath(name, metadata, metadata.currentVersion)
   }
   pendingPath(name) {
     const metadata = this.read(name)
-    const item = metadata?.versions.find(version => version.status === 'draft' || version.status === 'pending_audit')
-    return item === undefined ? undefined : this.versionPath(metadata.datasetName, item.id)
+    if (metadata?.activeRound === null || metadata?.activeRound === undefined) return undefined
+    return this.entryPath(name, metadata, metadata.activeRound)
   }
+
+  nextRoundPlan(metadata, fromVersion) {
+    const roundsOf = major => metadata.versions.filter(item => item.kind === 'round' && item.major === major)
+    const maxRound = major => roundsOf(major).reduce((max, item) => Math.max(max, Number(item.round) || 0), 0)
+    const maxMajor = metadata.versions.reduce((max, item) => {
+      if (item.kind !== 'major' && item.kind !== 'round') return max
+      return Math.max(max, Number(String(item.major ?? item.id).slice(1)) || 0)
+    }, 0)
+    const nextMajor = () => `v${maxMajor + 1}`
+    const publishedMajors = new Set(metadata.versions.filter(item => item.kind === 'major').map(item => item.id))
+    if (fromVersion !== undefined) {
+      const found = metadata.versions.find(item => item.id === fromVersion)
+      if (found !== undefined) {
+        if (found.kind === 'major') {
+          const major = nextMajor()
+          return { id: `${major}.1`, major, round: 1, baseId: found.id }
+        }
+        const major = found.major
+        if (publishedMajors.has(major)) {
+          const next = nextMajor()
+          return { id: `${next}.1`, major: next, round: 1, baseId: found.id }
+        }
+        const round = maxRound(major) + 1
+        return { id: `${major}.${round}`, major, round, baseId: found.id }
+      }
+      // An unknown base starts an empty version on the next available line.
+    }
+    if (metadata.activeRound !== null && metadata.activeRound !== undefined) {
+      const last = metadata.versions.find(item => item.id === metadata.activeRound)
+      const major = last?.major ?? majorOfId(metadata.activeRound)
+      if (!publishedMajors.has(major)) {
+        const round = maxRound(major) + 1
+        return { id: `${major}.${round}`, major, round, baseId: metadata.activeRound }
+      }
+    }
+    if (metadata.currentVersion !== null && metadata.currentVersion !== undefined) {
+      const major = nextMajor()
+      return { id: `${major}.1`, major, round: 1, baseId: metadata.currentVersion }
+    }
+    return { id: 'v1.1', major: 'v1', round: 1, baseId: undefined }
+  }
+
   beginWrite(supervisor, name, sessionId, fromVersion = undefined) {
     const config = this.supervisorConfig(supervisor)
     if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
     const metadata = this.update(name, data => {
       if (data.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
-      const draft = data.versions.find(item => item.status === 'draft')
-      if (draft !== undefined) return
-      const baseId = fromVersion ?? data.currentVersion
-      const base = data.versions.find(item => item.id === baseId)
-      if (base !== undefined && base.status !== 'published' && base.status !== 'rejected') throw new Error('base version is not readable')
-      const highest = data.versions.reduce((max, item) => Math.max(max, Number(item.id.slice(1)) || 0), Number((data.currentVersion ?? 'v0').slice(1)) || 0)
-      const next = highest + 1
-      const version = `v${next}`
-      const dir = this.versionPath(data.datasetName, version)
-      if (base !== undefined) fs.cpSync(this.versionPath(data.datasetName, base.id), dir, { recursive: true })
-      else mkdirp(dir, 0o755)
-      data.versions.push({ id: version, status: 'draft', createdAt: Date.now(), createdBy: sessionId, fresh_date: data.fresh_date })
+      const existingDraft = data.versions.find(item => item.kind === 'round' && item.status === 'draft')
+      if (existingDraft !== undefined) return
+      const plan = this.nextRoundPlan(data, fromVersion)
+      const dir = this.versionPath(data.datasetName, plan.id)
+      mkdirp(dir, 0o755)
+      const base = plan.baseId === undefined ? undefined : data.versions.find(item => item.id === plan.baseId)
+      if (base !== undefined) {
+        const baseDir = this.entryPath(data.datasetName, data, base.id)
+        if (baseDir !== undefined && fs.existsSync(baseDir)) {
+          // A new round carries the content only; audit evidence stays with its round.
+          fs.cpSync(baseDir, dir, { recursive: true, filter: source => !source.split(path.sep).includes('audit') })
+        }
+      }
+      data.versions.push({
+        id: plan.id, kind: 'round', major: plan.major, round: plan.round,
+        status: 'draft', createdAt: Date.now(), createdBy: sessionId,
+        submittedAt: null, auditedAt: null, auditedBy: null, audit: null,
+        archived: false, archivePath: null, fresh_date: data.fresh_date,
+      })
+      data.activeRound = plan.id
       data.status = 'draft'
     })
-    const draft = metadata.versions.find(item => item.status === 'draft')
+    const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
     if (draft === undefined) throw new Error('no draft version available')
     return this.versionPath(metadata.datasetName, draft.id)
   }
+
+  /** Copy an approved round's content into `versions/<major>/` and archive its rounds. */
+  publishRound(metadata, round) {
+    const major = round.major
+    const roundDir = this.versionPath(metadata.datasetName, round.id)
+    const majorDir = this.versionPath(metadata.datasetName, major)
+    if (fs.existsSync(majorDir)) fs.rmSync(majorDir, { recursive: true, force: true })
+    mkdirp(majorDir, 0o755)
+    if (fs.existsSync(roundDir)) {
+      const auditDir = path.join(roundDir, 'audit')
+      // Publish the whole content snapshot, not just the well-known files.
+      // Audit evidence stays with its archived round, and a legacy spec is
+      // republished under the new name.
+      fs.cpSync(roundDir, majorDir, {
+        recursive: true,
+        filter: source => !source.startsWith(auditDir) && path.basename(source) !== LEGACY_SPEC_FILE,
+      })
+    }
+    const legacySpec = path.join(roundDir, LEGACY_SPEC_FILE)
+    if (!fs.existsSync(path.join(majorDir, 'dataset-spec.md')) && fs.existsSync(legacySpec)) {
+      fs.copyFileSync(legacySpec, path.join(majorDir, 'dataset-spec.md'))
+    }
+    round.status = 'approved'
+    round.approvedAt = Date.now()
+    const majorEntry = metadata.versions.find(item => item.kind === 'major' && item.id === major)
+    if (majorEntry === undefined) {
+      metadata.versions.push({
+        id: major, kind: 'major', major, status: 'published',
+        publishedAt: Date.now(), publishedFrom: round.id,
+        archived: false, archivePath: null,
+      })
+    } else {
+      majorEntry.status = 'published'
+      majorEntry.publishedFrom = round.id
+      majorEntry.publishedAt = Date.now()
+    }
+    this.archiveRounds(metadata, major)
+    metadata.currentVersion = major
+    metadata.activeRound = null
+    metadata.status = 'published'
+  }
+
+  /** Move every round of one published major into `archive/<major>/`. */
+  archiveRounds(metadata, major) {
+    const rounds = metadata.versions.filter(item => item.kind === 'round' && item.major === major && item.archived !== true)
+    const archiveDir = this.archiveDir(metadata.datasetName, major)
+    if (rounds.length > 0) mkdirp(archiveDir, 0o755)
+    for (const round of rounds) {
+      const from = this.versionPath(metadata.datasetName, round.id)
+      const to = path.join(archiveDir, round.id)
+      if (fs.existsSync(from)) {
+        try { fs.renameSync(from, to) } catch { fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }) }
+      }
+      round.archived = true
+      round.archivePath = ['archive', major, round.id].join('/')
+    }
+    const majorEntry = metadata.versions.find(item => item.kind === 'major' && item.id === major)
+    if (majorEntry !== undefined) majorEntry.archivePath = ['archive', major].join('/')
+  }
+
   submitWrite(supervisor, name, sessionId) {
     const config = this.supervisorConfig(supervisor)
     return this.update(name, metadata => {
       if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
       if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
-      const draft = metadata.versions.find(item => item.status === 'draft')
+      const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
       if (draft === undefined) throw new Error('no draft version to submit')
+      draft.submittedAt = Date.now()
       if (config.auditorSessionId === null) {
-        draft.status = 'published'
-        draft.publishedAt = Date.now()
-        metadata.currentVersion = draft.id
-        metadata.status = 'published'
+        this.publishRound(metadata, draft)
       } else {
         draft.status = 'pending_audit'
         metadata.status = 'pending_audit'
       }
     })
   }
+
   auditWrite(supervisor, name, version, decision, sessionId) {
     const config = this.supervisorConfig(supervisor)
     return this.update(name, metadata => {
       if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
       if (config.auditorSessionId === null || config.auditorSessionId !== sessionId) throw new Error('session is not the designated data auditor')
-      const item = metadata.versions.find(candidate => candidate.id === version)
-      if (item === undefined || item.status !== 'pending_audit') throw new Error('version is not pending audit')
-      item.auditedAt = Date.now()
-      item.auditedBy = sessionId
+      const round = metadata.versions.find(candidate => candidate.kind === 'round' && candidate.id === version)
+      if (round === undefined || round.status !== 'pending_audit') throw new Error('version is not pending audit')
+      round.auditedAt = Date.now()
+      round.auditedBy = sessionId
+      round.audit = { ...(round.audit ?? {}), auditorSessionId: sessionId, decision }
       if (decision === 'approve') {
-        item.status = 'published'
-        metadata.currentVersion = item.id
-        metadata.status = 'published'
+        this.publishRound(metadata, round)
       } else {
-        item.status = 'rejected'
-        metadata.status = metadata.currentVersion ? 'published' : 'draft'
+        round.status = 'rejected'
+        metadata.activeRound = round.id
+        metadata.status = metadata.currentVersion !== null && metadata.currentVersion !== undefined ? 'published' : 'draft'
       }
     })
   }
+
   setStatus(name, status) {
     if (!DATASET_STATUS.has(status)) throw new Error('invalid dataset status')
     return this.update(name, metadata => { metadata.status = status })
+  }
+
+  /** Rounds of one dataset, optionally filtered to a major, newest first. */
+  history(name, major = undefined) {
+    const metadata = this.read(name)
+    if (metadata === undefined) return []
+    return metadata.versions
+      .filter(item => item.kind === 'round' && (major === undefined || item.major === major))
+      .sort((left, right) => (Number(right.round) || 0) - (Number(left.round) || 0))
   }
 }

@@ -614,7 +614,7 @@ test('real browser: shared data page creates and inspects a dataset', async t =>
     return true
   })()`)
   assert.equal(openedManage, true)
-  await waitFor(browser.evaluate, "document.body.innerText.includes('data_spec.md')", 10_000)
+  await waitFor(browser.evaluate, "document.body.innerText.includes('dataset-spec.md')", 10_000)
 
   const viewedJson = await browser.evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent.trim() === 'data.json')

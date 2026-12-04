@@ -34,7 +34,7 @@ test('the access policy recognizes supervisor delivery reads', () => {
   }
 })
 
-test('the access policy enforces dataset owner, writer, auditor and offers', () => {
+test('the access policy scopes writer content, auditor audit files and archive reads', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-access-'))
   try {
     const sharedRoot = path.join(root, 'shared')
@@ -43,9 +43,11 @@ test('the access policy enforces dataset owner, writer, auditor and offers', () 
         datasetName: 'panel',
         owner: 'session-owner',
         currentVersion: 'v1',
+        activeRound: 'v1.2',
         versions: [
-          { id: 'v1', status: 'published' },
-          { id: 'v2', status: 'draft' },
+          { id: 'v1', kind: 'major', major: 'v1', status: 'published' },
+          { id: 'v1.1', kind: 'round', major: 'v1', round: 1, status: 'draft' },
+          { id: 'v1.2', kind: 'round', major: 'v1', round: 2, status: 'pending_audit' },
         ],
       } : undefined,
       supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
@@ -56,21 +58,39 @@ test('the access policy enforces dataset owner, writer, auditor and offers', () 
       requests: { listForRequester: () => [] },
       isSupervisorSession: () => false, isManagedWorker: () => false,
     })
-    const v1 = path.join(sharedRoot, 'data', 'panel', 'versions', 'v1')
-    const v2 = path.join(sharedRoot, 'data', 'panel', 'versions', 'v2')
-    const metadata = path.join(sharedRoot, 'data', 'panel', 'data.json')
+    const base = path.join(sharedRoot, 'data', 'panel')
+    const v1 = path.join(base, 'versions', 'v1')
+    const draft = path.join(base, 'versions', 'v1.1')
+    const pending = path.join(base, 'versions', 'v1.2')
+    const draftAudit = path.join(draft, 'audit', 'session-auditor', 'report.md')
+    const pendingAudit = path.join(pending, 'audit', 'session-auditor', 'report.md')
+    const archive = path.join(base, 'archive', 'v1', 'v1.1')
+    const metadata = path.join(base, 'data.json')
     // owner has full access
     assert.equal(policy('session-owner').dataAccessFor(v1, true), true)
-    // writer writes only draft/pending versions, never metadata or published versions
-    assert.equal(policy('session-writer').dataAccessFor(v2, true), true)
+    // writer owns draft round content only
+    assert.equal(policy('session-writer').dataAccessFor(draft, true), true)
+    assert.equal(policy('session-writer').dataAccessFor(path.join(draft, 'dataset-catalog.json'), true), true)
     assert.equal(policy('session-writer').dataAccessFor(v1, true), false)
+    assert.equal(policy('session-writer').dataAccessFor(pending, true), false)
+    assert.equal(policy('session-writer').dataAccessFor(draftAudit, true), false)
     assert.equal(policy('session-writer').dataAccessFor(metadata, true), false)
-    // writer and auditor read any version
-    assert.equal(policy('session-writer').dataAccessFor(v2, false), true)
-    assert.equal(policy('session-auditor').dataAccessFor(v2, false), true)
-    // ordinary offer worker reads current only
+    // auditor owns the pending round audit directory only
+    assert.equal(policy('session-auditor').dataAccessFor(pendingAudit, true), true)
+    assert.equal(policy('session-auditor').dataAccessFor(pending, true), false)
+    assert.equal(policy('session-auditor').dataAccessFor(draftAudit, true), false)
+    assert.equal(policy('session-auditor').dataAccessFor(metadata, true), false)
+    // writer and auditor read rounds and archive
+    assert.equal(policy('session-writer').dataAccessFor(pending, false), true)
+    assert.equal(policy('session-auditor').dataAccessFor(draft, false), true)
+    assert.equal(policy('session-writer').dataAccessFor(archive, false), true)
+    assert.equal(policy('session-auditor').dataAccessFor(archive, false), true)
+    assert.equal(policy('session-writer').dataAccessFor(archive, true), false)
+    // ordinary offer worker reads the current major only
     assert.equal(policy('session-reader').dataAccessFor(v1, false), true)
-    assert.equal(policy('session-reader').dataAccessFor(v2, false), false)
+    assert.equal(policy('session-reader').dataAccessFor(pending, false), false)
+    assert.equal(policy('session-reader').dataAccessFor(pendingAudit, false), false)
+    assert.equal(policy('session-reader').dataAccessFor(archive, false), false)
     assert.equal(policy('session-reader').dataAccessFor(metadata, false), false)
     assert.equal(policy('session-reader').dataAccessFor(v1, true), false)
     // non-offer session cannot read

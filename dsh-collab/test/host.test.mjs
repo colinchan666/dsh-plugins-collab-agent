@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { apply } from '../index.js'
+import { RelationshipStore } from '../lib/relationships.js'
 
 const PRESET = 'collab'
 const A = 'session-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -149,7 +150,8 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 54)
+    assert.equal(harness.tools.length, 55)
+    assert.ok(harness.tools.some(entry => entry.definition.name === 'collab_data_history'))
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)
     const doctorOutput = JSON.parse(doctor.definition.execute({}, { agent: a }))
@@ -1312,12 +1314,12 @@ test('the shared-data panel lists, creates, reads and configures datasets', asyn
     assert.deepEqual(listed.auditors, [D])
 
     const tree = admin.panel(A, 'dataTree', { datasetName: 'e2e-panel-data' })
-    assert.deepEqual(tree.entries.map(item => item.path), ['data.json', 'data_spec.md', 'versions'])
+    assert.deepEqual(tree.entries.map(item => item.path), ['data.json', 'dataset-spec.md', 'versions'])
     const metadata = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data.json' })
     assert.match(metadata.content, /"datasetName": "e2e-panel-data"/u)
     assert.equal(metadata.content.includes('\n  "'), true)
-    const spec = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data_spec.md' })
-    assert.match(spec.content, /# Data Spec: e2e-panel-data/u)
+    const spec = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'dataset-spec.md' })
+    assert.match(spec.content, /# Dataset Spec: e2e-panel-data/u)
     assert.throws(() => admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'versions/v1' }), /only data\.json/u)
 
     const writer = admin.panel(A, 'dataSetWriter', { sessionId: B })
@@ -1393,4 +1395,48 @@ test('collab_peers reports the auditor role', async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('shared data rounds publish as a major and archived rounds stay readable', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-host-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorId = 'session-11111111-1111-4111-8111-111111111111'
+    const workerId = 'session-22222222-2222-4222-8222-222222222222'
+    const auditorId = 'session-33333333-3333-4333-8333-333333333333'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorId, worker: workerId, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: supervisorId, worker: auditorId, offer: true, role: 'auditor' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const supervisor = harness.makeAgent(supervisorId, 'supervisor')
+    const worker = harness.makeAgent(workerId, 'collab')
+    const auditor = harness.makeAgent(auditorId, 'collab')
+    await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
+    await harness.emit('agent/created', { agent: worker, source: 'startup' })
+    await harness.emit('agent/created', { agent: auditor, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_create', supervisor, { name: 'panel' })
+    call('collab_data_set_writer', supervisor, { sessionId: workerId })
+    call('collab_data_set_auditor', supervisor, { sessionId: auditorId })
+    const begin = call('collab_data_begin_write', worker, { datasetName: 'test-panel' })
+    assert.equal(begin.version, 'v1.1')
+    fs.writeFileSync(path.join(begin.path, 'dataset-catalog.json'), '{"rows":[]}')
+    call('collab_data_submit', worker, { datasetName: 'test-panel' })
+    call('collab_data_audit', auditor, { datasetName: 'test-panel', version: 'v1.1', decision: 'approve' })
+    const current = call('collab_data_path', worker, { datasetName: 'test-panel' })
+    assert.ok(current.path.endsWith(path.join('versions', 'v1')))
+    const archived = call('collab_data_path', worker, { datasetName: 'test-panel', version: 'v1.1' })
+    assert.ok(archived.path.endsWith(path.join('archive', 'v1', 'v1.1')))
+    const history = call('collab_data_history', supervisor, { datasetName: 'test-panel' })
+    assert.equal(history.currentVersion, 'v1')
+    assert.equal(history.activeRound, null)
+    assert.equal(history.rounds.length, 1)
+    assert.equal(history.rounds[0].id, 'v1.1')
+    assert.equal(history.rounds[0].archived, true)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

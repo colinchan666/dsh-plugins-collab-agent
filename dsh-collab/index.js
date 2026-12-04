@@ -1294,7 +1294,7 @@ export function apply(ctx, config = {}) {
       if (version !== undefined) {
         if (!isOwner && !isWriter && !isAuditor && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
         if (!metadata.versions.some(item => item.id === version)) throw new Error('unknown dataset version')
-        dir = dataStore.versionPath(datasetName, version)
+        dir = dataStore.resolveVersionPath(datasetName, version)
       } else if (isOwner || isWriter || isAuditor) {
         dir = dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName)
       } else if (offered) {
@@ -1362,7 +1362,7 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_begin_write',
-    description: 'Start or resume the next shared dataset version. fromVersion defaults to the current version; if it names an unknown version the new version starts empty.',
+    description: 'Start or resume the next audit round of a shared dataset. Rounds are named vN.M; a rejected round is closed and the next round is vN.(M+1). fromVersion names the base content to copy; an unknown value starts an empty round.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string', description: 'Base version to copy. Defaults to currentVersion; an unknown value starts an empty version.' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
@@ -1371,12 +1371,12 @@ export function apply(ctx, config = {}) {
       if (metadata === undefined) throw new Error('unknown dataset')
       const draftPath = dataStore.beginWrite(metadata.owner, datasetName, exec.agent.id, args?.fromVersion)
       bindDeliverySandbox(exec.agent.id, draftPath, true)
-      return JSON.stringify({ datasetName, path: draftPath })
+      return JSON.stringify({ datasetName, version: path.basename(draftPath), path: draftPath })
     },
   })
   ctx.tools.register({
     name: 'collab_data_submit',
-    description: 'Submit the current draft for publication or audit.',
+    description: 'Submit the current draft round for publication or audit.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
@@ -1388,7 +1388,7 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_audit',
-    description: 'Approve or reject a pending shared dataset version.',
+    description: 'Approve or reject a pending audit round. Approval publishes the round as its major version (vN) and archives that major rounds.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }, required: ['datasetName', 'version', 'decision'], additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
@@ -1396,6 +1396,30 @@ export function apply(ctx, config = {}) {
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
       return JSON.stringify({ dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_history',
+    description: 'List the audit rounds of a shared dataset, newest first, including archived rounds.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, major: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const visible = metadata.owner === exec.agent.id
+        || config.writerSessionId === exec.agent.id
+        || config.auditorSessionId === exec.agent.id
+        || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      if (!visible) throw new Error('dataset is not readable by this session')
+      const major = typeof args?.major === 'string' ? args.major : undefined
+      return JSON.stringify({
+        datasetName,
+        currentVersion: metadata.currentVersion,
+        activeRound: metadata.activeRound,
+        rounds: dataStore.history(datasetName, major),
+      })
     },
   })
 
@@ -1427,11 +1451,20 @@ export function apply(ctx, config = {}) {
       if (metadata?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       // Only expose the viewable metadata files and the version directory skeleton;
       // never walk into version directories to list large data payloads.
+      const datasetDir = dataStore.datasetDir(datasetName)
+      const specFile = fs.existsSync(path.join(datasetDir, 'dataset-spec.md')) ? 'dataset-spec.md' : 'data_spec.md'
+      const versions = metadata?.versions ?? []
+      const majors = versions.filter(version => version.kind === 'major')
+      const activeRounds = versions.filter(version => version.kind === 'round' && version.archived !== true)
+      const archivedRounds = versions.filter(version => version.kind === 'round' && version.archived === true)
       const entries = [
         { path: 'data.json', type: 'file' },
-        { path: 'data_spec.md', type: 'file' },
+        { path: specFile, type: 'file' },
         { path: 'versions', type: 'dir' },
-        ...(metadata?.versions ?? []).map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
+        ...majors.map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
+        ...activeRounds.map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
+        ...(archivedRounds.length === 0 ? [] : [{ path: 'archive', type: 'dir' }]),
+        ...archivedRounds.map(version => ({ path: version.archivePath, type: 'dir' })),
       ]
       return { entries }
     }
@@ -1439,7 +1472,7 @@ export function apply(ctx, config = {}) {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       const relative = String(args?.path ?? '')
-      if (relative !== 'data.json' && relative !== 'data_spec.md') throw new Error('only data.json and data_spec.md can be viewed')
+      if (relative !== 'data.json' && relative !== 'dataset-spec.md' && relative !== 'data_spec.md') throw new Error('only data.json and dataset-spec.md can be viewed')
       const file = path.join(dataStore.datasetDir(String(args.datasetName)), relative)
       if (!fs.existsSync(file)) throw new Error('file does not exist')
       const raw = fs.readFileSync(file, 'utf8')

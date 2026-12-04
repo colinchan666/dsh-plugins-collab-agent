@@ -1,0 +1,482 @@
+# Shared Data Framework Manual
+
+> Audience: developers building applications on top of this framework (data
+> production, data audit, data consumption).
+> Version: 0.0.20 (major/round version model)
+
+---
+
+## 1. Overview
+
+The shared data framework provides **supervisor-owned, versioned, auditable**
+datasets to collaboration sessions.
+
+Core concepts:
+
+| Concept | Meaning |
+|---|---|
+| **dataset** | One shared dataset with a globally unique name (`<prefix><name>`) |
+| **major** | A published version line, such as `v1`, `v2` |
+| **round** | One audit cycle inside a major, such as `v1.1`, `v1.2` |
+| **audit** | Audit artifacts under `audit/<auditorId>/` inside a round |
+| **archive** | Rounds archived after final approval, under `archive/<major>/` |
+
+Version relationship:
+
+```text
+v1           published major (external version)
+v1.1         round 1 (may be rejected)
+v1.2         round 2 (approved by the auditor)
+→ v1.2 becomes v1 on approval; v1.1/v1.2 are archived under archive/v1/
+```
+
+Key design: **a rejected round does not reject the dataset.** Rejecting a round
+only closes that round; the next write opens `v1.2` without bumping the major.
+This keeps multi-round iteration from inflating `v1/v2/v3…`.
+
+---
+
+## 2. Directory Layout
+
+### 2.1 Root
+
+```text
+<sharedRoot>/
+  data/
+    .supervisors/<supervisorId>.json      # per-supervisor role configuration
+    <datasetName>/
+      ...
+```
+
+- `sharedRoot` defaults to `~/.dsh/collab/shared` and can be overridden by the
+  plugin's `sharedRoot` config;
+- every directory under `data/` is a dataset; directories starting with `.`
+  (such as `.supervisors`) are not datasets.
+
+### 2.2 Dataset directory
+
+```text
+data/<datasetName>/
+  data.json                    # dataset metadata (schema v2)
+  dataset-spec.md                 # dataset spec template
+  versions/
+    v1/                        # published major (content snapshot)
+      dataset-catalog.json
+      dataset-spec.md
+    v2.1/                      # currently open audit round
+      dataset-catalog.json
+      dataset-spec.md
+      audit/
+        <auditorId>/
+          report.md
+          findings.json
+  archive/
+    v1/
+      v1.1/                    # rounds archived after final approval
+        dataset-catalog.json
+        dataset-spec.md
+        audit/<auditorId>/...
+      v1.2/
+```
+
+Rules:
+
+- `versions/vN/` appears only **after publication** and holds content only;
+- `versions/vN.M/` is a round: content plus `audit/`;
+- `archive/vN/vN.M/` is an archived round and is **read-only**;
+- archived rounds are never deleted; they preserve audit evidence.
+
+> Note the distinction: `data/<dataset>/data.json` is the framework-maintained
+> **dataset metadata**; `versions/<vN or vN.M>/dataset-catalog.json` is the
+> writer-maintained **data content**. Same file name, different owners.
+
+### 2.3 `data.json` (schema v2)
+
+```json
+{
+  "version": 2,
+  "datasetName": "team-sales",
+  "displayName": "Team sales",
+  "description": "",
+  "owner": "session-<supervisor>",
+  "status": "published",
+  "fresh_date": "2026-12-01",
+  "currentVersion": "v1",
+  "activeRound": "v2.1",
+  "createdAt": 1796000000000,
+  "updatedAt": 1796000000000,
+  "versions": [
+    {
+      "id": "v1.1",
+      "kind": "round",
+      "major": "v1",
+      "round": 1,
+      "status": "rejected",
+      "createdAt": 1796000000000,
+      "createdBy": "session-<writer>",
+      "submittedAt": 1796000100000,
+      "auditedAt": 1796000200000,
+      "auditedBy": "session-<auditor>",
+      "audit": { "auditorSessionId": "session-<auditor>", "decision": "reject" },
+      "archived": true,
+      "archivePath": "archive/v1/v1.1"
+    },
+    {
+      "id": "v1.2",
+      "kind": "round",
+      "major": "v1",
+      "round": 2,
+      "status": "approved",
+      "audit": { "auditorSessionId": "session-<auditor>", "decision": "approve" },
+      "archived": true,
+      "archivePath": "archive/v1/v1.2"
+    },
+    {
+      "id": "v1",
+      "kind": "major",
+      "major": "v1",
+      "status": "published",
+      "publishedFrom": "v1.2",
+      "publishedAt": 1796000300000,
+      "archivePath": "archive/v1"
+    }
+  ]
+}
+```
+
+Field reference:
+
+| Field | Description |
+|---|---|
+| `version` | Metadata schema version; currently `2` |
+| `datasetName` | Full dataset name (with prefix) |
+| `owner` | Supervisor session id |
+| `status` | `draft` / `pending_audit` / `published` / `deprecated` |
+| `currentVersion` | Published major id, or `null` |
+| `activeRound` | Open round id, or `null` |
+| `versions[]` | Unified list of rounds and majors, distinguished by `kind` |
+| `versions[].status` (round) | `draft` / `pending_audit` / `approved` / `rejected` |
+| `versions[].status` (major) | `published` |
+| `archived` / `archivePath` | Whether a round is archived and its relative path |
+| `publishedFrom` | Which round published this major |
+
+### 2.4 Naming
+
+| Object | Rule |
+|---|---|
+| dataset name | Lowercase slug: `^[a-z0-9][a-z0-9._-]*$`, total length ≤ 63 |
+| prefix | ≤ 8 chars, lowercase letters/digits/`._-`, globally unique |
+| full name | `<prefix><name>`, e.g. `team-sales` |
+| major | `v1`, `v2`, … |
+| round | `<major>.<index>`, e.g. `v1.3` |
+
+### 2.5 Archiving
+
+On final `approve`:
+
+1. the round's content is copied to `versions/<major>/`;
+2. **all** rounds of that major (`vN.1 … vN.M`) move to `archive/<major>/`;
+3. `versions/` keeps only published majors and the open round.
+
+---
+
+## 3. Data Roles
+
+### 3.1 Roles
+
+| Role | How it is created | Responsibility |
+|---|---|---|
+| **supervisor (owner)** | The session that created the dataset | Configure prefix/writer/auditor, create/deprecate datasets, read all content and audits |
+| **writer** | A worker assigned by the supervisor | Write data content inside a round |
+| **auditor** | An auditor assigned by the supervisor | Write audit artifacts inside a round and approve/reject |
+| **offered worker** | Has an offer relationship with the supervisor | Read the current published version only |
+| **other sessions** | — | No access |
+
+> One supervisor may have exactly **one writer** and **one auditor**.
+> Multi-auditor isolation lands in a later release.
+
+### 3.2 Role configuration
+
+```text
+data/.supervisors/<supervisorId>.json
+```
+
+```json
+{
+  "supervisor": "session-<supervisor>",
+  "datasetPrefix": "team-",
+  "writerSessionId": "session-<writer>",
+  "auditorSessionId": "session-<auditor>"
+}
+```
+
+- setting a writer requires the target to have a **worker** offer;
+- setting an auditor requires the target to have an **auditor** offer;
+- changing roles only affects later operations; it never rewrites historical
+  audit records.
+
+### 3.3 Permission matrix
+
+| Path | supervisor | writer | auditor | offered worker |
+|---|---|---|---|---|
+| `data/<dataset>/data.json` (metadata) | read/write | not visible | not visible | not visible |
+| `versions/vN/**` (published) | read/write | read | read | read |
+| `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
+| `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
+| `archive/**` | read/write | read | read | not visible |
+
+Additional rules:
+
+- the writer cannot write `audit/`; the auditor cannot write round content;
+- the content and audit artifacts of published/rejected rounds are **read-only**;
+- the archive is read-only for every role (the supervisor's metadata writes go
+  through the tools, not the archive).
+
+### 3.4 Concurrency and consistency
+
+- every metadata mutation takes a file lock on `data.json.lock`, serializing
+  writers;
+- one dataset has at most one `draft` round at a time;
+- calling `begin_write` again as the writer **reuses** the current draft and
+  never creates a new round.
+
+---
+
+## 4. Data Production Workflow
+
+### 4.1 Setup (supervisor)
+
+```text
+1. collab_data_set_prefix  { prefix: "team" }
+2. establish worker/auditor offers for the target sessions
+3. collab_data_set_writer  { sessionId: "<writer>" }
+4. collab_data_set_auditor { sessionId: "<auditor>" }   # optional
+5. collab_data_create      { name: "sales", displayName: "Team sales" }
+```
+
+`collab_data_create` returns `dataset.datasetName` as `team-sales`. Every later
+tool call uses this full name.
+
+### 4.2 Produce a round (writer)
+
+```text
+collab_data_begin_write { datasetName: "team-sales" }
+→ { datasetName, version: "v1.1", path: ".../versions/v1.1" }
+```
+
+The writer then writes content under the returned `path`:
+
+```text
+versions/v1.1/
+  dataset-catalog.json   # actual data (JSON)
+  dataset-spec.md   # data spec
+```
+
+```text
+collab_data_submit { datasetName: "team-sales" }
+```
+
+- with an auditor: the round becomes `pending_audit`;
+- without an auditor: it publishes as `v1` and archives immediately.
+
+### 4.3 Audit (auditor)
+
+```text
+collab_data_path { datasetName: "team-sales" }
+→ path = versions/v1.1 (the pending round)
+
+# the auditor writes under versions/v1.1/audit/<auditorId>/
+collab_data_audit { datasetName: "team-sales", version: "v1.1", decision: "approve" }
+```
+
+- `approve`: the whole round content (excluding `audit/`) is copied to `versions/v1/`, `v1.1` is archived to
+  `archive/v1/v1.1`, `currentVersion = "v1"`;
+- `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged.
+
+### 4.4 Multi-round iteration
+
+```text
+v1.1  rejected   (the writer fixes based on the audit)
+v1.2  rejected
+v1.3  approved → published as v1
+```
+
+After each rejection the writer calls:
+
+```text
+collab_data_begin_write { datasetName: "team-sales" }
+→ { version: "v1.2", path: ".../versions/v1.2" }
+```
+
+A new round copies the previous round's content but **never** copies `audit/`.
+
+### 4.5 Changing a published version
+
+```text
+currentVersion = "v1"
+collab_data_begin_write { datasetName: "team-sales" }
+→ { version: "v2.1" }
+```
+
+The new major starts from `v1` content and follows the same audit/publish flow.
+
+### 4.6 Choosing a base
+
+`collab_data_begin_write` accepts an optional `fromVersion`:
+
+| fromVersion | Behavior |
+|---|---|
+| omitted | open round → next round; else a new major from `currentVersion`; else `v1.1` |
+| a round of the open line | next round of the same major, content copied from it |
+| a round of a published major | a new major starting from that round's content |
+| a major | a new major starting from that major's content |
+| unknown | an empty round |
+
+### 4.7 Traceability
+
+```text
+collab_data_history { datasetName: "team-sales" }
+→ { currentVersion: "v1", activeRound: null, rounds: [...] }
+
+collab_data_path { datasetName: "team-sales", version: "v1.1" }
+→ path = archive/v1/v1.1 (read-only)
+```
+
+---
+
+## 5. Tool Reference
+
+| Tool | Caller | Parameters | Returns |
+|---|---|---|---|
+| `collab_data_list` | any visible session | — | `{ datasets }` |
+| `collab_data_path` | readable session | `datasetName`, optional `version` | `{ datasetName, path, read, write }` |
+| `collab_data_create` | supervisor | `name`, `displayName?`, `description?`, `freshDate?` | `{ dataset }` |
+| `collab_data_set_prefix` | supervisor | `prefix` | `{ config }` |
+| `collab_data_set_writer` | supervisor | `sessionId` | `{ config }` |
+| `collab_data_set_auditor` | supervisor | `sessionId` | `{ config }` |
+| `collab_data_begin_write` | writer | `datasetName`, optional `fromVersion` | `{ datasetName, version, path }` |
+| `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
+| `collab_data_audit` | auditor | `datasetName`, `version`, `decision` | `{ dataset }` |
+| `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, optional `major` | `{ currentVersion, activeRound, rounds }` |
+| `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
+
+`collab_data_path` resolution rules:
+
+1. with `version`:
+   - supervisor/writer/auditor may resolve any version;
+   - other sessions may resolve only `currentVersion`;
+   - archived rounds resolve to `archive/...`;
+2. without `version`:
+   - supervisor/writer/auditor: `activeRound` → `currentVersion`;
+   - offered worker: `currentVersion`.
+
+---
+
+## 6. State Machine and Invariants
+
+### 6.1 Round states
+
+```text
+draft ──submit──▶ pending_audit
+pending_audit ──approve──▶ approved
+pending_audit ──reject───▶ rejected
+```
+
+- `draft`: the writer may write content;
+- `pending_audit`: content is frozen; the auditor may write `audit/`;
+- `approved` / `rejected`: the round is frozen and read-only.
+
+### 6.2 Dataset status
+
+| Situation | status |
+|---|---|
+| a `pending_audit` round exists | `pending_audit` |
+| a `draft` round exists | `draft` |
+| no open round and `currentVersion` exists | `published` |
+| deprecated by the supervisor | `deprecated` |
+
+### 6.3 Invariants
+
+1. submitted round content is immutable; changes require a new round;
+2. audit evidence under `audit/` is immutable once the round closes;
+3. `archive/` is read-only and never deleted;
+4. `currentVersion` points only at a published major;
+5. a dataset has at most one draft round.
+
+---
+
+## 7. Application Development Guide
+
+### 7.1 Content guidance
+
+- keep `dataset-catalog.json` structured and incrementally consumable; put large files
+  under the version directory;
+- `dataset-spec.md` should document fields, point-in-time semantics, and coverage,
+  because it is the audit basis;
+- `fresh_date` records the data's point in time and is the most common audit
+  check.
+
+### 7.2 Audit report guidance
+
+```text
+versions/<round>/audit/<auditorId>/
+  report.md        # conclusion and reasoning
+  findings.json    # machine-readable findings
+```
+
+- write only under your own `audit/<auditorId>/`, never modify round content;
+- reference specific fields/rows so the writer can fix them in the next round.
+
+### 7.3 Idempotency and retry
+
+- `begin_write` is idempotent: an existing draft is reused;
+- `submit` on an already-submitted round fails (no draft);
+- after a network/concurrency failure, read `collab_data_history` to decide the
+  current state before retrying.
+
+### 7.4 Error handling
+
+| Error message | Cause | Action |
+|---|---|---|
+| `configure a dataset name prefix before ...` | no prefix | call `collab_data_set_prefix` first |
+| `dataset prefix is already in use ...` | prefix conflict | choose another prefix |
+| `session is not the designated data writer` | not the writer | have the supervisor set the writer |
+| `session is not the designated data auditor` | not the auditor | have the supervisor set the auditor |
+| `no draft version to submit` | no draft | call `begin_write` first |
+| `version is not pending audit` | wrong round state | confirm it was submitted |
+| `unknown dataset version` | version does not exist | use `collab_data_history` |
+| `dataset version is not readable by this session` | no read access | read `currentVersion`, or request a role |
+
+### 7.5 Migration compatibility
+
+Legacy data (schema v1) migrates automatically on the **first write**:
+
+- a published `versions/vN/` stays a major;
+- a draft/pending/rejected `versions/vN/` is renamed to `versions/vN.1/`.
+
+Migration is one-way; back up the `data/` directory before upgrading.
+
+---
+
+## 8. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| dataset not visible | is the session owner/writer/auditor/offer; `collab_data_list` |
+| content write denied | is the round `draft`; is the path under `audit/` |
+| audit write denied | is the round `pending_audit`; is the path inside your `audit/<auditorId>/` |
+| round missing after archive | use `collab_data_path(version=...)`; it resolves to `archive/` |
+| version numbers jump | `v1.1 → v1.2` increments rounds; `v1 → v2` only after publication |
+
+---
+
+## 9. Glossary
+
+| Term | Meaning |
+|---|---|
+| offer | supervisor-assigned worker/auditor relationship |
+| draft | a round the writer is editing, not yet submitted |
+| pending_audit | a submitted round awaiting audit |
+| approved | an audited round published as a major |
+| rejected | an audited round that closed without publication |
+| archive | the round directory archived after final approval |
