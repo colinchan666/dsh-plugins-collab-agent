@@ -7,9 +7,9 @@
 - Shared datasets now separate the published **major** (`vN`) from audit
   **rounds** (`vN.M`). A rejected round closes the round, not the dataset; the
   next write opens `vN.M+1` instead of bumping the major.
-- Approving a round publishes its content as `vN` and archives every round of
-  that major under `archive/vN/`, keeping `versions/` small while preserving the
-  full audit trail.
+- Approving a round publishes its whole content snapshot (excluding `audit/`)
+  as `vN` and archives every round of that major under `archive/vN/`, keeping
+  `versions/` small while preserving the full audit trail.
 - The auditor writes `versions/<round>/audit/<auditorId>/` while the round is
   pending; round content stays writer-only and published evidence is read-only.
 - New `collab_data_history` tool lists rounds, including archived ones.

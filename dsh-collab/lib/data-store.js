@@ -9,7 +9,6 @@ const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const ROUND_STATUS = new Set(['draft', 'pending_audit', 'approved', 'rejected'])
 const SCHEMA_VERSION = 2
-const CONTENT_FILES = ['data.json', 'dataset-spec.md']
 const LEGACY_SPEC_FILE = 'data_spec.md'
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
 const normalizePrefix = prefix => {
@@ -279,14 +278,20 @@ export class DataStore {
     const major = round.major
     const roundDir = this.versionPath(metadata.datasetName, round.id)
     const majorDir = this.versionPath(metadata.datasetName, major)
+    if (fs.existsSync(majorDir)) fs.rmSync(majorDir, { recursive: true, force: true })
     mkdirp(majorDir, 0o755)
-    for (const file of CONTENT_FILES) {
-      const from = path.join(roundDir, file)
-      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(majorDir, file))
+    if (fs.existsSync(roundDir)) {
+      const auditDir = path.join(roundDir, 'audit')
+      // Publish the whole content snapshot, not just the well-known files.
+      // Audit evidence stays with its archived round, and a legacy spec is
+      // republished under the new name.
+      fs.cpSync(roundDir, majorDir, {
+        recursive: true,
+        filter: source => !source.startsWith(auditDir) && path.basename(source) !== LEGACY_SPEC_FILE,
+      })
     }
-    // A round created before the rename still publishes its spec under the new name.
     const legacySpec = path.join(roundDir, LEGACY_SPEC_FILE)
-    if (!fs.existsSync(path.join(roundDir, 'dataset-spec.md')) && fs.existsSync(legacySpec)) {
+    if (!fs.existsSync(path.join(majorDir, 'dataset-spec.md')) && fs.existsSync(legacySpec)) {
       fs.copyFileSync(legacySpec, path.join(majorDir, 'dataset-spec.md'))
     }
     round.status = 'approved'

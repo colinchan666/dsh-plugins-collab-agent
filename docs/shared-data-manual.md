@@ -274,7 +274,7 @@ collab_data_path { datasetName: "team-sales" }
 collab_data_audit { datasetName: "team-sales", version: "v1.1", decision: "approve" }
 ```
 
-- `approve`：内容复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
+- `approve`：整个轮次内容（不含 `audit/`）复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
 - `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变。
 
 ### 4.4 多轮迭代

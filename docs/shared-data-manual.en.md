@@ -285,7 +285,7 @@ collab_data_path { datasetName: "team-sales" }
 collab_data_audit { datasetName: "team-sales", version: "v1.1", decision: "approve" }
 ```
 
-- `approve`: content is copied to `versions/v1/`, `v1.1` is archived to
+- `approve`: the whole round content (excluding `audit/`) is copied to `versions/v1/`, `v1.1` is archived to
   `archive/v1/v1.1`, `currentVersion = "v1"`;
 - `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged.
 

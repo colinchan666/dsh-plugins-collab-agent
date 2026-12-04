@@ -241,3 +241,29 @@ test('version paths follow archived rounds while currentPath stays on the major'
     assert.equal(store.pendingPath('path-panel'), undefined)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('approving a round publishes the whole content snapshot and excludes audit', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'snapshot-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'snapshot-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'data.json'), '{"rows":[]}')
+    fs.mkdirSync(path.join(first, 'nested'))
+    fs.writeFileSync(path.join(first, 'nested', 'panel.csv'), 'a,b\n')
+    fs.mkdirSync(path.join(first, 'audit', 'session-auditor'), { recursive: true })
+    fs.writeFileSync(path.join(first, 'audit', 'session-auditor', 'report.md'), 'ok')
+    store.submitWrite('session-sup', 'snapshot-panel', 'session-writer')
+    store.auditWrite('session-sup', 'snapshot-panel', 'v1.1', 'approve', 'session-auditor')
+    const majorDir = path.join(root, 'data', 'snapshot-panel', 'versions', 'v1')
+    assert.ok(fs.existsSync(path.join(majorDir, 'data.json')))
+    assert.ok(fs.existsSync(path.join(majorDir, 'nested', 'panel.csv')))
+    assert.ok(!fs.existsSync(path.join(majorDir, 'audit')))
+    const archived = path.join(root, 'data', 'snapshot-panel', 'archive', 'v1', 'v1.1')
+    assert.ok(fs.existsSync(path.join(archived, 'audit', 'session-auditor', 'report.md')))
+    assert.ok(fs.existsSync(path.join(archived, 'nested', 'panel.csv')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
