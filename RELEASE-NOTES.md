@@ -16,6 +16,13 @@
 - Legacy datasets migrate on first write: a published `vN` stays a major, while
   a draft/pending/rejected `vN` becomes `vN.1`.
 
+### Dataset spec file rename
+
+- The dataset specification file is now `dataset-spec.md` (previously
+  `data_spec.md`). New datasets and published majors use the new name.
+- The shared-data panel still reads a legacy `data_spec.md`, and publishing a
+  legacy round writes its spec as `dataset-spec.md`.
+
 ## 0.0.19
 
 ### Shared dataset naming

@@ -1314,12 +1314,12 @@ test('the shared-data panel lists, creates, reads and configures datasets', asyn
     assert.deepEqual(listed.auditors, [D])
 
     const tree = admin.panel(A, 'dataTree', { datasetName: 'e2e-panel-data' })
-    assert.deepEqual(tree.entries.map(item => item.path), ['data.json', 'data_spec.md', 'versions'])
+    assert.deepEqual(tree.entries.map(item => item.path), ['data.json', 'dataset-spec.md', 'versions'])
     const metadata = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data.json' })
     assert.match(metadata.content, /"datasetName": "e2e-panel-data"/u)
     assert.equal(metadata.content.includes('\n  "'), true)
-    const spec = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'data_spec.md' })
-    assert.match(spec.content, /# Data Spec: e2e-panel-data/u)
+    const spec = admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'dataset-spec.md' })
+    assert.match(spec.content, /# Dataset Spec: e2e-panel-data/u)
     assert.throws(() => admin.panel(A, 'dataFile', { datasetName: 'e2e-panel-data', path: 'versions/v1' }), /only data\.json/u)
 
     const writer = admin.panel(A, 'dataSetWriter', { sessionId: B })

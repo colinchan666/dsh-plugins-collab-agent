@@ -241,7 +241,7 @@ Supervisors own shared datasets under:
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
-  data_spec.md
+  dataset-spec.md
   versions/
     v1/                 # published major (content snapshot)
     v2.1/               # open audit round
@@ -280,7 +280,7 @@ in `<sharedRoot>/data/.supervisors/<supervisorId>.json`.
 
 The supervisor's **Shared data** page shows the current version and active
 round, selects the writer/auditor, creates and deprecates datasets, and
-previews `data.json` / `data_spec.md`. Agent tools:
+previews `data.json` / `dataset-spec.md`. Agent tools:
 `collab_data_create`, `collab_data_list`, `collab_data_path`,
 `collab_data_set_writer`, `collab_data_set_auditor`, `collab_data_begin_write`,
 `collab_data_submit`, `collab_data_audit`, `collab_data_history`,

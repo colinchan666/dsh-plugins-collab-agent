@@ -58,14 +58,14 @@ This keeps multi-round iteration from inflating `v1/v2/v3…`.
 ```text
 data/<datasetName>/
   data.json                    # dataset metadata (schema v2)
-  data_spec.md                 # dataset spec template
+  dataset-spec.md                 # dataset spec template
   versions/
     v1/                        # published major (content snapshot)
       data.json
-      data_spec.md
+      dataset-spec.md
     v2.1/                      # currently open audit round
       data.json
-      data_spec.md
+      dataset-spec.md
       audit/
         <auditorId>/
           report.md
@@ -74,7 +74,7 @@ data/<datasetName>/
     v1/
       v1.1/                    # rounds archived after final approval
         data.json
-        data_spec.md
+        dataset-spec.md
         audit/<auditorId>/...
       v1.2/
 ```
@@ -217,7 +217,7 @@ data/.supervisors/<supervisorId>.json
 |---|---|---|---|---|
 | `data/<dataset>/data.json` (metadata) | read/write | not visible | not visible | not visible |
 | `versions/vN/**` (published) | read/write | read | read | read |
-| `versions/vN.M/data.json`, `data_spec.md` | read/write | **write** (draft only) | read | not visible |
+| `versions/vN.M/data.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
 
@@ -265,7 +265,7 @@ The writer then writes content under the returned `path`:
 ```text
 versions/v1.1/
   data.json      # actual data (JSON)
-  data_spec.md   # data spec
+  dataset-spec.md   # data spec
 ```
 
 ```text
@@ -407,7 +407,7 @@ pending_audit ──reject───▶ rejected
 
 - keep `data.json` structured and incrementally consumable; put large files
   under the version directory;
-- `data_spec.md` should document fields, point-in-time semantics, and coverage,
+- `dataset-spec.md` should document fields, point-in-time semantics, and coverage,
   because it is the audit basis;
 - `fresh_date` records the data's point in time and is the most common audit
   check.

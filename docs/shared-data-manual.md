@@ -53,14 +53,14 @@ v1.2         第 2 轮（auditor 通过）
 ```text
 data/<datasetName>/
   data.json                    # 数据集元数据（schema v2）
-  data_spec.md                 # 数据集说明模板
+  dataset-spec.md                 # 数据集说明模板
   versions/
     v1/                        # 已发布 major（内容快照）
       data.json
-      data_spec.md
+      dataset-spec.md
     v2.1/                      # 当前开放的审计轮次
       data.json
-      data_spec.md
+      dataset-spec.md
       audit/
         <auditorId>/
           report.md
@@ -69,7 +69,7 @@ data/<datasetName>/
     v1/
       v1.1/                    # 终审通过后归档的轮次
         data.json
-        data_spec.md
+        dataset-spec.md
         audit/<auditorId>/...
       v1.2/
 ```
@@ -210,7 +210,7 @@ data/.supervisors/<supervisorId>.json
 |---|---|---|---|---|
 | `data/<dataset>/data.json`（元数据） | 读写 | 不可见 | 不可见 | 不可见 |
 | `versions/vN/**`（已发布） | 读写 | 读 | 读 | 读 |
-| `versions/vN.M/data.json`、`data_spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
+| `versions/vN.M/data.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
 
@@ -254,7 +254,7 @@ collab_data_begin_write { datasetName: "team-sales" }
 ```text
 versions/v1.1/
   data.json      # 实际数据（JSON）
-  data_spec.md   # 数据说明
+  dataset-spec.md   # 数据说明
 ```
 
 ```text
@@ -394,7 +394,7 @@ pending_audit ──reject───▶ rejected
 ### 7.1 数据内容建议
 
 - `data.json` 保持结构化、可增量消费；大文件另放版本目录下的其他文件；
-- `data_spec.md` 写清楚字段、时点语义、覆盖范围，作为审计依据；
+- `dataset-spec.md` 写清楚字段、时点语义、覆盖范围，作为审计依据；
 - `fresh_date` 表示数据时点，审计最常检查项。
 
 ### 7.2 审计报告建议

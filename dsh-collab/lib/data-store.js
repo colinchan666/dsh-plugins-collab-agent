@@ -9,7 +9,8 @@ const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const ROUND_STATUS = new Set(['draft', 'pending_audit', 'approved', 'rejected'])
 const SCHEMA_VERSION = 2
-const CONTENT_FILES = ['data.json', 'data_spec.md']
+const CONTENT_FILES = ['data.json', 'dataset-spec.md']
+const LEGACY_SPEC_FILE = 'data_spec.md'
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
 const normalizePrefix = prefix => {
   const value = String(prefix ?? '').trim().toLowerCase()
@@ -155,7 +156,7 @@ export class DataStore {
       const dir = this.datasetDir(datasetName)
       mkdirp(dir, 0o755)
       mkdirp(this.versionsDir(datasetName), 0o755)
-      fs.writeFileSync(path.join(dir, 'data_spec.md'), `# Data Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
+      fs.writeFileSync(path.join(dir, 'dataset-spec.md'), `# Dataset Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
       const metadata = {
         version: SCHEMA_VERSION, datasetName, displayName: String(displayName ?? datasetName), description,
         owner, status: 'draft', fresh_date: freshDate, currentVersion: null, activeRound: null,
@@ -282,6 +283,11 @@ export class DataStore {
     for (const file of CONTENT_FILES) {
       const from = path.join(roundDir, file)
       if (fs.existsSync(from)) fs.copyFileSync(from, path.join(majorDir, file))
+    }
+    // A round created before the rename still publishes its spec under the new name.
+    const legacySpec = path.join(roundDir, LEGACY_SPEC_FILE)
+    if (!fs.existsSync(path.join(roundDir, 'dataset-spec.md')) && fs.existsSync(legacySpec)) {
+      fs.copyFileSync(legacySpec, path.join(majorDir, 'dataset-spec.md'))
     }
     round.status = 'approved'
     round.approvedAt = Date.now()

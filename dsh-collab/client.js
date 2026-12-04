@@ -1931,7 +1931,7 @@ window.__ModuleLoader__.load({
               : h('button', {
                   key: entry.path, type: 'button',
                   className: 'dsh-collab-board-tree-file',
-                  disabled: entry.path !== 'data.json' && entry.path !== 'data_spec.md',
+                  disabled: entry.path !== 'data.json' && entry.path !== 'dataset-spec.md' && entry.path !== 'data_spec.md',
                   onClick: () => { void loadFile(selectedName, entry.path) },
                 }, entry.path))),
           file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content),

@@ -1451,13 +1451,15 @@ export function apply(ctx, config = {}) {
       if (metadata?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       // Only expose the viewable metadata files and the version directory skeleton;
       // never walk into version directories to list large data payloads.
+      const datasetDir = dataStore.datasetDir(datasetName)
+      const specFile = fs.existsSync(path.join(datasetDir, 'dataset-spec.md')) ? 'dataset-spec.md' : 'data_spec.md'
       const versions = metadata?.versions ?? []
       const majors = versions.filter(version => version.kind === 'major')
       const activeRounds = versions.filter(version => version.kind === 'round' && version.archived !== true)
       const archivedRounds = versions.filter(version => version.kind === 'round' && version.archived === true)
       const entries = [
         { path: 'data.json', type: 'file' },
-        { path: 'data_spec.md', type: 'file' },
+        { path: specFile, type: 'file' },
         { path: 'versions', type: 'dir' },
         ...majors.map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
         ...activeRounds.map(version => ({ path: `versions/${version.id}`, type: 'dir' })),
@@ -1470,7 +1472,7 @@ export function apply(ctx, config = {}) {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       const relative = String(args?.path ?? '')
-      if (relative !== 'data.json' && relative !== 'data_spec.md') throw new Error('only data.json and data_spec.md can be viewed')
+      if (relative !== 'data.json' && relative !== 'dataset-spec.md' && relative !== 'data_spec.md') throw new Error('only data.json and dataset-spec.md can be viewed')
       const file = path.join(dataStore.datasetDir(String(args.datasetName)), relative)
       if (!fs.existsSync(file)) throw new Error('file does not exist')
       const raw = fs.readFileSync(file, 'utf8')

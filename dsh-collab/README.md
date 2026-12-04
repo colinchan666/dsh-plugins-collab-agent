@@ -258,7 +258,7 @@ In short:
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
-  data_spec.md
+  dataset-spec.md
   versions/
     v1/            # published major (content snapshot)
     v2.1/          # open audit round
