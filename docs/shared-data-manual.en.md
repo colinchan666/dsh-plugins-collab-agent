@@ -61,10 +61,10 @@ data/<datasetName>/
   dataset-spec.md                 # dataset spec template
   versions/
     v1/                        # published major (content snapshot)
-      data.json
+      dataset-catalog.json
       dataset-spec.md
     v2.1/                      # currently open audit round
-      data.json
+      dataset-catalog.json
       dataset-spec.md
       audit/
         <auditorId>/
@@ -73,7 +73,7 @@ data/<datasetName>/
   archive/
     v1/
       v1.1/                    # rounds archived after final approval
-        data.json
+        dataset-catalog.json
         dataset-spec.md
         audit/<auditorId>/...
       v1.2/
@@ -85,6 +85,10 @@ Rules:
 - `versions/vN.M/` is a round: content plus `audit/`;
 - `archive/vN/vN.M/` is an archived round and is **read-only**;
 - archived rounds are never deleted; they preserve audit evidence.
+
+> Note the distinction: `data/<dataset>/data.json` is the framework-maintained
+> **dataset metadata**; `versions/<vN or vN.M>/dataset-catalog.json` is the
+> writer-maintained **data content**. Same file name, different owners.
 
 ### 2.3 `data.json` (schema v2)
 
@@ -217,7 +221,7 @@ data/.supervisors/<supervisorId>.json
 |---|---|---|---|---|
 | `data/<dataset>/data.json` (metadata) | read/write | not visible | not visible | not visible |
 | `versions/vN/**` (published) | read/write | read | read | read |
-| `versions/vN.M/data.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
+| `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
 
@@ -264,7 +268,7 @@ The writer then writes content under the returned `path`:
 
 ```text
 versions/v1.1/
-  data.json      # actual data (JSON)
+  dataset-catalog.json   # actual data (JSON)
   dataset-spec.md   # data spec
 ```
 
@@ -405,7 +409,7 @@ pending_audit ──reject───▶ rejected
 
 ### 7.1 Content guidance
 
-- keep `data.json` structured and incrementally consumable; put large files
+- keep `dataset-catalog.json` structured and incrementally consumable; put large files
   under the version directory;
 - `dataset-spec.md` should document fields, point-in-time semantics, and coverage,
   because it is the audit basis;

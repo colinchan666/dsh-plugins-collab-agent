@@ -56,10 +56,10 @@ data/<datasetName>/
   dataset-spec.md                 # 数据集说明模板
   versions/
     v1/                        # 已发布 major（内容快照）
-      data.json
+      dataset-catalog.json
       dataset-spec.md
     v2.1/                      # 当前开放的审计轮次
-      data.json
+      dataset-catalog.json
       dataset-spec.md
       audit/
         <auditorId>/
@@ -68,7 +68,7 @@ data/<datasetName>/
   archive/
     v1/
       v1.1/                    # 终审通过后归档的轮次
-        data.json
+        dataset-catalog.json
         dataset-spec.md
         audit/<auditorId>/...
       v1.2/
@@ -80,6 +80,10 @@ data/<datasetName>/
 - `versions/vN.M/` 是轮次，内容 + `audit/`；
 - `archive/vN/vN.M/` 是归档轮次，**只读**；
 - 归档轮次不会删除，用于追溯审计证据。
+
+> 注意区分：`data/<dataset>/data.json` 是框架维护的**数据集元数据**；
+> `versions/<vN 或 vN.M>/dataset-catalog.json` 是 writer 维护的**数据内容**。
+> 两者同名不同物。
 
 ### 2.3 `data.json`（schema v2）
 
@@ -210,7 +214,7 @@ data/.supervisors/<supervisorId>.json
 |---|---|---|---|---|
 | `data/<dataset>/data.json`（元数据） | 读写 | 不可见 | 不可见 | 不可见 |
 | `versions/vN/**`（已发布） | 读写 | 读 | 读 | 读 |
-| `versions/vN.M/data.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
+| `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
 
@@ -253,7 +257,7 @@ collab_data_begin_write { datasetName: "team-sales" }
 
 ```text
 versions/v1.1/
-  data.json      # 实际数据（JSON）
+  dataset-catalog.json   # 实际数据（JSON）
   dataset-spec.md   # 数据说明
 ```
 
@@ -393,7 +397,7 @@ pending_audit ──reject───▶ rejected
 
 ### 7.1 数据内容建议
 
-- `data.json` 保持结构化、可增量消费；大文件另放版本目录下的其他文件；
+- `dataset-catalog.json` 保持结构化、可增量消费；大文件另放版本目录下的其他文件；
 - `dataset-spec.md` 写清楚字段、时点语义、覆盖范围，作为审计依据；
 - `fresh_date` 表示数据时点，审计最常检查项。
 

@@ -70,7 +70,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
     assert.equal(policy('session-owner').dataAccessFor(v1, true), true)
     // writer owns draft round content only
     assert.equal(policy('session-writer').dataAccessFor(draft, true), true)
-    assert.equal(policy('session-writer').dataAccessFor(path.join(draft, 'data.json'), true), true)
+    assert.equal(policy('session-writer').dataAccessFor(path.join(draft, 'dataset-catalog.json'), true), true)
     assert.equal(policy('session-writer').dataAccessFor(v1, true), false)
     assert.equal(policy('session-writer').dataAccessFor(pending, true), false)
     assert.equal(policy('session-writer').dataAccessFor(draftAudit, true), false)

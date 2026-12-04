@@ -16,6 +16,14 @@
 - Legacy datasets migrate on first write: a published `vN` stays a major, while
   a draft/pending/rejected `vN` becomes `vN.1`.
 
+### Dataset content file naming
+
+- The version content file convention is now `dataset-catalog.json`
+  (previously `data.json`). The dataset root `data.json` remains the
+  framework-maintained metadata; the two names now describe different files.
+- Publishing copies the whole round content, so the content file name is a
+  documented convention rather than a framework requirement.
+
 ### Dataset spec file rename
 
 - The dataset specification file is now `dataset-spec.md` (previously

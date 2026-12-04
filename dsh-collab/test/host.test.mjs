@@ -1425,7 +1425,7 @@ test('shared data rounds publish as a major and archived rounds stay readable', 
     call('collab_data_set_auditor', supervisor, { sessionId: auditorId })
     const begin = call('collab_data_begin_write', worker, { datasetName: 'test-panel' })
     assert.equal(begin.version, 'v1.1')
-    fs.writeFileSync(path.join(begin.path, 'data.json'), '{"rows":[]}')
+    fs.writeFileSync(path.join(begin.path, 'dataset-catalog.json'), '{"rows":[]}')
     call('collab_data_submit', worker, { datasetName: 'test-panel' })
     call('collab_data_audit', auditor, { datasetName: 'test-panel', version: 'v1.1', decision: 'approve' })
     const current = call('collab_data_path', worker, { datasetName: 'test-panel' })
