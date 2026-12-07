@@ -1567,6 +1567,12 @@ test('multiple auditors publish only after the all policy is satisfied', async (
     history = call('collab_data_history', supervisor, { datasetName: 'test-multi' })
     assert.equal(history.currentVersion, 'v1')
     assert.equal(history.rounds[0].audits.length, 2)
+    const admin = harness.ctx.get('collabAdmin')
+    const rounds = admin.panel(supervisorId, 'dataRounds', { datasetName: 'test-multi' })
+    assert.equal(rounds.auditPolicy, 'all')
+    assert.equal(rounds.currentVersion, 'v1')
+    assert.equal(rounds.rounds[0].audits.length, 2)
+    assert.equal(rounds.rounds[0].archived, true)
     const removed = call('collab_data_remove_auditor', supervisor, { sessionId: auditorBId })
     assert.deepEqual(removed.config.auditorSessionIds, [auditorAId])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }

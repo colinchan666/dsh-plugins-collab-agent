@@ -1811,6 +1811,7 @@ window.__ModuleLoader__.load({
       const [prefixInput, setPrefixInput] = React.useState('')
       const [tree, setTree] = React.useState([])
       const [file, setFile] = React.useState(null)
+      const [rounds, setRounds] = React.useState([])
       const [confirmDeprecate, setConfirmDeprecate] = React.useState(null)
       const invoke = async (operation, args) => {
         let value = await props.dataPanel(sessionId, operation, args)
@@ -1864,6 +1865,9 @@ window.__ModuleLoader__.load({
       const loadTree = async datasetName => {
         try { const value = await invoke('dataTree', { datasetName }); setTree(value.entries ?? []); setFile(null) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
+      const loadRounds = async datasetName => {
+        try { const value = await invoke('dataRounds', { datasetName }); setRounds(value.rounds ?? []) } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
       const loadFile = async (datasetName, filePath) => {
         try { const value = await invoke('dataFile', { datasetName, path: filePath }); setFile({ path: value.path ?? filePath, content: value.content ?? '' }) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
@@ -1893,7 +1897,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-collab-board-status' }, `${t('data.version')}: ${dataset.currentVersion ?? '-'}`),
             dataset.activeRound === null || dataset.activeRound === undefined ? null : h('span', { className: 'dsh-collab-board-status' }, `${t('data.round')}: ${dataset.activeRound}`),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setConfirmDeprecate(null); if (next !== null) void loadTree(next) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage'))))
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setRounds([]); setConfirmDeprecate(null); if (next !== null) { void loadTree(next); void loadRounds(next) } } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
@@ -1932,7 +1936,7 @@ window.__ModuleLoader__.load({
         selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' },
             h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]) } }, t('data.close'))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]); setRounds([]) } }, t('data.close'))),
           h('div', { className: 'dsh-collab-board-tree' },
             tree.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.emptyTree')) : tree.map(entry => entry.type === 'dir'
               ? h('span', { key: entry.path, className: 'dsh-collab-board-tree-dir' }, entry.path + '/')
@@ -1943,6 +1947,15 @@ window.__ModuleLoader__.load({
                   onClick: () => { void loadFile(selectedName, entry.path) },
                 }, entry.path))),
           file === null ? null : h('pre', { className: 'dsh-collab-cap-desc' }, file.content),
+          h('div', { className: 'dsh-collab-board-tree' },
+            rounds.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.noRounds')) : rounds.map(round => h('div', { key: round.id, className: 'dsh-collab-board-row' },
+              h('span', { className: 'dsh-collab-board-row-main' }, round.id),
+              h('span', { className: 'dsh-collab-board-status' }, round.status),
+              round.archived ? h('span', { className: 'dsh-collab-board-muted' }, t('data.archived')) : null,
+              ...round.audits.map(audit => h('span', { key: audit.auditorSessionId, className: 'dsh-collab-board-muted' },
+                `${sessionTitle(audit.auditorSessionId, sessions)}: ${audit.decision}${audit.summary ? ` — ${audit.summary}` : ''}`)),
+              ...round.verification.map(item => h('span', { key: `${item.auditorSessionId}:${item.path}`, className: item.ok ? 'dsh-collab-board-status' : 'dsh-collab-board-error' },
+                `${item.ok ? '✓' : '✗'} ${item.path}`))))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(selectedName) }, confirmDeprecate === selectedName ? t('data.confirmYes') : t('data.deprecate')),
             confirmDeprecate === selectedName ? h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel')) : null)))

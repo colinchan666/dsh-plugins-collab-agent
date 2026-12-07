@@ -337,6 +337,7 @@ collab_data_audit {
   `archive/v1/v1.1`, `currentVersion = "v1"`;
 - `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged;
 - `summary` and `evidence` are optional: `evidence.path` is relative to the auditor directory, and the framework verifies the file exists and its sha256 matches.
+- the supervisor's Shared data page lists each round's auditor decisions, summaries, and evidence verification status (✓/✗), including archived rounds.
 
 ### 4.4 Multi-round iteration
 

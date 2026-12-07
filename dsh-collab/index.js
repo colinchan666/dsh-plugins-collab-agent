@@ -1574,6 +1574,39 @@ export function apply(ctx, config = {}) {
       ]
       return { entries }
     }
+    if (op === 'dataRounds') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      const metadata = dataStore.read(datasetName)
+      if (metadata?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const config = dataStore.supervisorConfig(sessionId)
+      const rounds = metadata.versions
+        .filter(item => item.kind === 'round')
+        .sort((left, right) => (Number(right.round) || 0) - (Number(left.round) || 0))
+        .map(round => ({
+          id: round.id,
+          major: round.major,
+          round: round.round,
+          status: round.status,
+          archived: round.archived === true,
+          archivePath: round.archivePath ?? null,
+          audits: (Array.isArray(round.audits) ? round.audits : (round.audit ? [round.audit] : [])).map(audit => ({
+            auditorSessionId: audit.auditorSessionId,
+            decision: audit.decision,
+            summary: audit.summary ?? null,
+            decidedAt: audit.decidedAt ?? null,
+            evidence: audit.evidence ?? [],
+          })),
+          verification: dataStore.verifyRoundEvidence(datasetName, round),
+        }))
+      return {
+        datasetName,
+        currentVersion: metadata.currentVersion,
+        activeRound: metadata.activeRound,
+        auditPolicy: config.auditPolicy,
+        rounds,
+      }
+    }
     if (op === 'dataFile') {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')

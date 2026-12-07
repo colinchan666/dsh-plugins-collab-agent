@@ -321,6 +321,7 @@ collab_data_audit {
 - `approve`：整个轮次内容（不含 `audit/`）复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
 - `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变；
 - `summary` 与 `evidence` 可选：`evidence` 的 `path` 相对 auditor 目录，框架会校验文件存在且 sha256 一致。
+- supervisor 的共享数据页会列出每轮的审计员结论、摘要与 evidence 校验状态（✓/✗），归档轮次同样可查。
 
 ### 4.4 多轮迭代
 
