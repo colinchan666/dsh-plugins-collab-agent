@@ -35,7 +35,9 @@ export function createAccessPolicy({
   const sharedDataPathAccessFor = (candidate, write) => {
     if (write === true) return false
     if (configuredSharedDataPaths.length === 0) return false
-    if (!isSupervisorSession(sessionId) && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
+    if (!isSupervisorSession(sessionId)
+      && isManagedWorker(sessionId) !== true
+      && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     if (!pathInside(resolved, canonicalSharedRoot)) return false
     const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean).join('/')

@@ -117,7 +117,7 @@ test('global shared assets are readable by supervisors, writers and auditors onl
       selfWorkdir: root, layoutWorkdir: root,
       tasks: { task: () => undefined, listForWorker: () => [] },
       requests: { listForRequester: () => [] },
-      isSupervisorSession: () => isSupervisor, isManagedWorker: () => false,
+      isSupervisorSession: () => isSupervisor, isManagedWorker: id => id === 'session-worker',
     })
     const spec = path.join(sharedRoot, '.spec', 'spec.json')
     const script = path.join(sharedRoot, '.script', 'run.py')
@@ -126,6 +126,9 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     assert.equal(policy('session-writer').sharedAccessDenied([quarantine], false), undefined)
     assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], false), undefined)
     assert.equal(policy('session-supervisor', true).sharedAccessDenied([spec], false), undefined)
+    // ordinary managed workers read the configured specs and scripts
+    assert.equal(policy('session-worker').sharedAccessDenied([spec, script], false), undefined)
+    assert.equal(policy('session-worker').sharedAccessDenied([spec], true)?.path, spec)
     // read-only: writes are always denied
     assert.equal(policy('session-writer').sharedAccessDenied([spec], true)?.path, spec)
     assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], true)?.path, quarantine)

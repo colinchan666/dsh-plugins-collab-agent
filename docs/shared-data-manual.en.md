@@ -205,8 +205,8 @@ directories it needs through the plugin config:
 ```
 
 - paths are relative to `<sharedRoot>` and must not be absolute or contain `..`;
-- configured paths are **read-only**: any supervisor, data writer, or data
-  auditor may read them; ordinary workers cannot;
+- configured paths are **read-only**: any supervisor, data writer, data
+  auditor, or ordinary worker may read them;
 - sessions cannot write them through tools; the app or operators provision the
   files on disk;
 - `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` returns the absolute
@@ -258,7 +258,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
-| configured `sharedDataPaths` directories | read | read | read | not visible |
+| configured `sharedDataPaths` directories | read | read | read | read |
 
 Additional rules:
 

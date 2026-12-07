@@ -307,7 +307,9 @@ export function apply(ctx, config = {}) {
     const text = process.platform === 'win32' ? String(command).toLowerCase() : String(command)
     return sharedRootVariants().some(root => text.includes(process.platform === 'win32' ? root.toLowerCase() : root))
   }
-  const isSharedDataReader = (sessionId) => isSupervisorSession(sessionId) || dataStore.isWriterOrAuditor(sessionId)
+  const isSharedDataReader = (sessionId) => isSupervisorSession(sessionId)
+    || isManagedWorker(sessionId)
+    || dataStore.isWriterOrAuditor(sessionId)
   const sharedCommandAllowed = (command, sessionId) => {
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))
     const assets = isSharedDataReader(sessionId)
@@ -1308,7 +1310,7 @@ export function apply(ctx, config = {}) {
     execute: (args, exec) => {
       const sharedPath = typeof args?.path === 'string' ? args.path : undefined
       if (sharedPath !== undefined) {
-        if (!isSupervisorSession(exec.agent.id) && !dataStore.isWriterOrAuditor(exec.agent.id)) throw new Error('shared data path is not readable by this session')
+        if (!isSharedDataReader(exec.agent.id)) throw new Error('shared data path is not readable by this session')
         const canonicalRoot = canonicalPath(sharedRoot)
         const resolved = canonicalPath(path.isAbsolute(sharedPath) ? sharedPath : path.resolve(sharedRoot, sharedPath))
         const relative = path.relative(canonicalRoot, resolved).split(path.sep).filter(Boolean).join('/')

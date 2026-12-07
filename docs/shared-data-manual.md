@@ -199,7 +199,7 @@ data/<datasetName>/
 ```
 
 - 路径相对 `<sharedRoot>`，不能是绝对路径或包含 `..`；
-- 声明后为**只读**：supervisor、任意数据 writer/auditor 可读，普通 worker 不可读；
+- 声明后为**只读**：supervisor、任意数据 writer/auditor、普通 worker 都可读；
 - 协作会话不能通过工具写入，文件由应用或运维在磁盘上准备；
 - `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` 返回声明目录下的绝对路径并绑定只读。
 
@@ -247,7 +247,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
-| 配置的 `sharedDataPaths` 目录 | 读 | 读 | 读 | 不可见 |
+| 配置的 `sharedDataPaths` 目录 | 读 | 读 | 读 | 读 |
 
 补充：
 

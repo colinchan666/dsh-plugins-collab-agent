@@ -1468,10 +1468,12 @@ test('global shared assets are read-only for data writers and auditors', async (
     const workerId = 'session-22222222-2222-4222-8222-222222222222'
     const auditorId = 'session-33333333-3333-4333-8333-333333333333'
     const outsiderId = 'session-44444444-4444-4444-8444-444444444444'
+    const readerId = 'session-55555555-5555-4555-8555-555555555555'
     const relationshipsPath = path.join(root, 'relationships.json')
     const relationships = new RelationshipStore(relationshipsPath)
     relationships.upsert({ supervisor: supervisorId, worker: workerId, offer: true, role: 'worker' })
     relationships.upsert({ supervisor: supervisorId, worker: auditorId, offer: true, role: 'auditor' })
+    relationships.upsert({ supervisor: supervisorId, worker: readerId, offer: true, role: 'worker' })
     const harness = fakeHarness(workspace)
     apply(harness.ctx, {
       advancedCommands: true,
@@ -1483,7 +1485,8 @@ test('global shared assets are read-only for data writers and auditors', async (
     const worker = harness.makeAgent(workerId, 'collab')
     const auditor = harness.makeAgent(auditorId, 'collab')
     const outsider = harness.makeAgent(outsiderId, 'collab')
-    for (const agent of [supervisor, worker, auditor, outsider]) {
+    const reader = harness.makeAgent(readerId, 'collab')
+    for (const agent of [supervisor, worker, auditor, outsider, reader]) {
       await harness.emit('agent/created', { agent, source: 'startup' })
     }
     const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
@@ -1510,6 +1513,10 @@ test('global shared assets are read-only for data writers and auditors', async (
     assert.equal(guard({ agent: worker, name: 'read', arguments: { path: script } }), undefined)
     assert.equal(guard({ agent: auditor, name: 'read', arguments: { path: quarantine } }), undefined)
     assert.equal(guard({ agent: supervisor, name: 'read', arguments: { path: spec } }), undefined)
+    // ordinary managed workers may read specs and scripts too
+    assert.equal(guard({ agent: reader, name: 'read', arguments: { path: spec } }), undefined)
+    assert.equal(guard({ agent: reader, name: 'read', arguments: { path: script } }), undefined)
+    assert.ok(guard({ agent: reader, name: 'write', arguments: { path: spec } }))
     assert.ok(guard({ agent: outsider, name: 'read', arguments: { path: spec } }))
     assert.ok(guard({ agent: worker, name: 'write', arguments: { path: path.join(sharedRoot, '.spec', 'x.json') } }))
     assert.ok(guard({ agent: auditor, name: 'write', arguments: { path: path.join(sharedRoot, '.quarantine', 'x.json') } }))
