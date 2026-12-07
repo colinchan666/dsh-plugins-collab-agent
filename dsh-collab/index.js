@@ -101,7 +101,19 @@ export function apply(ctx, config = {}) {
   const sharedRoot = typeof config.sharedRoot === 'string' && config.sharedRoot.length > 0
     ? path.resolve(config.sharedRoot)
     : path.join(path.dirname(registryPath), 'shared')
-  const SHARED_ASSET_NAMES = ['.spec', '.script', '.quarantine']
+  const normalizeSharedDataPaths = (value) => {
+    if (!Array.isArray(value)) return []
+    const result = []
+    for (const entry of value) {
+      if (typeof entry !== 'string') continue
+      const normalized = entry.trim().replaceAll('\\', '/').replace(/^\/+/, '').replace(/\/+$/, '')
+      if (normalized.length === 0) continue
+      if (normalized.split('/').some(segment => segment === '' || segment === '.' || segment === '..')) continue
+      result.push(normalized)
+    }
+    return [...new Set(result)]
+  }
+  const sharedDataPaths = normalizeSharedDataPaths(config.sharedDataPaths)
   const requestTimeoutMs = Number.isFinite(Number(config.requestTimeoutMs))
     ? Math.max(100, Number(config.requestTimeoutMs))
     : 10 * 60 * 1000
@@ -295,14 +307,11 @@ export function apply(ctx, config = {}) {
     const text = process.platform === 'win32' ? String(command).toLowerCase() : String(command)
     return sharedRootVariants().some(root => text.includes(process.platform === 'win32' ? root.toLowerCase() : root))
   }
-  const isSharedAssetReader = (sessionId) => isSupervisorSession(sessionId) || dataStore.isWriterOrAuditor(sessionId)
+  const isSharedDataReader = (sessionId) => isSupervisorSession(sessionId) || dataStore.isWriterOrAuditor(sessionId)
   const sharedCommandAllowed = (command, sessionId) => {
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))
-    const assets = isSharedAssetReader(sessionId)
-      ? SHARED_ASSET_NAMES.flatMap(name => [
-        canonicalPath(path.join(sharedRoot, name)),
-        canonicalPath(path.join(sharedRoot, 'data', name)),
-      ])
+    const assets = isSharedDataReader(sessionId)
+      ? sharedDataPaths.map(entry => canonicalPath(path.join(sharedRoot, entry)))
       : []
     if (roots.length === 0 && assets.length === 0) return false
     const text = String(command)
@@ -1285,10 +1294,30 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'collab_data_path',
     description: 'Resolve a readable shared dataset version path.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    parameters: {
+      type: 'object',
+      properties: {
+        datasetName: { type: 'string' },
+        version: { type: 'string' },
+        path: { type: 'string', description: 'Shared-root-relative path under a configured sharedDataPaths entry.' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
+      const sharedPath = typeof args?.path === 'string' ? args.path : undefined
+      if (sharedPath !== undefined) {
+        if (!isSupervisorSession(exec.agent.id) && !dataStore.isWriterOrAuditor(exec.agent.id)) throw new Error('shared data path is not readable by this session')
+        const canonicalRoot = canonicalPath(sharedRoot)
+        const resolved = canonicalPath(path.isAbsolute(sharedPath) ? sharedPath : path.resolve(sharedRoot, sharedPath))
+        const relative = path.relative(canonicalRoot, resolved).split(path.sep).filter(Boolean).join('/')
+        if (!sharedDataPaths.some(entry => relative === entry || relative.startsWith(`${entry}/`))) throw new Error('shared data path is not configured')
+        bindDeliverySandbox(exec.agent.id, resolved, false)
+        return JSON.stringify({ path: resolved, read: true, write: false })
+      }
       const datasetName = String(args?.datasetName ?? '')
+      if (datasetName.length === 0) throw new Error('datasetName or path is required')
       const version = typeof args?.version === 'string' ? args.version : undefined
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
@@ -1657,6 +1686,7 @@ export function apply(ctx, config = {}) {
       requests,
       isSupervisorSession,
       isManagedWorker,
+      sharedDataPaths,
     })
 
     const byId = new Map()

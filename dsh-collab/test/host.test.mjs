@@ -1411,7 +1411,12 @@ test('shared data rounds publish as a major and archived rounds stay readable', 
     relationships.upsert({ supervisor: supervisorId, worker: workerId, offer: true, role: 'worker' })
     relationships.upsert({ supervisor: supervisorId, worker: auditorId, offer: true, role: 'auditor' })
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      relationshipsPath,
+      sharedDataPaths: ['.spec', '.script', '.quarantine', 'data/.spec', 'data/.script', 'data/.quarantine'],
+    })
     const supervisor = harness.makeAgent(supervisorId, 'supervisor')
     const worker = harness.makeAgent(workerId, 'collab')
     const auditor = harness.makeAgent(auditorId, 'collab')
@@ -1468,7 +1473,12 @@ test('global shared assets are read-only for data writers and auditors', async (
     relationships.upsert({ supervisor: supervisorId, worker: workerId, offer: true, role: 'worker' })
     relationships.upsert({ supervisor: supervisorId, worker: auditorId, offer: true, role: 'auditor' })
     const harness = fakeHarness(workspace)
-    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      relationshipsPath,
+      sharedDataPaths: ['.spec', '.script', '.quarantine', 'data/.spec', 'data/.script', 'data/.quarantine'],
+    })
     const supervisor = harness.makeAgent(supervisorId, 'supervisor')
     const worker = harness.makeAgent(workerId, 'collab')
     const auditor = harness.makeAgent(auditorId, 'collab')

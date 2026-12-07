@@ -190,22 +190,27 @@ On final `approve`:
 
 ---
 
-### 2.6 Global shared assets
+### 2.6 Configured shared data paths (`sharedDataPaths`)
 
-Three **read-only** directories are accepted. The recommended location is beside the datasets (under `<sharedRoot>/data/`); the `<sharedRoot>/` root is accepted too:
+No directory name is built in. The application declares the shared-root
+directories it needs through the plugin config:
 
-```text
-<sharedRoot>/data/
-  .spec/          # dataset specs and conventions
-  .script/        # transformation / validation scripts
-  .quarantine/    # quarantined data and bad-data samples
+```yaml
+- id: dsh-collab-sessions
+  config:
+    sharedDataPaths:
+      - data/.spec
+      - data/.script
+      - data/.quarantine
 ```
 
-- read-only: sessions cannot write them through tools; the app or operators
-  provision the files on disk;
-- cross-supervisor: any supervisor and any data writer/auditor may read them;
-- ordinary offered workers cannot read them;
-- every write is rejected by the guard.
+- paths are relative to `<sharedRoot>` and must not be absolute or contain `..`;
+- configured paths are **read-only**: any supervisor, data writer, or data
+  auditor may read them; ordinary workers cannot;
+- sessions cannot write them through tools; the app or operators provision the
+  files on disk;
+- `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` returns the absolute
+  path under a configured entry and binds it read-only.
 
 ---
 
@@ -253,7 +258,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
-| `data/.spec/**`, `.script/**`, `.quarantine/**` (or `sharedRoot/.spec/**` etc.) | read | read | read | not visible |
+| configured `sharedDataPaths` directories | read | read | read | not visible |
 
 Additional rules:
 

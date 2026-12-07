@@ -5,6 +5,7 @@ import { canonicalPath } from './layout.js'
 
 export function createAccessPolicy({
   sharedRoot, dataStore, relationships, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
+  sharedDataPaths = [],
 }) {
   const comparablePath = value => {
     const resolved = path.resolve(value)
@@ -25,22 +26,20 @@ export function createAccessPolicy({
     if (relative[1] === 'audit' && relative.length >= 3) return { taskId, section: 'audit', ownerSessionId: relative[2] }
     return undefined
   }
-  const SHARED_ASSET_NAMES = new Set(['.spec', '.script', '.quarantine'])
-  const isSharedAssetPath = (relative) => {
-    if (relative.length >= 1 && SHARED_ASSET_NAMES.has(relative[0])) return true
-    if (relative.length >= 2 && relative[0] === 'data' && SHARED_ASSET_NAMES.has(relative[1])) return true
-    return false
-  }
-  // Global, read-only assets under the shared root. Writers, auditors and
-  // supervisors of any supervisor may read them; nobody writes them through a
-  // collaboration session.
-  const sharedAssetAccessFor = (candidate, write) => {
+  // Configured shared-root directories (the plugin's `sharedDataPaths`). They are
+  // read-only for supervisors, data writers and data auditors of any supervisor;
+  // no collaboration session may write them.
+  const configuredSharedDataPaths = Array.isArray(sharedDataPaths)
+    ? sharedDataPaths.filter(entry => typeof entry === 'string' && entry.length > 0)
+    : []
+  const sharedDataPathAccessFor = (candidate, write) => {
     if (write === true) return false
+    if (configuredSharedDataPaths.length === 0) return false
     if (!isSupervisorSession(sessionId) && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     if (!pathInside(resolved, canonicalSharedRoot)) return false
-    const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean)
-    return isSharedAssetPath(relative)
+    const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean).join('/')
+    return configuredSharedDataPaths.some(entry => relative === entry || relative.startsWith(`${entry}/`))
   }
   const dataAccessFor = (candidate, write) => {
     if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false
@@ -117,7 +116,7 @@ export function createAccessPolicy({
       if (!pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) continue
       if (pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) return { path: lexical }
       if (dataAccessFor(candidate, write)) continue
-      if (sharedAssetAccessFor(candidate, write)) continue
+      if (sharedDataPathAccessFor(candidate, write)) continue
       if (deliveryAccessFor(candidate, write)) continue
       return { path: lexical }
     }

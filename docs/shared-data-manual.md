@@ -185,21 +185,23 @@ data/<datasetName>/
 
 ---
 
-### 2.6 共享根附属目录
+### 2.6 应用共享数据目录（sharedDataPaths）
 
-允许放置三个**全局只读**目录。推荐与数据集同级（`<sharedRoot>/data/` 下），也接受放在 `<sharedRoot>/` 下：
+框架不内置任何目录名。应用通过插件配置声明自己需要的共享根目录：
 
-```text
-<sharedRoot>/data/
-  .spec/          # 数据集规格与约定
-  .script/        # 转换/校验脚本
-  .quarantine/    # 隔离数据、坏数据样例
+```yaml
+- id: dsh-collab-sessions
+  config:
+    sharedDataPaths:
+      - data/.spec
+      - data/.script
+      - data/.quarantine
 ```
 
-- 只读：协作会话不能通过工具写入，文件由应用或运维在磁盘上准备；
-- 跨 supervisor 可见：任意 supervisor、任意数据 writer/auditor 可读；
-- 普通 offer worker 不可读；
-- 写入一律被守卫拒绝。
+- 路径相对 `<sharedRoot>`，不能是绝对路径或包含 `..`；
+- 声明后为**只读**：supervisor、任意数据 writer/auditor 可读，普通 worker 不可读；
+- 协作会话不能通过工具写入，文件由应用或运维在磁盘上准备；
+- `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` 返回声明目录下的绝对路径并绑定只读。
 
 ---
 
@@ -245,7 +247,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
-| `data/.spec/**`、`.script/**`、`.quarantine/**`（也接受 `sharedRoot/.spec/**` 等） | 读 | 读 | 读 | 不可见 |
+| 配置的 `sharedDataPaths` 目录 | 读 | 读 | 读 | 不可见 |
 
 补充：
 

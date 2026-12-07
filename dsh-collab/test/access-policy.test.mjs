@@ -113,6 +113,7 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     }
     const policy = (sessionId, isSupervisor = false) => createAccessPolicy({
       sharedRoot, dataStore, relationships: { listForWorker: () => [] }, sessionId,
+      sharedDataPaths: ['.spec', '.script', '.quarantine', 'data/.spec', 'data/.script', 'data/.quarantine'],
       selfWorkdir: root, layoutWorkdir: root,
       tasks: { task: () => undefined, listForWorker: () => [] },
       requests: { listForRequester: () => [] },

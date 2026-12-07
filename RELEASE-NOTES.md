@@ -16,15 +16,15 @@
 - Legacy datasets migrate on first write: a published `vN` stays a major, while
   a draft/pending/rejected `vN` becomes `vN.1`.
 
-### Global shared assets
+### Global shared data paths
 
-- `<sharedRoot>/data/.spec`, `.script`, and `.quarantine` (and the
-  `<sharedRoot>/.spec` etc. fallback) are read-only global assets readable by
-  any supervisor, data writer, or data auditor.
-- Sessions cannot write them through collaboration tools; the app or operators
-  provision the files out of band.
-- The shell guard allows reads of these assets and rejects writes; its fallback
-  denial now reports the matched path instead of a doubled `<sharedRoot>/shared`.
+- New plugin config `sharedDataPaths` lists read-only directories under the
+  shared root (for example `data/.spec`, `data/.script`, `data/.quarantine`).
+  No directory name is hardcoded.
+- Supervisors, data writers, and data auditors of any supervisor can read the
+  configured paths; collaboration sessions cannot write them.
+- `collab_data_path` accepts an optional `path` under a configured entry and
+  returns its absolute path read-only.
 
 ### Audit evidence
 
