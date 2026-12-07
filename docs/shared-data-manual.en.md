@@ -226,8 +226,8 @@ directories it needs through the plugin config:
 | **offered worker** | Has an offer relationship with the supervisor | Read the current published version only |
 | **other sessions** | — | No access |
 
-> One supervisor may have exactly **one writer** and **one auditor**.
-> Multi-auditor isolation lands in a later release.
+> One supervisor has exactly **one writer** but may have **multiple auditors**;
+> the outcome follows `auditPolicy` (`all`/`any`/`majority`).
 
 ### 3.2 Role configuration
 
@@ -240,7 +240,8 @@ data/.supervisors/<supervisorId>.json
   "supervisor": "session-<supervisor>",
   "datasetPrefix": "team-",
   "writerSessionId": "session-<writer>",
-  "auditorSessionId": "session-<auditor>"
+  "auditorSessionIds": ["session-<auditor-a>", "session-<auditor-b>"],
+  "auditPolicy": "all"
 }
 ```
 
@@ -397,10 +398,13 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_create` | supervisor | `name`, `displayName?`, `description?`, `freshDate?` | `{ dataset }` |
 | `collab_data_set_prefix` | supervisor | `prefix` | `{ config }` |
 | `collab_data_set_writer` | supervisor | `sessionId` | `{ config }` |
-| `collab_data_set_auditor` | supervisor | `sessionId` | `{ config }` |
+| `collab_data_set_auditor` | supervisor | `sessionId` | `{ config }` (adds an auditor) |
+| `collab_data_remove_auditor` | supervisor | `sessionId` | `{ config }` |
+| `collab_data_set_audit_policy` | supervisor | `policy` (`all`/`any`/`majority`) | `{ config }` |
 | `collab_data_begin_write` | writer | `datasetName`, optional `fromVersion` | `{ datasetName, version, path }` |
 | `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
-| `collab_data_audit` | auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
+| `collab_data_audit` | any auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
+| `collab_data_verify` | supervisor/writer/auditor/offer | `datasetName`, `version` | `{ results }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, optional `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
 

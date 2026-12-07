@@ -1287,6 +1287,10 @@ export function apply(ctx, config = {}) {
     return dataStore.list().filter(dataset => dataset.owner === sessionId || relationships.get(dataset.owner, sessionId)?.offer === true)
   }
 
+  const auditorIdsOf = (config) => Array.isArray(config?.auditorSessionIds)
+    ? config.auditorSessionIds
+    : (typeof config?.auditorSessionId === 'string' ? [config.auditorSessionId] : [])
+
   ctx.tools.register({
     name: 'collab_data_list',
     description: 'List shared datasets visible to this session.',
@@ -1327,7 +1331,7 @@ export function apply(ctx, config = {}) {
       const config = dataStore.supervisorConfig(metadata.owner)
       const isOwner = metadata.owner === exec.agent.id
       const isWriter = config.writerSessionId === exec.agent.id
-      const isAuditor = config.auditorSessionId === exec.agent.id
+      const isAuditor = auditorIdsOf(config).includes(exec.agent.id)
       const offered = relationships.get(metadata.owner, exec.agent.id)?.offer === true
       let dir
       if (version !== undefined) {
@@ -1388,7 +1392,7 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_set_auditor',
-    description: 'Set the single shared-data auditor for this supervisor.',
+    description: 'Add a shared-data auditor for this supervisor. Multiple auditors are supported.',
     parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
     output: TEXT_OUTPUT,
     when: ({ agent }) => isSupervisorSession(agent.id),
@@ -1398,6 +1402,22 @@ export function apply(ctx, config = {}) {
       if (relationship?.offer !== true || relationship.role !== 'auditor') throw new Error('session is not an offered auditor')
       return JSON.stringify({ config: dataStore.setAuditor(exec.agent.id, target) })
     },
+  })
+  ctx.tools.register({
+    name: 'collab_data_remove_auditor',
+    description: 'Remove one shared-data auditor from this supervisor.',
+    parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ config: dataStore.removeAuditor(exec.agent.id, String(args?.sessionId ?? '')) }),
+  })
+  ctx.tools.register({
+    name: 'collab_data_set_audit_policy',
+    description: 'Set how multiple auditors decide a round: all, any, or majority.',
+    parameters: { type: 'object', properties: { policy: { type: 'string', enum: ['all', 'any', 'majority'] } }, required: ['policy'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => JSON.stringify({ config: dataStore.setAuditPolicy(exec.agent.id, String(args?.policy)) }),
   })
   ctx.tools.register({
     name: 'collab_data_begin_write',
@@ -1474,7 +1494,7 @@ export function apply(ctx, config = {}) {
       const config = dataStore.supervisorConfig(metadata.owner)
       const visible = metadata.owner === exec.agent.id
         || config.writerSessionId === exec.agent.id
-        || config.auditorSessionId === exec.agent.id
+        || auditorIdsOf(config).includes(exec.agent.id)
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
       if (!visible) throw new Error('dataset is not readable by this session')
       const major = typeof args?.major === 'string' ? args.major : undefined
@@ -1482,8 +1502,29 @@ export function apply(ctx, config = {}) {
         datasetName,
         currentVersion: metadata.currentVersion,
         activeRound: metadata.activeRound,
+        auditPolicy: config.auditPolicy,
         rounds: dataStore.history(datasetName, major),
       })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_verify',
+    description: 'Re-verify the recorded audit evidence hashes of a dataset round, including archived rounds.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName', 'version'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const visible = metadata.owner === exec.agent.id
+        || config.writerSessionId === exec.agent.id
+        || auditorIdsOf(config).includes(exec.agent.id)
+        || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      if (!visible) throw new Error('dataset is not readable by this session')
+      const round = metadata.versions.find(item => item.kind === 'round' && item.id === String(args?.version))
+      if (round === undefined) throw new Error('unknown dataset version')
+      return JSON.stringify({ datasetName, version: round.id, results: dataStore.verifyRoundEvidence(datasetName, round) })
     },
   })
 
@@ -1503,7 +1544,8 @@ export function apply(ctx, config = {}) {
         datasets: dataStore.listOwned(sessionId),
         datasetPrefix: dataConfig.datasetPrefix,
         writerSessionId: dataConfig.writerSessionId,
-        auditorSessionId: dataConfig.auditorSessionId,
+        auditorSessionId: dataConfig.auditorSessionIds[0] ?? null,
+        auditorSessionIds: dataConfig.auditorSessionIds,
         workers: offers.filter(item => item.role === 'worker').map(item => item.worker),
         auditors: offers.filter(item => item.role === 'auditor').map(item => item.worker),
       }
@@ -1567,6 +1609,14 @@ export function apply(ctx, config = {}) {
       const expected = op === 'dataSetWriter' ? 'worker' : 'auditor'
       if (relationship.role !== expected) throw new Error(`session is not a ${expected}`)
       return { config: op === 'dataSetWriter' ? dataStore.setWriter(sessionId, target) : dataStore.setAuditor(sessionId, target) }
+    }
+    if (op === 'dataRemoveAuditor') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { config: dataStore.removeAuditor(sessionId, String(args?.sessionId ?? '')) }
+    }
+    if (op === 'dataSetAuditPolicy') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { config: dataStore.setAuditPolicy(sessionId, String(args?.policy ?? 'all')) }
     }
     if (op === 'conflictResolve') {
       if (!supervisor) throw new Error('not a supervisor session')

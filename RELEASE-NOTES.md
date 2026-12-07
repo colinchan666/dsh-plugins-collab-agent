@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.0.21
+
+### Multiple auditors
+
+- A supervisor can register multiple data auditors; `collab_data_set_auditor`
+  now adds one and `collab_data_remove_auditor` removes one.
+- Each auditor decides a round independently. Decisions are recorded in
+  `round.audits[]`; `round.audit` keeps the latest decision for compatibility.
+- New `collab_data_set_audit_policy` selects `all` (default), `any`, or
+  `majority`.
+- New `collab_data_verify` re-checks recorded evidence hashes, including
+  archived rounds.
+- The shared-data page shows the auditor list and the audit policy.
+
 ## 0.0.20
 
 ### Major and round versions

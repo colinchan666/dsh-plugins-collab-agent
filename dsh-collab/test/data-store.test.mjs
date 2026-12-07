@@ -334,3 +334,85 @@ test('an audit rejects evidence outside the auditor directory', () => {
     }), /relative segments/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+function multiAuditorFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  const store = new DataStore(path.join(root, 'data'))
+  store.create({ name: 'multi-panel', owner: 'session-sup' })
+  store.setPrefix('session-sup', 'test')
+  store.setWriter('session-sup', 'session-writer')
+  store.setAuditor('session-sup', 'session-aud-a')
+  store.setAuditor('session-sup', 'session-aud-b')
+  const draft = store.beginWrite('session-sup', 'multi-panel', 'session-writer')
+  store.submitWrite('session-sup', 'multi-panel', 'session-writer')
+  return { root, store, draft }
+}
+
+test('with the all policy every auditor must approve before publication', () => {
+  const { root, store } = multiAuditorFixture()
+  try {
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-a')
+    assert.equal(store.read('multi-panel').versions.find(item => item.id === 'v1.1').status, 'pending_audit')
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-b')
+    const metadata = store.read('multi-panel')
+    assert.equal(metadata.currentVersion, 'v1')
+    assert.equal(metadata.versions.find(item => item.id === 'v1.1').audits.length, 2)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the any policy publishes on the first approval', () => {
+  const { root, store } = multiAuditorFixture()
+  try {
+    store.setAuditPolicy('session-sup', 'any')
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-a')
+    assert.equal(store.read('multi-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the majority policy needs more than half of the auditors', () => {
+  const { root, store } = multiAuditorFixture()
+  try {
+    store.setAuditor('session-sup', 'session-aud-c')
+    store.setAuditPolicy('session-sup', 'majority')
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-a')
+    assert.equal(store.read('multi-panel').versions.find(item => item.id === 'v1.1').status, 'pending_audit')
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-b')
+    assert.equal(store.read('multi-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an auditor cannot decide the same round twice', () => {
+  const { root, store } = multiAuditorFixture()
+  try {
+    store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-a')
+    assert.throws(() => store.auditWrite('session-sup', 'multi-panel', 'v1.1', 'approve', 'session-aud-a'), /already decided/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('verifyRoundEvidence re-checks archived audit artifacts', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'verify-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-aud')
+    const draft = store.beginWrite('session-sup', 'verify-panel', 'session-writer')
+    const auditDir = path.join(draft, 'audit', 'session-aud')
+    fs.mkdirSync(auditDir, { recursive: true })
+    fs.writeFileSync(path.join(auditDir, 'report.md'), 'approved')
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(auditDir, 'report.md'))).digest('hex')
+    store.submitWrite('session-sup', 'verify-panel', 'session-writer')
+    store.auditWrite('session-sup', 'verify-panel', 'v1.1', 'approve', 'session-aud', {
+      summary: 'ok',
+      evidence: [{ path: 'report.md', sha256: hash }],
+    })
+    const round = store.read('verify-panel').versions.find(item => item.id === 'v1.1')
+    assert.ok(store.verifyRoundEvidence('verify-panel', round).every(item => item.ok))
+    const archived = path.join(root, 'data', 'verify-panel', 'archive', 'v1', 'v1.1', 'audit', 'session-aud', 'report.md')
+    fs.writeFileSync(archived, 'tampered')
+    const results = store.verifyRoundEvidence('verify-panel', round)
+    assert.equal(results[0].ok, false)
+    assert.equal(results[0].reason, 'hash-mismatch')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

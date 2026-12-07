@@ -57,7 +57,10 @@ export function createAccessPolicy({
     if (dataset.owner === sessionId) return true
     const config = dataStore.supervisorConfig(dataset.owner)
     const isWriter = config.writerSessionId === sessionId
-    const isAuditor = config.auditorSessionId !== null && config.auditorSessionId === sessionId
+    const auditorIds = Array.isArray(config.auditorSessionIds)
+      ? config.auditorSessionIds
+      : (typeof config.auditorSessionId === 'string' ? [config.auditorSessionId] : [])
+    const isAuditor = auditorIds.includes(sessionId)
     const section = relative[1]
     // Published rounds are cold evidence: every role reads them, none writes them.
     if (section === 'archive') {

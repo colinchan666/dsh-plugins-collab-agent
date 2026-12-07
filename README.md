@@ -32,7 +32,7 @@ button uses. It does not create a new Workspace per session.
 | Task model | A request becomes a task; a supervisor assigns subtasks to workers |
 | Audit role | A session is offered as **worker** or **auditor**; auditors read artifacts read-only and write only their own audit report |
 | Conflicts | Role/prompt conflicts are detected and approved/rejected per supervisor |
-| Shared data | Supervisor-owned versioned datasets: a single writer + optional auditor, `draft → pending_audit → published` |
+| Shared data | Supervisor-owned versioned datasets: major/round versions, a single writer, optional auditors with `all`/`any`/`majority` policy |
 | Delivery | Workers publish under `shared/<taskId>/artifacts`; requester gets an opaque manifest |
 | Boards | **Task list**, **Registration center**, and **Shared data** in the supervisor's right sidebar |
 | Preset visibility | Collab presets are hidden from ordinary New-session menus; DSH core locks preset changes after the first turn |
@@ -192,7 +192,7 @@ enough for Host and client changes.
 4. Open **Collaboration authorization** and authorize a pair.
 5. In **Registration center**, offer a worker (and optionally an auditor) with
    the role menu.
-6. In **Shared data**, choose a data writer and an optional data auditor, then
+6. In **Shared data**, choose a data writer and one or more auditors, then
    create a dataset.
 7. Create and switch Workspaces while a collab session is active; the new
    Workspace blank should keep the collab preset.

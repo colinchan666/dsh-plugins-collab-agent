@@ -9,6 +9,7 @@ const NAME_MAX = 63
 const PREFIX = /^[a-z0-9][a-z0-9._-]{0,7}$/
 const DATASET_STATUS = new Set(['draft', 'pending_audit', 'published', 'deprecated'])
 const ROUND_STATUS = new Set(['draft', 'pending_audit', 'approved', 'rejected'])
+const AUDIT_POLICIES = new Set(['all', 'any', 'majority'])
 const SCHEMA_VERSION = 2
 const LEGACY_SPEC_FILE = 'data_spec.md'
 const normalizeName = name => String(name ?? '').trim().toLowerCase()
@@ -34,15 +35,27 @@ export class DataStore {
   }
   supervisorConfig(supervisor) {
     const config = readJson(this.supervisorPath(supervisor))
-    return config === undefined
-      ? { supervisor, datasetPrefix: null, writerSessionId: null, auditorSessionId: null }
-      : { datasetPrefix: null, writerSessionId: null, auditorSessionId: null, ...config }
+    const base = { supervisor, datasetPrefix: null, writerSessionId: null, auditorSessionIds: [], auditPolicy: 'all' }
+    if (config === undefined) return base
+    const auditorSessionIds = Array.isArray(config.auditorSessionIds)
+      ? [...new Set(config.auditorSessionIds.filter(id => typeof id === 'string' && id.length > 0))]
+      : (typeof config.auditorSessionId === 'string' && config.auditorSessionId.length > 0 ? [config.auditorSessionId] : [])
+    return {
+      ...base,
+      ...config,
+      auditorSessionIds,
+      auditPolicy: AUDIT_POLICIES.has(config.auditPolicy) ? config.auditPolicy : 'all',
+    }
   }
   isWriterOrAuditor(sessionId) {
     for (const file of this.listSupervisorConfigs()) {
       const config = readJson(file)
       if (config === undefined) continue
-      if (config.writerSessionId === sessionId || config.auditorSessionId === sessionId) return true
+      if (config.writerSessionId === sessionId) return true
+      const auditors = Array.isArray(config.auditorSessionIds)
+        ? config.auditorSessionIds
+        : (typeof config.auditorSessionId === 'string' ? [config.auditorSessionId] : [])
+      if (auditors.includes(sessionId)) return true
     }
     return false
   }
@@ -92,9 +105,30 @@ export class DataStore {
   setAuditor(supervisor, auditorSessionId) {
     return withFileLock(this.supervisorPath(supervisor), () => {
       const config = this.supervisorConfig(supervisor)
-      config.auditorSessionId = auditorSessionId
-      writeJson(this.supervisorPath(supervisor), config)
-      return config
+      const auditorSessionIds = config.auditorSessionIds.includes(auditorSessionId)
+        ? config.auditorSessionIds
+        : [...config.auditorSessionIds, auditorSessionId]
+      const next = { ...config, auditorSessionIds, auditorSessionId: auditorSessionIds[0] ?? null }
+      writeJson(this.supervisorPath(supervisor), next)
+      return next
+    })
+  }
+  removeAuditor(supervisor, auditorSessionId) {
+    return withFileLock(this.supervisorPath(supervisor), () => {
+      const config = this.supervisorConfig(supervisor)
+      const auditorSessionIds = config.auditorSessionIds.filter(id => id !== auditorSessionId)
+      const next = { ...config, auditorSessionIds, auditorSessionId: auditorSessionIds[0] ?? null }
+      writeJson(this.supervisorPath(supervisor), next)
+      return next
+    })
+  }
+  setAuditPolicy(supervisor, policy) {
+    if (!AUDIT_POLICIES.has(policy)) throw new Error('audit policy must be all, any, or majority')
+    return withFileLock(this.supervisorPath(supervisor), () => {
+      const config = this.supervisorConfig(supervisor)
+      const next = { ...config, auditPolicy: policy, auditorSessionId: config.auditorSessionIds[0] ?? null }
+      writeJson(this.supervisorPath(supervisor), next)
+      return next
     })
   }
   datasetDir(name) { return path.join(this.root, name) }
@@ -271,7 +305,7 @@ export class DataStore {
       data.versions.push({
         id: plan.id, kind: 'round', major: plan.major, round: plan.round,
         status: 'draft', createdAt: Date.now(), createdBy: sessionId,
-        submittedAt: null, auditedAt: null, auditedBy: null, audit: null,
+        submittedAt: null, auditedAt: null, auditedBy: null, audit: null, audits: [],
         archived: false, archivePath: null, fresh_date: data.fresh_date,
       })
       data.activeRound = plan.id
@@ -349,7 +383,7 @@ export class DataStore {
       const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
       if (draft === undefined) throw new Error('no draft version to submit')
       draft.submittedAt = Date.now()
-      if (config.auditorSessionId === null) {
+      if (config.auditorSessionIds.length === 0) {
         this.publishRound(metadata, draft)
       } else {
         draft.status = 'pending_audit'
@@ -360,32 +394,63 @@ export class DataStore {
 
   auditWrite(supervisor, name, version, decision, sessionId, review = {}) {
     const config = this.supervisorConfig(supervisor)
+    if (!config.auditorSessionIds.includes(sessionId)) throw new Error('session is not the designated data auditor')
     const summary = typeof review?.summary === 'string' ? review.summary.trim() : ''
     if (summary.length > 2000) throw new Error('audit summary must be at most 2000 characters')
     const evidence = this.normalizeEvidence(review?.evidence)
     return this.update(name, metadata => {
       if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
-      if (config.auditorSessionId === null || config.auditorSessionId !== sessionId) throw new Error('session is not the designated data auditor')
       const round = metadata.versions.find(candidate => candidate.kind === 'round' && candidate.id === version)
       if (round === undefined || round.status !== 'pending_audit') throw new Error('version is not pending audit')
+      const audits = Array.isArray(round.audits) ? round.audits : (round.audit ? [round.audit] : [])
+      if (audits.some(item => item.auditorSessionId === sessionId)) throw new Error('auditor already decided this round')
       this.verifyEvidence(metadata.datasetName, round, sessionId, evidence)
-      round.auditedAt = Date.now()
-      round.auditedBy = sessionId
-      round.audit = {
-        ...(round.audit ?? {}),
+      const decidedAt = Date.now()
+      const record = {
         auditorSessionId: sessionId,
         decision,
         summary: summary.length > 0 ? summary : null,
         evidence,
+        decidedAt,
       }
-      if (decision === 'approve') {
+      round.audits = [...audits, record]
+      round.audit = record
+      round.auditedAt = decidedAt
+      round.auditedBy = sessionId
+      const outcome = this.auditOutcome(round, config)
+      if (outcome === 'approved') {
         this.publishRound(metadata, round)
-      } else {
+      } else if (outcome === 'rejected') {
         round.status = 'rejected'
         metadata.activeRound = round.id
         metadata.status = metadata.currentVersion !== null && metadata.currentVersion !== undefined ? 'published' : 'draft'
       }
     })
+  }
+
+  /** Aggregate one round's per-auditor decisions under the configured policy. */
+  auditOutcome(round, config) {
+    const auditorIds = config.auditorSessionIds
+    const total = auditorIds.length
+    if (total === 0) return 'pending'
+    const audits = Array.isArray(round.audits) ? round.audits : (round.audit ? [round.audit] : [])
+    const approved = audits.filter(item => item.decision === 'approve' && auditorIds.includes(item.auditorSessionId)).length
+    const rejected = audits.filter(item => item.decision === 'reject' && auditorIds.includes(item.auditorSessionId)).length
+    if (config.auditPolicy === 'any') {
+      if (approved > 0) return 'approved'
+      if (rejected >= total) return 'rejected'
+      return 'pending'
+    }
+    if (config.auditPolicy === 'majority') {
+      const needed = Math.floor(total / 2) + 1
+      if (approved >= needed) return 'approved'
+      if (rejected >= needed) return 'rejected'
+      if (approved + rejected === total) return approved > rejected ? 'approved' : 'rejected'
+      return 'pending'
+    }
+    if (rejected > 0) return 'rejected'
+    if (approved >= total) return 'approved'
+    return 'pending'
   }
 
   /** Validate the auditor evidence list; each entry is a relative path plus its sha256. */
@@ -408,10 +473,16 @@ export class DataStore {
     })
   }
 
+  /** Directory of a round, following its archive location when published. */
+  roundDirOf(datasetName, round) {
+    if (round.archived === true && typeof round.archivePath === 'string') return path.join(this.datasetDir(datasetName), round.archivePath)
+    return this.versionPath(datasetName, round.id)
+  }
+
   /** Ensure each evidence file lives under the auditor directory and matches its hash. */
   verifyEvidence(datasetName, round, auditorSessionId, evidence) {
     if (evidence.length === 0) return
-    const root = path.resolve(path.join(this.versionPath(datasetName, round.id), 'audit', auditorSessionId))
+    const root = path.resolve(path.join(this.roundDirOf(datasetName, round), 'audit', auditorSessionId))
     for (const item of evidence) {
       const target = path.resolve(root, item.path)
       if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
@@ -422,6 +493,31 @@ export class DataStore {
       const digest = crypto.createHash('sha256').update(bytes).digest('hex')
       if (digest !== item.sha256) throw new Error(`audit evidence hash mismatch: ${item.path}`)
     }
+  }
+
+  /** Re-verify every recorded evidence hash of one round, including archived rounds. */
+  verifyRoundEvidence(datasetName, round) {
+    const audits = Array.isArray(round.audits) ? round.audits : (round.audit ? [round.audit] : [])
+    const results = []
+    for (const audit of audits) {
+      const base = path.resolve(path.join(this.roundDirOf(datasetName, round), 'audit', audit.auditorSessionId))
+      for (const item of audit.evidence ?? []) {
+        const target = path.resolve(base, item.path)
+        if (target !== base && !target.startsWith(`${base}${path.sep}`)) {
+          results.push({ auditorSessionId: audit.auditorSessionId, path: item.path, ok: false, reason: 'escaped' })
+          continue
+        }
+        let bytes
+        try { bytes = fs.readFileSync(target) } catch {
+          results.push({ auditorSessionId: audit.auditorSessionId, path: item.path, ok: false, reason: 'missing' })
+          continue
+        }
+        const digest = crypto.createHash('sha256').update(bytes).digest('hex')
+        const ok = digest === item.sha256
+        results.push({ auditorSessionId: audit.auditorSessionId, path: item.path, ok, ...(ok ? {} : { reason: 'hash-mismatch' }) })
+      }
+    }
+    return results
   }
 
   setStatus(name, status) {

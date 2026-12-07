@@ -151,7 +151,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 55)
+    assert.equal(harness.tools.length, 58)
     assert.ok(harness.tools.some(entry => entry.definition.name === 'collab_data_history'))
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)
@@ -1522,5 +1522,52 @@ test('global shared assets are read-only for data writers and auditors', async (
     assert.ok(guard({ agent: auditor, name: 'write', arguments: { path: path.join(sharedRoot, '.quarantine', 'x.json') } }))
     assert.equal(guard({ agent: worker, name: 'bash', arguments: { command: `cat "${spec}"` } }), undefined)
     assert.ok(guard({ agent: worker, name: 'bash', arguments: { command: `echo x > "${spec}"` } }))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('multiple auditors publish only after the all policy is satisfied', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-multi-audit-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorId = 'session-11111111-1111-4111-8111-111111111111'
+    const writerId = 'session-22222222-2222-4222-8222-222222222222'
+    const auditorAId = 'session-33333333-3333-4333-8333-333333333333'
+    const auditorBId = 'session-44444444-4444-4444-8444-444444444444'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorId, worker: writerId, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: supervisorId, worker: auditorAId, offer: true, role: 'auditor' })
+    relationships.upsert({ supervisor: supervisorId, worker: auditorBId, offer: true, role: 'auditor' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const supervisor = harness.makeAgent(supervisorId, 'supervisor')
+    const writer = harness.makeAgent(writerId, 'collab')
+    const auditorA = harness.makeAgent(auditorAId, 'collab')
+    const auditorB = harness.makeAgent(auditorBId, 'collab')
+    for (const agent of [supervisor, writer, auditorA, auditorB]) {
+      await harness.emit('agent/created', { agent, source: 'startup' })
+    }
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_create', supervisor, { name: 'multi' })
+    call('collab_data_set_writer', supervisor, { sessionId: writerId })
+    call('collab_data_set_auditor', supervisor, { sessionId: auditorAId })
+    call('collab_data_set_auditor', supervisor, { sessionId: auditorBId })
+    call('collab_data_set_audit_policy', supervisor, { policy: 'all' })
+    const begin = call('collab_data_begin_write', writer, { datasetName: 'test-multi' })
+    fs.writeFileSync(path.join(begin.path, 'dataset-catalog.json'), '{"rows":[]}')
+    call('collab_data_submit', writer, { datasetName: 'test-multi' })
+    call('collab_data_audit', auditorA, { datasetName: 'test-multi', version: 'v1.1', decision: 'approve' })
+    let history = call('collab_data_history', supervisor, { datasetName: 'test-multi' })
+    assert.equal(history.currentVersion, null)
+    assert.equal(history.rounds[0].status, 'pending_audit')
+    call('collab_data_audit', auditorB, { datasetName: 'test-multi', version: 'v1.1', decision: 'approve' })
+    history = call('collab_data_history', supervisor, { datasetName: 'test-multi' })
+    assert.equal(history.currentVersion, 'v1')
+    assert.equal(history.rounds[0].audits.length, 2)
+    const removed = call('collab_data_remove_auditor', supervisor, { sessionId: auditorBId })
+    assert.deepEqual(removed.config.auditorSessionIds, [auditorAId])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
