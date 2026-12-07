@@ -117,7 +117,12 @@ Rules:
       "submittedAt": 1796000100000,
       "auditedAt": 1796000200000,
       "auditedBy": "session-<auditor>",
-      "audit": { "auditorSessionId": "session-<auditor>", "decision": "reject" },
+      "audit": {
+        "auditorSessionId": "session-<auditor>",
+        "decision": "reject",
+        "summary": "step 3 failed",
+        "evidence": [{ "path": "report.md", "sha256": "<64 hex>" }]
+      },
       "archived": true,
       "archivePath": "archive/v1/v1.1"
     },
@@ -127,7 +132,12 @@ Rules:
       "major": "v1",
       "round": 2,
       "status": "approved",
-      "audit": { "auditorSessionId": "session-<auditor>", "decision": "approve" },
+      "audit": {
+        "auditorSessionId": "session-<auditor>",
+        "decision": "approve",
+        "summary": "content accepted",
+        "evidence": [{ "path": "report.md", "sha256": "<64 hex>" }]
+      },
       "archived": true,
       "archivePath": "archive/v1/v1.2"
     },
@@ -286,12 +296,21 @@ collab_data_path { datasetName: "team-sales" }
 → path = versions/v1.1 (the pending round)
 
 # the auditor writes under versions/v1.1/audit/<auditorId>/
-collab_data_audit { datasetName: "team-sales", version: "v1.1", decision: "approve" }
+sha256sum versions/v1.1/audit/<auditorId>/report.md
+
+collab_data_audit {
+  datasetName: "team-sales",
+  version: "v1.1",
+  decision: "approve",
+  summary: "content accepted",
+  evidence: [{ path: "report.md", sha256: "<64 hex>" }]
+}
 ```
 
 - `approve`: the whole round content (excluding `audit/`) is copied to `versions/v1/`, `v1.1` is archived to
   `archive/v1/v1.1`, `currentVersion = "v1"`;
-- `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged.
+- `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged;
+- `summary` and `evidence` are optional: `evidence.path` is relative to the auditor directory, and the framework verifies the file exists and its sha256 matches.
 
 ### 4.4 Multi-round iteration
 
@@ -356,7 +375,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_set_auditor` | supervisor | `sessionId` | `{ config }` |
 | `collab_data_begin_write` | writer | `datasetName`, optional `fromVersion` | `{ datasetName, version, path }` |
 | `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
-| `collab_data_audit` | auditor | `datasetName`, `version`, `decision` | `{ dataset }` |
+| `collab_data_audit` | auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, optional `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
 
@@ -425,6 +444,7 @@ versions/<round>/audit/<auditorId>/
 ```
 
 - write only under your own `audit/<auditorId>/`, never modify round content;
+- pass `summary` and `evidence` (path + sha256) to `collab_data_audit`; the framework verifies the files and hashes;
 - reference specific fields/rows so the writer can fix them in the next round.
 
 ### 7.3 Idempotency and retry

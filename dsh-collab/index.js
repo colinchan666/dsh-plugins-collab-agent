@@ -1389,13 +1389,38 @@ export function apply(ctx, config = {}) {
   ctx.tools.register({
     name: 'collab_data_audit',
     description: 'Approve or reject a pending audit round. Approval publishes the round as its major version (vN) and archives that major rounds.',
-    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }, required: ['datasetName', 'version', 'decision'], additionalProperties: false },
+    parameters: {
+      type: 'object',
+      properties: {
+        datasetName: { type: 'string' },
+        version: { type: 'string' },
+        decision: { type: 'string', enum: ['approve', 'reject'] },
+        summary: { type: 'string', description: 'Optional conclusion summary (at most 2000 characters).' },
+        evidence: {
+          type: 'array',
+          description: 'Optional evidence files under the auditor directory, each with its sha256 hash.',
+          items: {
+            type: 'object',
+            properties: { path: { type: 'string', description: 'Path relative to the auditor directory.' }, sha256: { type: 'string' } },
+            required: ['path', 'sha256'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['datasetName', 'version', 'decision'],
+      additionalProperties: false,
+    },
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
-      return JSON.stringify({ dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id) })
+      return JSON.stringify({
+        dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id, {
+          summary: args?.summary,
+          evidence: args?.evidence,
+        }),
+      })
     },
   })
   ctx.tools.register({

@@ -16,6 +16,15 @@
 - Legacy datasets migrate on first write: a published `vN` stays a major, while
   a draft/pending/rejected `vN` becomes `vN.1`.
 
+### Audit evidence
+
+- `collab_data_audit` now accepts an optional `summary` (conclusion, at most
+  2000 characters) and an optional `evidence` list of `{ path, sha256 }`
+  entries relative to `versions/<round>/audit/<auditorId>/`.
+- The framework verifies each evidence file exists inside the auditor directory
+  and that its sha256 matches before recording the audit.
+- `collab_data_history` returns the recorded summary and evidence per round.
+
 ### Dataset content file naming
 
 - The version content file convention is now `dataset-catalog.json`

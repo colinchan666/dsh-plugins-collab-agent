@@ -1,4 +1,5 @@
 /** Versioned supervisor-owned shared datasets. */
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { withFileLock, readJson, writeJson, mkdirp } from './layout.js'
@@ -349,16 +350,26 @@ export class DataStore {
     })
   }
 
-  auditWrite(supervisor, name, version, decision, sessionId) {
+  auditWrite(supervisor, name, version, decision, sessionId, review = {}) {
     const config = this.supervisorConfig(supervisor)
+    const summary = typeof review?.summary === 'string' ? review.summary.trim() : ''
+    if (summary.length > 2000) throw new Error('audit summary must be at most 2000 characters')
+    const evidence = this.normalizeEvidence(review?.evidence)
     return this.update(name, metadata => {
       if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
       if (config.auditorSessionId === null || config.auditorSessionId !== sessionId) throw new Error('session is not the designated data auditor')
       const round = metadata.versions.find(candidate => candidate.kind === 'round' && candidate.id === version)
       if (round === undefined || round.status !== 'pending_audit') throw new Error('version is not pending audit')
+      this.verifyEvidence(metadata.datasetName, round, sessionId, evidence)
       round.auditedAt = Date.now()
       round.auditedBy = sessionId
-      round.audit = { ...(round.audit ?? {}), auditorSessionId: sessionId, decision }
+      round.audit = {
+        ...(round.audit ?? {}),
+        auditorSessionId: sessionId,
+        decision,
+        summary: summary.length > 0 ? summary : null,
+        evidence,
+      }
       if (decision === 'approve') {
         this.publishRound(metadata, round)
       } else {
@@ -367,6 +378,42 @@ export class DataStore {
         metadata.status = metadata.currentVersion !== null && metadata.currentVersion !== undefined ? 'published' : 'draft'
       }
     })
+  }
+
+  /** Validate the auditor evidence list; each entry is a relative path plus its sha256. */
+  normalizeEvidence(value) {
+    if (value === undefined || value === null) return []
+    if (!Array.isArray(value)) throw new Error('audit evidence must be an array')
+    if (value.length > 20) throw new Error('audit evidence must have at most 20 entries')
+    return value.map(entry => {
+      const evidencePath = typeof entry?.path === 'string' ? entry.path.trim() : ''
+      const sha256 = typeof entry?.sha256 === 'string' ? entry.sha256.trim().toLowerCase() : ''
+      if (evidencePath.length === 0) throw new Error('audit evidence path is required')
+      if (evidencePath.length > 200) throw new Error('audit evidence path must be at most 200 characters')
+      const segments = evidencePath.split('/')
+      if (evidencePath.startsWith('/') || evidencePath.includes('\\')) throw new Error('audit evidence path must be a relative slash-separated path')
+      if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+        throw new Error('audit evidence path must not contain empty or relative segments')
+      }
+      if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error('audit evidence sha256 must be 64 hexadecimal characters')
+      return { path: evidencePath, sha256 }
+    })
+  }
+
+  /** Ensure each evidence file lives under the auditor directory and matches its hash. */
+  verifyEvidence(datasetName, round, auditorSessionId, evidence) {
+    if (evidence.length === 0) return
+    const root = path.resolve(path.join(this.versionPath(datasetName, round.id), 'audit', auditorSessionId))
+    for (const item of evidence) {
+      const target = path.resolve(root, item.path)
+      if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+        throw new Error(`audit evidence escapes the auditor directory: ${item.path}`)
+      }
+      let bytes
+      try { bytes = fs.readFileSync(target) } catch { throw new Error(`audit evidence file is missing: ${item.path}`) }
+      const digest = crypto.createHash('sha256').update(bytes).digest('hex')
+      if (digest !== item.sha256) throw new Error(`audit evidence hash mismatch: ${item.path}`)
+    }
   }
 
   setStatus(name, status) {

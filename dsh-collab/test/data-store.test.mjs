@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import os from 'node:os'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -265,5 +266,71 @@ test('approving a round publishes the whole content snapshot and excludes audit'
     const archived = path.join(root, 'data', 'snapshot-panel', 'archive', 'v1', 'v1.1')
     assert.ok(fs.existsSync(path.join(archived, 'audit', 'session-auditor', 'report.md')))
     assert.ok(fs.existsSync(path.join(archived, 'nested', 'panel.csv')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an audit records the conclusion summary and verified evidence hashes', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'evidence-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'evidence-panel', 'session-writer')
+    const auditDir = path.join(first, 'audit', 'session-auditor')
+    fs.mkdirSync(auditDir, { recursive: true })
+    fs.writeFileSync(path.join(auditDir, 'report.md'), '# report\nstep 3 failed\n')
+    fs.writeFileSync(path.join(auditDir, 'findings.json'), '[]')
+    const hashOf = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+    store.submitWrite('session-sup', 'evidence-panel', 'session-writer')
+    store.auditWrite('session-sup', 'evidence-panel', 'v1.1', 'reject', 'session-auditor', {
+      summary: 'step 3 failed',
+      evidence: [
+        { path: 'report.md', sha256: hashOf(path.join(auditDir, 'report.md')) },
+        { path: 'findings.json', sha256: hashOf(path.join(auditDir, 'findings.json')) },
+      ],
+    })
+    const round = store.read('evidence-panel').versions.find(item => item.id === 'v1.1')
+    assert.equal(round.audit.decision, 'reject')
+    assert.equal(round.audit.summary, 'step 3 failed')
+    assert.deepEqual(round.audit.evidence.map(item => item.path), ['report.md', 'findings.json'])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an audit rejects evidence whose hash does not match the stored file', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'evidence-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'evidence-panel', 'session-writer')
+    const auditDir = path.join(first, 'audit', 'session-auditor')
+    fs.mkdirSync(auditDir, { recursive: true })
+    fs.writeFileSync(path.join(auditDir, 'report.md'), 'report')
+    store.submitWrite('session-sup', 'evidence-panel', 'session-writer')
+    assert.throws(() => store.auditWrite('session-sup', 'evidence-panel', 'v1.1', 'approve', 'session-auditor', {
+      evidence: [{ path: 'report.md', sha256: '0'.repeat(64) }],
+    }), /hash mismatch/u)
+    assert.equal(store.read('evidence-panel').versions.find(item => item.id === 'v1.1').status, 'pending_audit')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an audit rejects evidence outside the auditor directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'evidence-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-auditor')
+    const first = store.beginWrite('session-sup', 'evidence-panel', 'session-writer')
+    fs.mkdirSync(path.join(first, 'audit', 'session-auditor'), { recursive: true })
+    store.submitWrite('session-sup', 'evidence-panel', 'session-writer')
+    assert.throws(() => store.auditWrite('session-sup', 'evidence-panel', 'v1.1', 'approve', 'session-auditor', {
+      evidence: [{ path: '../other/report.md', sha256: 'a'.repeat(64) }],
+    }), /relative segments/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

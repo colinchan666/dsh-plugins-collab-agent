@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -1426,8 +1427,18 @@ test('shared data rounds publish as a major and archived rounds stay readable', 
     const begin = call('collab_data_begin_write', worker, { datasetName: 'test-panel' })
     assert.equal(begin.version, 'v1.1')
     fs.writeFileSync(path.join(begin.path, 'dataset-catalog.json'), '{"rows":[]}')
+    const auditDir = path.join(begin.path, 'audit', auditorId)
+    fs.mkdirSync(auditDir, { recursive: true })
+    fs.writeFileSync(path.join(auditDir, 'report.md'), '# audit\napproved\n')
+    const reportHash = crypto.createHash('sha256').update(fs.readFileSync(path.join(auditDir, 'report.md'))).digest('hex')
     call('collab_data_submit', worker, { datasetName: 'test-panel' })
-    call('collab_data_audit', auditor, { datasetName: 'test-panel', version: 'v1.1', decision: 'approve' })
+    call('collab_data_audit', auditor, {
+      datasetName: 'test-panel',
+      version: 'v1.1',
+      decision: 'approve',
+      summary: 'content accepted',
+      evidence: [{ path: 'report.md', sha256: reportHash }],
+    })
     const current = call('collab_data_path', worker, { datasetName: 'test-panel' })
     assert.ok(current.path.endsWith(path.join('versions', 'v1')))
     const archived = call('collab_data_path', worker, { datasetName: 'test-panel', version: 'v1.1' })
@@ -1438,5 +1449,7 @@ test('shared data rounds publish as a major and archived rounds stay readable', 
     assert.equal(history.rounds.length, 1)
     assert.equal(history.rounds[0].id, 'v1.1')
     assert.equal(history.rounds[0].archived, true)
+    assert.equal(history.rounds[0].audit.summary, 'content accepted')
+    assert.deepEqual(history.rounds[0].audit.evidence, [{ path: 'report.md', sha256: reportHash }])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

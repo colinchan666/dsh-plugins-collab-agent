@@ -112,7 +112,12 @@ data/<datasetName>/
       "submittedAt": 1796000100000,
       "auditedAt": 1796000200000,
       "auditedBy": "session-<auditor>",
-      "audit": { "auditorSessionId": "session-<auditor>", "decision": "reject" },
+      "audit": {
+        "auditorSessionId": "session-<auditor>",
+        "decision": "reject",
+        "summary": "step 3 failed",
+        "evidence": [{ "path": "report.md", "sha256": "<64 hex>" }]
+      },
       "archived": true,
       "archivePath": "archive/v1/v1.1"
     },
@@ -122,7 +127,12 @@ data/<datasetName>/
       "major": "v1",
       "round": 2,
       "status": "approved",
-      "audit": { "auditorSessionId": "session-<auditor>", "decision": "approve" },
+      "audit": {
+        "auditorSessionId": "session-<auditor>",
+        "decision": "approve",
+        "summary": "content accepted",
+        "evidence": [{ "path": "report.md", "sha256": "<64 hex>" }]
+      },
       "archived": true,
       "archivePath": "archive/v1/v1.2"
     },
@@ -275,11 +285,20 @@ collab_data_path { datasetName: "team-sales" }
 → path = versions/v1.1（pending 轮次）
 
 # auditor 在 versions/v1.1/audit/<auditorId>/ 下写报告
-collab_data_audit { datasetName: "team-sales", version: "v1.1", decision: "approve" }
+sha256sum versions/v1.1/audit/<auditorId>/report.md
+
+collab_data_audit {
+  datasetName: "team-sales",
+  version: "v1.1",
+  decision: "approve",
+  summary: "content accepted",
+  evidence: [{ path: "report.md", sha256: "<64 hex>" }]
+}
 ```
 
 - `approve`：整个轮次内容（不含 `audit/`）复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
-- `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变。
+- `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变；
+- `summary` 与 `evidence` 可选：`evidence` 的 `path` 相对 auditor 目录，框架会校验文件存在且 sha256 一致。
 
 ### 4.4 多轮迭代
 
@@ -344,7 +363,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_set_auditor` | supervisor | `sessionId` | `{ config }` |
 | `collab_data_begin_write` | writer | `datasetName`, 可选 `fromVersion` | `{ datasetName, version, path }` |
 | `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
-| `collab_data_audit` | auditor | `datasetName`, `version`, `decision` | `{ dataset }` |
+| `collab_data_audit` | auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, 可选 `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
 
@@ -410,6 +429,7 @@ versions/<round>/audit/<auditorId>/
 ```
 
 - 报告只写自己的 `audit/<auditorId>/`，不要改轮次内容；
+- 调用 `collab_data_audit` 时用 `summary` 附结论、用 `evidence` 附报告/发现的 sha256，框架会校验文件与哈希；
 - 报告应引用具体字段/行，便于 writer 在下一轮修复。
 
 ### 7.3 幂等与重试
