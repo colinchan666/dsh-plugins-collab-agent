@@ -32,11 +32,13 @@ export function createAccessPolicy({
   const configuredSharedDataPaths = Array.isArray(sharedDataPaths)
     ? sharedDataPaths.filter(entry => typeof entry === 'string' && entry.length > 0)
     : []
+  const hasAnyOffer = (id) => relationships?.hasOffer?.(id) === true || relationships?.hasAuditOffer?.(id) === true
   const sharedDataPathAccessFor = (candidate, write) => {
     if (write === true) return false
     if (configuredSharedDataPaths.length === 0) return false
     if (!isSupervisorSession(sessionId)
       && isManagedWorker(sessionId) !== true
+      && hasAnyOffer(sessionId) !== true
       && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     if (!pathInside(resolved, canonicalSharedRoot)) return false

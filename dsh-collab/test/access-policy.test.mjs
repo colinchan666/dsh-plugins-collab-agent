@@ -112,7 +112,11 @@ test('global shared assets are readable by supervisors, writers and auditors onl
       isWriterOrAuditor: id => id === 'session-writer' || id === 'session-auditor',
     }
     const policy = (sessionId, isSupervisor = false) => createAccessPolicy({
-      sharedRoot, dataStore, relationships: { listForWorker: () => [] }, sessionId,
+      sharedRoot, dataStore, relationships: {
+        listForWorker: () => [],
+        hasOffer: id => id === 'session-worker',
+        hasAuditOffer: id => id === 'session-auditor-offer',
+      }, sessionId,
       sharedDataPaths: ['.spec', '.script', '.quarantine', 'data/.spec', 'data/.script', 'data/.quarantine'],
       selfWorkdir: root, layoutWorkdir: root,
       tasks: { task: () => undefined, listForWorker: () => [] },
@@ -126,9 +130,11 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     assert.equal(policy('session-writer').sharedAccessDenied([quarantine], false), undefined)
     assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], false), undefined)
     assert.equal(policy('session-supervisor', true).sharedAccessDenied([spec], false), undefined)
-    // ordinary managed workers read the configured specs and scripts
+    // any offer relationship (worker or auditor) reads the configured specs and scripts
     assert.equal(policy('session-worker').sharedAccessDenied([spec, script], false), undefined)
+    assert.equal(policy('session-auditor-offer').sharedAccessDenied([spec], false), undefined)
     assert.equal(policy('session-worker').sharedAccessDenied([spec], true)?.path, spec)
+    assert.equal(policy('session-auditor-offer').sharedAccessDenied([script], true)?.path, script)
     // read-only: writes are always denied
     assert.equal(policy('session-writer').sharedAccessDenied([spec], true)?.path, spec)
     assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], true)?.path, quarantine)

@@ -199,7 +199,7 @@ data/<datasetName>/
 ```
 
 - 路径相对 `<sharedRoot>`，不能是绝对路径或包含 `..`；
-- 声明后为**只读**：supervisor、任意数据 writer/auditor、普通 worker 都可读；
+- 声明后为**只读**：supervisor、任意数据 writer/auditor、以及有 offer 关系的 worker/auditor 都可读；
 - 协作会话不能通过工具写入，文件由应用或运维在磁盘上准备；
 - `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` 返回声明目录下的绝对路径并绑定只读。
 

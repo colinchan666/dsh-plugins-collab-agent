@@ -21,8 +21,8 @@
 - New plugin config `sharedDataPaths` lists read-only directories under the
   shared root (for example `data/.spec`, `data/.script`, `data/.quarantine`).
   No directory name is hardcoded.
-- Supervisors, data writers, data auditors, and ordinary workers of any
-  supervisor can read the configured paths; collaboration sessions cannot
+- Supervisors, data writers, data auditors, and sessions with an offer
+  relationship can read the configured paths; collaboration sessions cannot
   write them.
 - `collab_data_path` accepts an optional `path` under a configured entry and
   returns its absolute path read-only.

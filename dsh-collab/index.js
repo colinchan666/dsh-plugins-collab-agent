@@ -309,6 +309,7 @@ export function apply(ctx, config = {}) {
   }
   const isSharedDataReader = (sessionId) => isSupervisorSession(sessionId)
     || isManagedWorker(sessionId)
+    || relationships.hasAuditOffer(sessionId)
     || dataStore.isWriterOrAuditor(sessionId)
   const sharedCommandAllowed = (command, sessionId) => {
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))

@@ -206,7 +206,7 @@ directories it needs through the plugin config:
 
 - paths are relative to `<sharedRoot>` and must not be absolute or contain `..`;
 - configured paths are **read-only**: any supervisor, data writer, data
-  auditor, or ordinary worker may read them;
+  auditor, or session with an offer relationship may read them;
 - sessions cannot write them through tools; the app or operators provision the
   files on disk;
 - `collab_data_path { path: "data/.spec/AUDIT_SPEC.md" }` returns the absolute
