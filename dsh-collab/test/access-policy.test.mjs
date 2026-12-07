@@ -97,3 +97,35 @@ test('the access policy scopes writer content, auditor audit files and archive r
     assert.equal(policy('session-any').dataAccessFor(v1, false), false)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('global shared assets are readable by supervisors, writers and auditors only', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-access-'))
+  try {
+    const sharedRoot = path.join(root, 'shared')
+    for (const name of ['.spec', '.script', '.quarantine']) fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+    const dataStore = {
+      read: () => undefined,
+      supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
+      isWriterOrAuditor: id => id === 'session-writer' || id === 'session-auditor',
+    }
+    const policy = (sessionId, isSupervisor = false) => createAccessPolicy({
+      sharedRoot, dataStore, relationships: { listForWorker: () => [] }, sessionId,
+      selfWorkdir: root, layoutWorkdir: root,
+      tasks: { task: () => undefined, listForWorker: () => [] },
+      requests: { listForRequester: () => [] },
+      isSupervisorSession: () => isSupervisor, isManagedWorker: () => false,
+    })
+    const spec = path.join(sharedRoot, '.spec', 'spec.json')
+    const script = path.join(sharedRoot, '.script', 'run.py')
+    const quarantine = path.join(sharedRoot, '.quarantine', 'row.json')
+    assert.equal(policy('session-writer').sharedAccessDenied([spec, script], false), undefined)
+    assert.equal(policy('session-writer').sharedAccessDenied([quarantine], false), undefined)
+    assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], false), undefined)
+    assert.equal(policy('session-supervisor', true).sharedAccessDenied([spec], false), undefined)
+    // read-only: writes are always denied
+    assert.equal(policy('session-writer').sharedAccessDenied([spec], true)?.path, spec)
+    assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], true)?.path, quarantine)
+    // unrelated sessions keep no access
+    assert.equal(policy('session-other').sharedAccessDenied([spec], false)?.path, spec)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

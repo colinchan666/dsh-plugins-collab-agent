@@ -38,6 +38,14 @@ export class DataStore {
       ? { supervisor, datasetPrefix: null, writerSessionId: null, auditorSessionId: null }
       : { datasetPrefix: null, writerSessionId: null, auditorSessionId: null, ...config }
   }
+  isWriterOrAuditor(sessionId) {
+    for (const file of this.listSupervisorConfigs()) {
+      const config = readJson(file)
+      if (config === undefined) continue
+      if (config.writerSessionId === sessionId || config.auditorSessionId === sessionId) return true
+    }
+    return false
+  }
   setPrefix(supervisor, prefix) {
     const normalized = normalizePrefix(prefix)
     if (normalized === undefined) throw new Error('dataset prefix must be at most 8 characters (lowercase letters, digits, . _ -)')

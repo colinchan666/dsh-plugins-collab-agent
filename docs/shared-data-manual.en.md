@@ -190,6 +190,25 @@ On final `approve`:
 
 ---
 
+### 2.6 Global shared assets
+
+Three **read-only** directories may live directly under `<sharedRoot>`:
+
+```text
+<sharedRoot>/
+  .spec/          # dataset specs and conventions
+  .script/        # transformation / validation scripts
+  .quarantine/    # quarantined data and bad-data samples
+```
+
+- read-only: sessions cannot write them through tools; the app or operators
+  provision the files on disk;
+- cross-supervisor: any supervisor and any data writer/auditor may read them;
+- ordinary offered workers cannot read them;
+- every write is rejected by the guard.
+
+---
+
 ## 3. Data Roles
 
 ### 3.1 Roles
@@ -234,6 +253,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
+| `sharedRoot/.spec/**`, `.script/**`, `.quarantine/**` | read | read | read | not visible |
 
 Additional rules:
 

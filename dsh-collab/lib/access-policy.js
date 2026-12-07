@@ -25,6 +25,18 @@ export function createAccessPolicy({
     if (relative[1] === 'audit' && relative.length >= 3) return { taskId, section: 'audit', ownerSessionId: relative[2] }
     return undefined
   }
+  const SHARED_ASSET_NAMES = new Set(['.spec', '.script', '.quarantine'])
+  // Global, read-only assets under the shared root. Writers, auditors and
+  // supervisors of any supervisor may read them; nobody writes them through a
+  // collaboration session.
+  const sharedAssetAccessFor = (candidate, write) => {
+    if (write === true) return false
+    if (!isSupervisorSession(sessionId) && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
+    const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
+    if (!pathInside(resolved, canonicalSharedRoot)) return false
+    const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean)
+    return relative.length >= 1 && SHARED_ASSET_NAMES.has(relative[0])
+  }
   const dataAccessFor = (candidate, write) => {
     if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
@@ -100,6 +112,7 @@ export function createAccessPolicy({
       if (!pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) continue
       if (pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) return { path: lexical }
       if (dataAccessFor(candidate, write)) continue
+      if (sharedAssetAccessFor(candidate, write)) continue
       if (deliveryAccessFor(candidate, write)) continue
       return { path: lexical }
     }

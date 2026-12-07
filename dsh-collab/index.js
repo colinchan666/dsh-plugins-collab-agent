@@ -101,6 +101,7 @@ export function apply(ctx, config = {}) {
   const sharedRoot = typeof config.sharedRoot === 'string' && config.sharedRoot.length > 0
     ? path.resolve(config.sharedRoot)
     : path.join(path.dirname(registryPath), 'shared')
+  const SHARED_ASSET_NAMES = ['.spec', '.script', '.quarantine']
   const requestTimeoutMs = Number.isFinite(Number(config.requestTimeoutMs))
     ? Math.max(100, Number(config.requestTimeoutMs))
     : 10 * 60 * 1000
@@ -294,13 +295,18 @@ export function apply(ctx, config = {}) {
     const text = process.platform === 'win32' ? String(command).toLowerCase() : String(command)
     return sharedRootVariants().some(root => text.includes(process.platform === 'win32' ? root.toLowerCase() : root))
   }
+  const isSharedAssetReader = (sessionId) => isSupervisorSession(sessionId) || dataStore.isWriterOrAuditor(sessionId)
   const sharedCommandAllowed = (command, sessionId) => {
-    if (!isManagedWorker(sessionId)) return false
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))
-    if (roots.length === 0) return false
+    const assets = isSharedAssetReader(sessionId)
+      ? SHARED_ASSET_NAMES.map(name => canonicalPath(path.join(sharedRoot, name)))
+      : []
+    if (roots.length === 0 && assets.length === 0) return false
     const text = String(command)
     const haystack = process.platform === 'win32' ? text.toLowerCase() : text
     const comparable = (value) => process.platform === 'win32' ? value.toLowerCase() : value
+    const ownedBy = (resolved, list) => list.some(owned => comparable(resolved) === comparable(owned)
+      || comparable(resolved).startsWith(`${comparable(owned)}${path.sep}`))
     for (const root of sharedRootVariants()) {
       const needle = process.platform === 'win32' ? root.toLowerCase() : root
       let cursor = 0
@@ -309,9 +315,7 @@ export function apply(ctx, config = {}) {
         if (index < 0) break
         const token = text.slice(index).split(/[\s;&|"'`]+/u)[0]
         const resolved = canonicalPath(token)
-        if (!roots.some(owned => comparable(resolved) === comparable(owned) || comparable(resolved).startsWith(`${comparable(owned)}${path.sep}`))) {
-          return false
-        }
+        if (!ownedBy(resolved, roots) && !ownedBy(resolved, assets)) return false
         cursor = index + needle.length
       }
     }
@@ -1784,9 +1788,12 @@ export function apply(ctx, config = {}) {
         } else if (isManagedWorker(sessionId)) {
           hit = sharedAccessDenied([shellWorkdir], true)
         }
-        if (hit === undefined && !sharedCommandAllowed(command, sessionId)
-          && command.split(/\s+/u).some(token => /shared[\\/]/i.test(token))) {
-          hit = { shared: path.join(sharedRoot, 'shared') }
+        if (hit === undefined && !sharedCommandAllowed(command, sessionId)) {
+          const suspicious = command.split(/\s+/u).find(token => /shared[\\/]/i.test(token))
+          if (suspicious !== undefined) {
+            const resolved = path.resolve(selfWorkdir, suspicious)
+            hit = { shared: resolved, path: resolved }
+          }
         }
       }
       if (hit === undefined) hit = sharedAccessDenied(candidates, write)

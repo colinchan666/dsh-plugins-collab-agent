@@ -16,6 +16,15 @@
 - Legacy datasets migrate on first write: a published `vN` stays a major, while
   a draft/pending/rejected `vN` becomes `vN.1`.
 
+### Global shared assets
+
+- `<sharedRoot>/.spec`, `.script`, and `.quarantine` are read-only global assets
+  readable by any supervisor, data writer, or data auditor.
+- Sessions cannot write them through collaboration tools; the app or operators
+  provision the files out of band.
+- The shell guard allows reads of these assets and rejects writes; its fallback
+  denial now reports the matched path instead of a doubled `<sharedRoot>/shared`.
+
 ### Audit evidence
 
 - `collab_data_audit` now accepts an optional `summary` (conclusion, at most

@@ -185,6 +185,24 @@ data/<datasetName>/
 
 ---
 
+### 2.6 共享根附属目录
+
+在 `<sharedRoot>` 下允许放置三个**全局只读**目录：
+
+```text
+<sharedRoot>/
+  .spec/          # 数据集规格与约定
+  .script/        # 转换/校验脚本
+  .quarantine/    # 隔离数据、坏数据样例
+```
+
+- 只读：协作会话不能通过工具写入，文件由应用或运维在磁盘上准备；
+- 跨 supervisor 可见：任意 supervisor、任意数据 writer/auditor 可读；
+- 普通 offer worker 不可读；
+- 写入一律被守卫拒绝。
+
+---
+
 ## 3. 数据角色设计
 
 ### 3.1 角色
@@ -227,6 +245,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
+| `sharedRoot/.spec/**`、`.script/**`、`.quarantine/**` | 读 | 读 | 读 | 不可见 |
 
 补充：
 

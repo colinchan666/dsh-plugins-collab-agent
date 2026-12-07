@@ -1453,3 +1453,51 @@ test('shared data rounds publish as a major and archived rounds stay readable', 
     assert.deepEqual(history.rounds[0].audit.evidence, [{ path: 'report.md', sha256: reportHash }])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('global shared assets are read-only for data writers and auditors', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-assets-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorId = 'session-11111111-1111-4111-8111-111111111111'
+    const workerId = 'session-22222222-2222-4222-8222-222222222222'
+    const auditorId = 'session-33333333-3333-4333-8333-333333333333'
+    const outsiderId = 'session-44444444-4444-4444-8444-444444444444'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorId, worker: workerId, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: supervisorId, worker: auditorId, offer: true, role: 'auditor' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const supervisor = harness.makeAgent(supervisorId, 'supervisor')
+    const worker = harness.makeAgent(workerId, 'collab')
+    const auditor = harness.makeAgent(auditorId, 'collab')
+    const outsider = harness.makeAgent(outsiderId, 'collab')
+    for (const agent of [supervisor, worker, auditor, outsider]) {
+      await harness.emit('agent/created', { agent, source: 'startup' })
+    }
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_set_writer', supervisor, { sessionId: workerId })
+    call('collab_data_set_auditor', supervisor, { sessionId: auditorId })
+    const sharedRoot = path.join(root, 'shared')
+    for (const name of ['.spec', '.script', '.quarantine']) fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+    const spec = path.join(sharedRoot, '.spec', 'spec.json')
+    const script = path.join(sharedRoot, '.script', 'run.py')
+    const quarantine = path.join(sharedRoot, '.quarantine', 'row.json')
+    fs.writeFileSync(spec, '{}')
+    fs.writeFileSync(script, 'print(1)')
+    fs.writeFileSync(quarantine, '{}')
+    const guard = harness.guards[0]
+    assert.equal(guard({ agent: worker, name: 'read', arguments: { path: spec } }), undefined)
+    assert.equal(guard({ agent: worker, name: 'read', arguments: { path: script } }), undefined)
+    assert.equal(guard({ agent: auditor, name: 'read', arguments: { path: quarantine } }), undefined)
+    assert.equal(guard({ agent: supervisor, name: 'read', arguments: { path: spec } }), undefined)
+    assert.ok(guard({ agent: outsider, name: 'read', arguments: { path: spec } }))
+    assert.ok(guard({ agent: worker, name: 'write', arguments: { path: path.join(sharedRoot, '.spec', 'x.json') } }))
+    assert.ok(guard({ agent: auditor, name: 'write', arguments: { path: path.join(sharedRoot, '.quarantine', 'x.json') } }))
+    assert.equal(guard({ agent: worker, name: 'bash', arguments: { command: `cat "${spec}"` } }), undefined)
+    assert.ok(guard({ agent: worker, name: 'bash', arguments: { command: `echo x > "${spec}"` } }))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
