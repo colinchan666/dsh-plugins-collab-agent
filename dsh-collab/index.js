@@ -299,7 +299,10 @@ export function apply(ctx, config = {}) {
   const sharedCommandAllowed = (command, sessionId) => {
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))
     const assets = isSharedAssetReader(sessionId)
-      ? SHARED_ASSET_NAMES.map(name => canonicalPath(path.join(sharedRoot, name)))
+      ? SHARED_ASSET_NAMES.flatMap(name => [
+        canonicalPath(path.join(sharedRoot, name)),
+        canonicalPath(path.join(sharedRoot, 'data', name)),
+      ])
       : []
     if (roots.length === 0 && assets.length === 0) return false
     const text = String(command)

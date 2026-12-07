@@ -1482,15 +1482,21 @@ test('global shared assets are read-only for data writers and auditors', async (
     call('collab_data_set_writer', supervisor, { sessionId: workerId })
     call('collab_data_set_auditor', supervisor, { sessionId: auditorId })
     const sharedRoot = path.join(root, 'shared')
-    for (const name of ['.spec', '.script', '.quarantine']) fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+    for (const name of ['.spec', '.script', '.quarantine']) {
+      fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+      fs.mkdirSync(path.join(sharedRoot, 'data', name), { recursive: true })
+    }
     const spec = path.join(sharedRoot, '.spec', 'spec.json')
     const script = path.join(sharedRoot, '.script', 'run.py')
     const quarantine = path.join(sharedRoot, '.quarantine', 'row.json')
     fs.writeFileSync(spec, '{}')
     fs.writeFileSync(script, 'print(1)')
     fs.writeFileSync(quarantine, '{}')
+    const dataSpec = path.join(sharedRoot, 'data', '.spec', 'spec.json')
+    fs.writeFileSync(dataSpec, '{}')
     const guard = harness.guards[0]
     assert.equal(guard({ agent: worker, name: 'read', arguments: { path: spec } }), undefined)
+    assert.equal(guard({ agent: worker, name: 'read', arguments: { path: dataSpec } }), undefined)
     assert.equal(guard({ agent: worker, name: 'read', arguments: { path: script } }), undefined)
     assert.equal(guard({ agent: auditor, name: 'read', arguments: { path: quarantine } }), undefined)
     assert.equal(guard({ agent: supervisor, name: 'read', arguments: { path: spec } }), undefined)

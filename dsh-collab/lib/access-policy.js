@@ -26,6 +26,11 @@ export function createAccessPolicy({
     return undefined
   }
   const SHARED_ASSET_NAMES = new Set(['.spec', '.script', '.quarantine'])
+  const isSharedAssetPath = (relative) => {
+    if (relative.length >= 1 && SHARED_ASSET_NAMES.has(relative[0])) return true
+    if (relative.length >= 2 && relative[0] === 'data' && SHARED_ASSET_NAMES.has(relative[1])) return true
+    return false
+  }
   // Global, read-only assets under the shared root. Writers, auditors and
   // supervisors of any supervisor may read them; nobody writes them through a
   // collaboration session.
@@ -35,7 +40,7 @@ export function createAccessPolicy({
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     if (!pathInside(resolved, canonicalSharedRoot)) return false
     const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean)
-    return relative.length >= 1 && SHARED_ASSET_NAMES.has(relative[0])
+    return isSharedAssetPath(relative)
   }
   const dataAccessFor = (candidate, write) => {
     if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false

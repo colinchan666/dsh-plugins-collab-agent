@@ -192,10 +192,10 @@ On final `approve`:
 
 ### 2.6 Global shared assets
 
-Three **read-only** directories may live directly under `<sharedRoot>`:
+Three **read-only** directories are accepted. The recommended location is beside the datasets (under `<sharedRoot>/data/`); the `<sharedRoot>/` root is accepted too:
 
 ```text
-<sharedRoot>/
+<sharedRoot>/data/
   .spec/          # dataset specs and conventions
   .script/        # transformation / validation scripts
   .quarantine/    # quarantined data and bad-data samples
@@ -253,7 +253,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
 | `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
 | `archive/**` | read/write | read | read | not visible |
-| `sharedRoot/.spec/**`, `.script/**`, `.quarantine/**` | read | read | read | not visible |
+| `data/.spec/**`, `.script/**`, `.quarantine/**` (or `sharedRoot/.spec/**` etc.) | read | read | read | not visible |
 
 Additional rules:
 

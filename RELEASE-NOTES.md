@@ -18,8 +18,9 @@
 
 ### Global shared assets
 
-- `<sharedRoot>/.spec`, `.script`, and `.quarantine` are read-only global assets
-  readable by any supervisor, data writer, or data auditor.
+- `<sharedRoot>/data/.spec`, `.script`, and `.quarantine` (and the
+  `<sharedRoot>/.spec` etc. fallback) are read-only global assets readable by
+  any supervisor, data writer, or data auditor.
 - Sessions cannot write them through collaboration tools; the app or operators
   provision the files out of band.
 - The shell guard allows reads of these assets and rejects writes; its fallback

@@ -102,7 +102,10 @@ test('global shared assets are readable by supervisors, writers and auditors onl
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-access-'))
   try {
     const sharedRoot = path.join(root, 'shared')
-    for (const name of ['.spec', '.script', '.quarantine']) fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+    for (const name of ['.spec', '.script', '.quarantine']) {
+      fs.mkdirSync(path.join(sharedRoot, name), { recursive: true })
+      fs.mkdirSync(path.join(sharedRoot, 'data', name), { recursive: true })
+    }
     const dataStore = {
       read: () => undefined,
       supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
@@ -127,5 +130,10 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     assert.equal(policy('session-auditor').sharedAccessDenied([quarantine], true)?.path, quarantine)
     // unrelated sessions keep no access
     assert.equal(policy('session-other').sharedAccessDenied([spec], false)?.path, spec)
+    // the co-located data/.spec form is accepted too
+    const dataSpec = path.join(sharedRoot, 'data', '.spec', 'spec.json')
+    assert.equal(policy('session-writer').sharedAccessDenied([dataSpec], false), undefined)
+    assert.equal(policy('session-writer').sharedAccessDenied([dataSpec], true)?.path, dataSpec)
+    assert.equal(policy('session-other').sharedAccessDenied([dataSpec], false)?.path, dataSpec)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

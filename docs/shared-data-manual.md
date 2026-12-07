@@ -187,10 +187,10 @@ data/<datasetName>/
 
 ### 2.6 共享根附属目录
 
-在 `<sharedRoot>` 下允许放置三个**全局只读**目录：
+允许放置三个**全局只读**目录。推荐与数据集同级（`<sharedRoot>/data/` 下），也接受放在 `<sharedRoot>/` 下：
 
 ```text
-<sharedRoot>/
+<sharedRoot>/data/
   .spec/          # 数据集规格与约定
   .script/        # 转换/校验脚本
   .quarantine/    # 隔离数据、坏数据样例
@@ -245,7 +245,7 @@ data/.supervisors/<supervisorId>.json
 | `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
 | `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
 | `archive/**` | 读写 | 读 | 读 | 不可见 |
-| `sharedRoot/.spec/**`、`.script/**`、`.quarantine/**` | 读 | 读 | 读 | 不可见 |
+| `data/.spec/**`、`.script/**`、`.quarantine/**`（也接受 `sharedRoot/.spec/**` 等） | 读 | 读 | 读 | 不可见 |
 
 补充：
 
