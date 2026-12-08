@@ -101,6 +101,8 @@ window.__ModuleLoader__.load({
       'data.policyMajority': '多数通过',
       'data.noRounds': '还没有审计轮次',
       'data.archived': '已归档',
+      'data.sharedWithMe': '共享给我',
+      'data.owner': '所有者',
       'data.renamed': '数据集已重命名',
       'data.rename': '重命名',
       'data.renamePlaceholder': '新的数据集名',
@@ -285,6 +287,8 @@ window.__ModuleLoader__.load({
       'data.policyMajority': 'Majority',
       'data.noRounds': 'No audit rounds yet',
       'data.archived': 'archived',
+      'data.sharedWithMe': 'Shared with me',
+      'data.owner': 'Owner',
       'data.renamed': 'Dataset renamed',
       'data.rename': 'Rename',
       'data.renamePlaceholder': 'new dataset name',
@@ -1833,6 +1837,7 @@ window.__ModuleLoader__.load({
       const sessions = props.useSessions(selectSnapshot)
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
       const [datasets, setDatasets] = React.useState([])
+      const [sharedDatasets, setSharedDatasets] = React.useState([])
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
@@ -1870,6 +1875,7 @@ window.__ModuleLoader__.load({
         try {
           const value = await invoke('dataList', {})
           setDatasets(value.datasets ?? [])
+          setSharedDatasets(value.sharedDatasets ?? [])
           setWorkers(value.workers ?? [])
           setAuditors(value.auditors ?? [])
           setDatasetPrefix(value.datasetPrefix ?? '')
@@ -2026,6 +2032,13 @@ window.__ModuleLoader__.load({
             h('input', { className: 'dsh-collab-board-input', value: name, placeholder: t('data.namePlaceholder'), onChange: event => setName(event.target.value) }),
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-primary': 'true', onClick: () => { void create() } }, t('data.create'))),
           rows),
+        sharedDatasets.length === 0 ? null : h('section', { className: 'dsh-collab-board-section' },
+          h('div', { className: 'dsh-collab-board-head' }, h('h3', { className: 'dsh-collab-board-section-title' }, t('data.sharedWithMe'))),
+          sharedDatasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-board-row' },
+            h('span', { className: 'dsh-collab-board-row-main' }, dataset.displayName ?? dataset.datasetName),
+            h('code', { className: 'dsh-collab-board-id' }, dataset.datasetName),
+            h('span', { className: 'dsh-collab-board-status' }, `${t('data.version')}: ${dataset.currentVersion ?? '-'}`),
+            h('span', { className: 'dsh-collab-board-muted' }, `${t('data.owner')}: ${sessionTitle(dataset.owner, sessions)}`)))),
         selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' },
             h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
