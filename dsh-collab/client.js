@@ -103,6 +103,13 @@ window.__ModuleLoader__.load({
       'data.archived': '已归档',
       'data.sharedWithMe': '共享给我',
       'data.owner': '所有者',
+      'data.sharedWith': '共享给',
+      'data.share': '添加',
+      'data.saveQuality': '保存门禁',
+      'data.validate': '校验',
+      'data.qualityOk': '质量门禁通过',
+      'data.qualityErrors': '质量门禁未通过',
+      'data.manifest': '清单',
       'data.renamed': '数据集已重命名',
       'data.rename': '重命名',
       'data.renamePlaceholder': '新的数据集名',
@@ -289,6 +296,13 @@ window.__ModuleLoader__.load({
       'data.archived': 'archived',
       'data.sharedWithMe': 'Shared with me',
       'data.owner': 'Owner',
+      'data.sharedWith': 'Shared with',
+      'data.share': 'Add',
+      'data.saveQuality': 'Save gates',
+      'data.validate': 'Validate',
+      'data.qualityOk': 'Quality gates passed',
+      'data.qualityErrors': 'Quality gates failed',
+      'data.manifest': 'Manifest',
       'data.renamed': 'Dataset renamed',
       'data.rename': 'Rename',
       'data.renamePlaceholder': 'new dataset name',
@@ -1838,6 +1852,11 @@ window.__ModuleLoader__.load({
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
       const [datasets, setDatasets] = React.useState([])
       const [sharedDatasets, setSharedDatasets] = React.useState([])
+      const [supervisors, setSupervisors] = React.useState([])
+      const [shareTarget, setShareTarget] = React.useState('')
+      const [manifest, setManifest] = React.useState(null)
+      const [qualityText, setQualityText] = React.useState('')
+      const [qualityResult, setQualityResult] = React.useState(null)
       const [name, setName] = React.useState('')
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
@@ -1876,6 +1895,7 @@ window.__ModuleLoader__.load({
           const value = await invoke('dataList', {})
           setDatasets(value.datasets ?? [])
           setSharedDatasets(value.sharedDatasets ?? [])
+          setSupervisors(value.supervisors ?? [])
           setWorkers(value.workers ?? [])
           setAuditors(value.auditors ?? [])
           setDatasetPrefix(value.datasetPrefix ?? '')
@@ -1981,7 +2001,49 @@ window.__ModuleLoader__.load({
           setCompareResult(value.compare ?? null)
         } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
+      const openDataset = (datasetName, dataset) => {
+        setSelectedName(datasetName)
+        setFile(null)
+        setTree([])
+        setRounds([])
+        setManifest(null)
+        setQualityResult(null)
+        setConfirmDeprecate(null)
+        setConfirmDelete(null)
+        setShareTarget('')
+        setRenameInput('')
+        setQualityText(dataset?.quality ? JSON.stringify(dataset.quality, null, 2) : '')
+        if (datasetName !== null) { void loadTree(datasetName); void loadRounds(datasetName) }
+      }
+      const shareDataset = async datasetName => {
+        if (shareTarget.length === 0) return
+        try { await invoke('dataShare', { datasetName, supervisorId: shareTarget }); setShareTarget(''); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const unshareDataset = async (datasetName, supervisorId) => {
+        try { await invoke('dataUnshare', { datasetName, supervisorId }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const saveQuality = async datasetName => {
+        let quality = null
+        const text = qualityText.trim()
+        if (text.length > 0) {
+          try { quality = JSON.parse(text) } catch { setError('quality must be valid JSON'); return }
+        }
+        try { await invoke('dataSetQuality', { datasetName, quality }); setQualityResult(null); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const validateDataset = async datasetName => {
+        try {
+          const value = await invoke('dataValidate', { datasetName })
+          setQualityResult(value.result ?? null)
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const showManifest = async datasetName => {
+        try {
+          const value = await invoke('dataManifest', { datasetName })
+          setManifest(value.manifest ?? null)
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
+      const selectedDataset = selectedName === null ? undefined : datasets.find(dataset => dataset.datasetName === selectedName)
       const rows = datasets.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
         : datasets.map(dataset => h('div', { key: dataset.datasetName, className: 'dsh-collab-board-row' },
@@ -1991,7 +2053,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-collab-board-status' }, `${t('data.version')}: ${dataset.currentVersion ?? '-'}`),
             dataset.activeRound === null || dataset.activeRound === undefined ? null : h('span', { className: 'dsh-collab-board-status' }, `${t('data.round')}: ${dataset.activeRound}`),
             h('span', { className: 'dsh-collab-board-status' }, dataset.fresh_date ? `${t('data.freshness')}: ${dataset.fresh_date}` : t('data.freshUnknown')),
-            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; setSelectedName(next); setFile(null); setTree([]); setRounds([]); setConfirmDeprecate(null); if (next !== null) { void loadTree(next); void loadRounds(next) } } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage'))))
+            dataset.status === 'deprecated' ? null : h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { const next = selectedName === dataset.datasetName ? null : dataset.datasetName; openDataset(next, dataset) } }, selectedName === dataset.datasetName ? t('data.close') : t('data.manage'))))
       return h('div', { className: 'dsh-collab-board' },
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' }, h('h2', { className: 'dsh-collab-board-title' }, t('data.title'))),
@@ -2047,6 +2109,27 @@ window.__ModuleLoader__.load({
             h('input', { className: 'dsh-collab-board-input', value: renameInput, placeholder: t('data.renamePlaceholder'), onChange: event => setRenameInput(event.target.value) }),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void renameDataset(selectedName) } }, t('data.rename')),
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deleteDataset(selectedName) } }, confirmDelete === selectedName ? t('data.confirmYes') : t('data.delete'))),
+          selectedDataset === undefined ? null : h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.sharedWith')),
+            ...(selectedDataset.sharedWith ?? []).map(supervisorId => h('span', { key: supervisorId, className: 'dsh-collab-board-muted' },
+              sessionTitle(supervisorId, sessions),
+              h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void unshareDataset(selectedName, supervisorId) } }, '×'))),
+            h('select', { className: 'dsh-collab-board-select dsh-collab-board-select', value: shareTarget, onChange: event => setShareTarget(event.target.value) },
+              h('option', { value: '' }, '-'),
+              supervisors.map(supervisorId => h('option', { key: supervisorId, value: supervisorId }, sessionTitle(supervisorId, sessions)))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void shareDataset(selectedName) } }, t('data.share'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('textarea', { className: 'dsh-collab-board-input', value: qualityText, placeholder: '{"minRows": 1}', onChange: event => setQualityText(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void saveQuality(selectedName) } }, t('data.saveQuality')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void validateDataset(selectedName) } }, t('data.validate'))),
+          qualityResult === null ? null : h('p', { className: 'dsh-collab-board-muted' }, qualityResult.ok ? t('data.qualityOk') : `${t('data.qualityErrors')}: ${(qualityResult.errors ?? []).join('; ')}`),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void showManifest(selectedName) } }, t('data.manifest'))),
+          manifest === null ? null : h('div', { className: 'dsh-collab-board-tree' },
+            h('p', { className: 'dsh-collab-board-muted' }, `${manifest.version} · ${manifest.files.length}`),
+            manifest.files.map(file => h('div', { key: file.path, className: 'dsh-collab-board-row' },
+              h('code', { className: 'dsh-collab-board-id' }, file.path),
+              h('span', { className: 'dsh-collab-board-muted' }, `${file.size} B ${file.sha256 ? file.sha256.slice(0, 12) : 'oversized'}`)))),
           h('div', { className: 'dsh-collab-board-tree' },
             tree.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.emptyTree')) : tree.map(entry => entry.type === 'dir'
               ? h('span', { key: entry.path, className: 'dsh-collab-board-tree-dir' }, entry.path + '/')

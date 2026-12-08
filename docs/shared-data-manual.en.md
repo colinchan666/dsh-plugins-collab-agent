@@ -44,6 +44,7 @@ This keeps multi-round iteration from inflating `v1/v2/v3…`.
 <sharedRoot>/
   data/
     .supervisors/<supervisorId>.json      # per-supervisor role configuration
+    .deleted/<datasetName>/               # soft-deleted datasets (restorable)
     <datasetName>/
       ...
 ```
@@ -84,7 +85,10 @@ Rules:
 - `versions/vN/` appears only **after publication** and holds content only;
 - `versions/vN.M/` is a round: content plus `audit/`;
 - `archive/vN/vN.M/` is an archived round and is **read-only**;
-- archived rounds are never deleted; they preserve audit evidence.
+- archived rounds are kept by default; with `archiveRetention: N` only the most
+  recent N majors stay, and older archives are marked `pruned`;
+- soft-deleted datasets move to `data/.deleted/<datasetName>/` and can be
+  restored with `collab_data_restore`.
 
 > Note the distinction: `data/<dataset>/data.json` is the framework-maintained
 > **dataset metadata**; `versions/<vN or vN.M>/dataset-catalog.json` is the
@@ -103,6 +107,8 @@ Rules:
   "fresh_date": "2026-12-01",
   "currentVersion": "v1",
   "activeRound": "v2.1",
+  "sharedWith": ["session-<other-supervisor>"],
+  "quality": { "minRows": 100 },
   "createdAt": 1796000000000,
   "updatedAt": 1796000000000,
   "versions": [
@@ -161,14 +167,18 @@ Field reference:
 | `version` | Metadata schema version; currently `2` |
 | `datasetName` | Full dataset name (with prefix) |
 | `owner` | Supervisor session id |
-| `status` | `draft` / `pending_audit` / `published` / `deprecated` |
+| `status` | `draft` / `pending_audit` / `changes_requested` / `published` / `deprecated` |
 | `currentVersion` | Published major id, or `null` |
 | `activeRound` | Open round id, or `null` |
 | `versions[]` | Unified list of rounds and majors, distinguished by `kind` |
-| `versions[].status` (round) | `draft` / `pending_audit` / `approved` / `rejected` |
+| `versions[].status` (round) | `draft` / `pending_audit` / `changes_requested` / `approved` / `rejected` |
 | `versions[].status` (major) | `published` |
 | `archived` / `archivePath` | Whether a round is archived and its relative path |
+| `audits[]` | Per-auditor decisions when multiple auditors exist; `audit` keeps the latest |
 | `publishedFrom` | Which round published this major |
+| `sharedWith` | Supervisors this dataset is read-only shared with |
+| `quality` | Quality gates (`schema` / `requiredFields` / `minRows` / `maxFreshDays` / `maxBytes`) |
+| `pruned` | `true` when archive retention removed the archive; `archivePath` becomes `null` |
 
 ### 2.4 Naming
 
@@ -186,7 +196,9 @@ On final `approve`:
 
 1. the round's content is copied to `versions/<major>/`;
 2. **all** rounds of that major (`vN.1 … vN.M`) move to `archive/<major>/`;
-3. `versions/` keeps only published majors and the open round.
+3. `versions/` keeps only published majors and the open round;
+4. with `archiveRetention: N`, only the most recent N majors stay archived;
+   older directories are removed and marked `pruned`.
 
 ---
 
@@ -222,8 +234,10 @@ directories it needs through the plugin config:
 |---|---|---|
 | **supervisor (owner)** | The session that created the dataset | Configure prefix/writer/auditor, create/deprecate datasets, read all content and audits |
 | **writer** | A worker assigned by the supervisor | Write data content inside a round |
-| **auditor** | An auditor assigned by the supervisor | Write audit artifacts inside a round and approve/reject |
+| **auditor** | An auditor assigned by the supervisor | Write audit artifacts inside a round and approve/reject/request_changes |
 | **offered worker** | Has an offer relationship with the supervisor | Read the current published version only |
+| **shared supervisor** | A supervisor the owner shared with | Read the current version only, no management |
+| **shared reader** | A worker of the shared supervisor | Read the current version only |
 | **other sessions** | — | No access |
 
 > One supervisor has exactly **one writer** but may have **multiple auditors**;
@@ -252,21 +266,25 @@ data/.supervisors/<supervisorId>.json
 
 ### 3.3 Permission matrix
 
-| Path | supervisor | writer | auditor | offered worker |
-|---|---|---|---|---|
-| `data/<dataset>/data.json` (metadata) | read/write | not visible | not visible | not visible |
-| `versions/vN/**` (published) | read/write | read | read | read |
-| `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft only) | read | not visible |
-| `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible |
-| `archive/**` | read/write | read | read | not visible |
-| configured `sharedDataPaths` directories | read | read | read | read |
+| Path | supervisor | writer | auditor | offered worker | shared supervisor/worker |
+|---|---|---|---|---|---|
+| `data/<dataset>/data.json` (metadata) | read/write | not visible | not visible | not visible | not visible |
+| `versions/<currentVersion>/**` (current published) | read/write | read | read | read | read |
+| other `versions/vN/**` | read/write | read | read | not visible | not visible |
+| `versions/vN.M/dataset-catalog.json`, `dataset-spec.md` | read/write | **write** (draft / changes_requested only) | read | not visible | not visible |
+| `versions/vN.M/audit/**` | read/write | read | **write** (pending_audit only) | not visible | not visible |
+| `archive/**` | read/write | read | read | not visible | not visible |
+| configured `sharedDataPaths` directories | read | read | read | read | read |
 
 Additional rules:
 
 - the writer cannot write `audit/`; the auditor cannot write round content;
 - the content and audit artifacts of published/rejected rounds are **read-only**;
 - the archive is read-only for every role (the supervisor's metadata writes go
-  through the tools, not the archive).
+  through the tools, not the archive);
+- process data (round history, version comparison, audit evidence) is limited to
+  the owner, writer, and auditors; offered workers and shared readers only see
+  the current version.
 
 ### 3.4 Concurrency and consistency
 
@@ -336,6 +354,8 @@ collab_data_audit {
 - `approve`: the whole round content (excluding `audit/`) is copied to `versions/v1/`, `v1.1` is archived to
   `archive/v1/v1.1`, `currentVersion = "v1"`;
 - `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged;
+- `request_changes` reopens the same round for the writer; resubmitting moves it
+  back to audit;
 - `summary` and `evidence` are optional: `evidence.path` is relative to the auditor directory, and the framework verifies the file exists and its sha256 matches.
 - the supervisor's Shared data page lists each round's auditor decisions, summaries, and evidence verification status (✓/✗), including archived rounds.
 
@@ -390,7 +410,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 ---
 
-### 4.10 Dataset lifecycle
+### 4.8 Dataset lifecycle
 
 - `collab_data_rename` renames a dataset while keeping versions and archives;
 - `collab_data_delete` soft-deletes into `data/.deleted/<name>/`; it leaves `collab_data_list`;
@@ -402,7 +422,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `archiveRetention` keeps only the most recent N archived majors; older archives
   are removed and their rounds are marked `pruned`.
 
-### 4.11 Consumer manifest and cross-supervisor sharing
+### 4.9 Consumer manifest and cross-supervisor sharing
 
 - `collab_data_manifest` returns the version path, sizes, and sha256 hashes for
   downstream consumers;
@@ -419,7 +439,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
   current version;
 - `collab_data_unshare` revokes it.
 
-### 4.12 Quality gates
+### 4.10 Quality gates
 
 `collab_data_set_quality` accepts:
 
@@ -432,6 +452,12 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 Gates run on submit and fail with `dataset quality check failed: ...`, leaving
 the draft open. `collab_data_validate` checks a version without submitting.
+
+### 4.11 Panel integration
+
+- Shared with: add/remove supervisors;
+- Quality gates: JSON editor, save, validate;
+- Manifest: current version files with sha256.
 
 ## 5. Tool Reference
 
@@ -447,7 +473,7 @@ the draft open. `collab_data_validate` checks a version without submitting.
 | `collab_data_set_audit_policy` | supervisor | `policy` (`all`/`any`/`majority`) | `{ config }` |
 | `collab_data_begin_write` | writer | `datasetName`, optional `fromVersion` | `{ datasetName, version, path }` |
 | `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
-| `collab_data_audit` | any auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
+| `collab_data_audit` | any auditor | `datasetName`, `version`, `decision` (`approve`/`reject`/`request_changes`), `summary?`, `evidence?` | `{ dataset }` |
 | `collab_data_verify` | supervisor/writer/auditor/offer | `datasetName`, `version` | `{ results }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, optional `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
@@ -482,10 +508,13 @@ the draft open. `collab_data_validate` checks a version without submitting.
 draft ──submit──▶ pending_audit
 pending_audit ──approve──▶ approved
 pending_audit ──reject───▶ rejected
+pending_audit ──request_changes──▶ changes_requested
+changes_requested ──submit──▶ pending_audit
 ```
 
 - `draft`: the writer may write content;
 - `pending_audit`: content is frozen; the auditor may write `audit/`;
+- `changes_requested`: the writer may revise the same round;
 - `approved` / `rejected`: the round is frozen and read-only.
 
 ### 6.2 Dataset status
@@ -494,14 +523,16 @@ pending_audit ──reject───▶ rejected
 |---|---|
 | a `pending_audit` round exists | `pending_audit` |
 | a `draft` round exists | `draft` |
+| a `changes_requested` round exists | `changes_requested` |
 | no open round and `currentVersion` exists | `published` |
 | deprecated by the supervisor | `deprecated` |
 
 ### 6.3 Invariants
 
-1. submitted round content is immutable; changes require a new round;
+1. a submitted round is frozen; after `changes_requested` the writer revises the
+   same round, and it is frozen again on resubmission;
 2. audit evidence under `audit/` is immutable once the round closes;
-3. `archive/` is read-only and never deleted;
+3. `archive/` is read-only; retention is controlled by `archiveRetention`;
 4. `currentVersion` points only at a published major;
 5. a dataset has at most one draft round.
 

@@ -607,7 +607,7 @@ export class DataStore {
     if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
     const metadata = this.update(name, data => {
       if (data.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
-      const existingDraft = data.versions.find(item => item.kind === 'round' && item.status === 'draft')
+      const existingDraft = data.versions.find(item => item.kind === 'round' && (item.status === 'draft' || item.status === 'changes_requested'))
       if (existingDraft !== undefined) return
       const plan = this.nextRoundPlan(data, fromVersion)
       const dir = this.versionPath(data.datasetName, plan.id)
@@ -629,7 +629,7 @@ export class DataStore {
       data.activeRound = plan.id
       data.status = 'draft'
     })
-    const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
+    const draft = metadata.versions.find(item => item.kind === 'round' && (item.status === 'draft' || item.status === 'changes_requested'))
     if (draft === undefined) throw new Error('no draft version available')
     return this.versionPath(metadata.datasetName, draft.id)
   }
@@ -720,8 +720,12 @@ export class DataStore {
     return this.update(name, metadata => {
       if (metadata.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
       if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
-      const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
+      const draft = metadata.versions.find(item => item.kind === 'round' && (item.status === 'draft' || item.status === 'changes_requested'))
       if (draft === undefined) throw new Error('no draft version to submit')
+      draft.audits = []
+      draft.audit = null
+      draft.auditedAt = null
+      draft.auditedBy = null
       const catalogPath = path.join(this.versionPath(metadata.datasetName, draft.id), 'dataset-catalog.json')
       if (fs.existsSync(catalogPath)) {
         let catalog
@@ -768,6 +772,12 @@ export class DataStore {
       round.audit = record
       round.auditedAt = decidedAt
       round.auditedBy = sessionId
+      if (decision === 'request_changes') {
+        round.status = 'changes_requested'
+        metadata.activeRound = round.id
+        metadata.status = 'changes_requested'
+        return
+      }
       const outcome = this.auditOutcome(round, config)
       if (outcome === 'approved') {
         this.publishRound(metadata, round)

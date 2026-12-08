@@ -1781,3 +1781,46 @@ test('shared readers are scoped to the current version', async () => {
     assert.equal(afterDenied.status, 'published')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('the data panel exposes sharing, quality gates, and the manifest', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-panel-ops-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorA = 'session-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const supervisorB = 'session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const writerId = 'session-11111111-1111-4111-8111-111111111111'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorA, worker: writerId, offer: true, role: 'worker' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const a = harness.makeAgent(supervisorA, 'supervisor')
+    const b = harness.makeAgent(supervisorB, 'supervisor')
+    const writer = harness.makeAgent(writerId, 'collab')
+    for (const agent of [a, b, writer]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', a, { prefix: 'test' })
+    call('collab_data_create', a, { name: 'panel' })
+    call('collab_data_set_writer', a, { sessionId: writerId })
+    const draft = call('collab_data_begin_write', writer, { datasetName: 'test-panel' })
+    fs.writeFileSync(path.join(draft.path, 'dataset-catalog.json'), '{"v":1}')
+    call('collab_data_submit', writer, { datasetName: 'test-panel' })
+    const admin = harness.ctx.get('collabAdmin')
+    const shared = admin.panel(supervisorA, 'dataShare', { datasetName: 'test-panel', supervisorId: supervisorB })
+    assert.deepEqual(shared.dataset.sharedWith, [supervisorB])
+    const unshared = admin.panel(supervisorA, 'dataUnshare', { datasetName: 'test-panel', supervisorId: supervisorB })
+    assert.deepEqual(unshared.dataset.sharedWith, [])
+    const quality = admin.panel(supervisorA, 'dataSetQuality', { datasetName: 'test-panel', quality: { requiredFields: ['metric'] } })
+    assert.deepEqual(quality.dataset.quality, { requiredFields: ['metric'] })
+    const manifest = admin.panel(supervisorA, 'dataManifest', { datasetName: 'test-panel' })
+    assert.equal(manifest.manifest.version, 'v1')
+    assert.ok(manifest.manifest.files.some(file => file.path === 'dataset-catalog.json'))
+    const validation = admin.panel(supervisorA, 'dataValidate', { datasetName: 'test-panel' })
+    assert.equal(validation.result.ok, false)
+    assert.match(validation.result.errors.join(' '), /metric/u)
+    const listed = admin.panel(supervisorA, 'dataList', {})
+    assert.ok(listed.supervisors.includes(supervisorB))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

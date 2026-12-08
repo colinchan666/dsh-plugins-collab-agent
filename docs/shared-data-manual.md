@@ -41,6 +41,7 @@ v1.2         第 2 轮（auditor 通过）
 <sharedRoot>/
   data/
     .supervisors/<supervisorId>.json      # 每个 supervisor 的角色配置
+    .deleted/<datasetName>/               # 软删除的数据集（可恢复）
     <datasetName>/
       ...
 ```
@@ -79,7 +80,8 @@ data/<datasetName>/
 - `versions/vN/` 只在**发布后**出现，只放内容；
 - `versions/vN.M/` 是轮次，内容 + `audit/`；
 - `archive/vN/vN.M/` 是归档轮次，**只读**；
-- 归档轮次不会删除，用于追溯审计证据。
+- 归档轮次默认不删除；配置 `archiveRetention: N` 后只保留最近 N 个 major，旧归档标记 `pruned`；
+- 软删除的数据集移动到 `data/.deleted/<datasetName>/`，`data/` 下不再列出，可用 `collab_data_restore` 恢复。
 
 > 注意区分：`data/<dataset>/data.json` 是框架维护的**数据集元数据**；
 > `versions/<vN 或 vN.M>/dataset-catalog.json` 是 writer 维护的**数据内容**。
@@ -98,6 +100,8 @@ data/<datasetName>/
   "fresh_date": "2026-12-01",
   "currentVersion": "v1",
   "activeRound": "v2.1",
+  "sharedWith": ["session-<other-supervisor>"],
+  "quality": { "minRows": 100 },
   "createdAt": 1796000000000,
   "updatedAt": 1796000000000,
   "versions": [
@@ -156,14 +160,18 @@ data/<datasetName>/
 | `version` | 元数据 schema 版本，当前为 `2` |
 | `datasetName` | 数据集全名（含 prefix） |
 | `owner` | supervisor session id |
-| `status` | `draft` / `pending_audit` / `published` / `deprecated` |
+| `status` | `draft` / `pending_audit` / `changes_requested` / `published` / `deprecated` |
 | `currentVersion` | 已发布 major 的 id，没有则为 `null` |
 | `activeRound` | 当前开放轮次 id，没有则为 `null` |
 | `versions[]` | round 与 major 的统一列表，用 `kind` 区分 |
-| `versions[].status`（round） | `draft` / `pending_audit` / `approved` / `rejected` |
+| `versions[].status`（round） | `draft` / `pending_audit` / `changes_requested` / `approved` / `rejected` |
 | `versions[].status`（major） | `published` |
 | `archived` / `archivePath` | 轮次是否已归档及归档相对路径 |
+| `audits[]` | 多审计员时每个审计员的独立决定；`audit` 保留最后一个决定 |
 | `publishedFrom` | 该 major 由哪一轮发布 |
+| `sharedWith` | 只读共享给哪些 supervisor |
+| `quality` | 质量门禁配置（`schema` / `requiredFields` / `minRows` / `maxFreshDays` / `maxBytes`） |
+| `pruned` | 归档被保留策略裁剪后为 `true`，`archivePath` 为 `null` |
 
 ### 2.4 命名规则
 
@@ -181,7 +189,8 @@ data/<datasetName>/
 
 1. 该轮内容复制到 `versions/<major>/`；
 2. 该 major 的**所有**轮次 `vN.1 … vN.M` 移动到 `archive/<major>/`；
-3. `versions/` 只保留已发布 major 和当前开放轮次。
+3. `versions/` 只保留已发布 major 和当前开放轮次；
+4. 配置 `archiveRetention: N` 时，只保留最近 N 个 major 的归档，更早的目录删除并标记 `pruned`。
 
 ---
 
@@ -213,8 +222,10 @@ data/<datasetName>/
 |---|---|---|
 | **supervisor（owner）** | 创建数据集的会话 | 配置 prefix/writer/auditor、创建/弃用数据集、查看全部内容与审计 |
 | **writer** | supervisor 指定的 worker | 在轮次内写数据内容 |
-| **auditor** | supervisor 指定的 auditor | 在轮次内写审计产物，最终 approve/reject |
+| **auditor** | supervisor 指定的 auditor | 在轮次内写审计产物，最终 approve/reject/request_changes |
 | **offered worker** | 与 supervisor 有 offer 关系 | 只读当前已发布版本 |
+| **shared supervisor** | 被 owner 共享的 supervisor | 只读当前版本，不能管理 |
+| **shared reader** | 被共享 supervisor 的 worker | 只读当前版本 |
 | **其他会话** | — | 无访问权限 |
 
 > 单 supervisor 只有一个 **writer**，但可以有**多个 auditor**；发布结果由 `auditPolicy`（`all`/`any`/`majority`）决定。
@@ -241,20 +252,22 @@ data/.supervisors/<supervisorId>.json
 
 ### 3.3 权限矩阵
 
-| 路径 | supervisor | writer | auditor | offered worker |
-|---|---|---|---|---|
-| `data/<dataset>/data.json`（元数据） | 读写 | 不可见 | 不可见 | 不可见 |
-| `versions/vN/**`（已发布） | 读写 | 读 | 读 | 读 |
-| `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft） | 读 | 不可见 |
-| `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 |
-| `archive/**` | 读写 | 读 | 读 | 不可见 |
-| 配置的 `sharedDataPaths` 目录 | 读 | 读 | 读 | 读 |
+| 路径 | supervisor | writer | auditor | offered worker | shared supervisor/worker |
+|---|---|---|---|---|---|
+| `data/<dataset>/data.json`（元数据） | 读写 | 不可见 | 不可见 | 不可见 | 不可见 |
+| `versions/<currentVersion>/**`（当前已发布） | 读写 | 读 | 读 | 读 | 读 |
+| 其他 `versions/vN/**` | 读写 | 读 | 读 | 不可见 | 不可见 |
+| `versions/vN.M/dataset-catalog.json`、`dataset-spec.md` | 读写 | **写**（仅 draft / changes_requested） | 读 | 不可见 | 不可见 |
+| `versions/vN.M/audit/**` | 读写 | 读 | **写**（仅 pending_audit） | 不可见 | 不可见 |
+| `archive/**` | 读写 | 读 | 读 | 不可见 | 不可见 |
+| 配置的 `sharedDataPaths` 目录 | 读 | 读 | 读 | 读 | 读 |
 
 补充：
 
 - writer 不能写 `audit/`；auditor 不能写轮次内容；
 - 已发布/已驳回轮次的内容与审计产物都**只读**；
-- 归档目录对所有角色只读（supervisor 也只在工具层可写元数据）。
+- 归档目录对所有角色只读（supervisor 也只在工具层可写元数据）；
+- 过程数据（轮次历史、版本对比、审计证据）仅 owner / writer / auditor 可见；offered worker 与 shared reader 只能看到当前版本。
 
 ### 3.4 并发与一致性
 
@@ -320,6 +333,7 @@ collab_data_audit {
 
 - `approve`：整个轮次内容（不含 `audit/`）复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
 - `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变；
+- `request_changes`：轮次回到 writer，继续修订**同一轮次**，重新提交后进入待审；
 - `summary` 与 `evidence` 可选：`evidence` 的 `path` 相对 auditor 目录，框架会校验文件存在且 sha256 一致。
 - supervisor 的共享数据页会列出每轮的审计员结论、摘要与 evidence 校验状态（✓/✗），归档轮次同样可查。
 
@@ -374,7 +388,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 ---
 
-### 4.10 数据集生命周期
+### 4.8 数据集生命周期
 
 - `collab_data_rename`：重命名数据集，保留版本与归档；
 - `collab_data_delete`：软删除到 `data/.deleted/<name>/`，`collab_data_list` 不再显示；
@@ -383,7 +397,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `collab_data_rollback`：以旧版本为基线开新轮次并提交（有 auditor 时进入待审）。
 - `archiveRetention` 配置保留最近 N 个 major 的归档；更早的归档会被删除，对应轮次标记 `pruned`。
 
-### 4.11 消费方清单与跨 supervisor 共享
+### 4.9 消费方清单与跨 supervisor 共享
 
 - `collab_data_manifest` 返回版本路径、文件大小与 sha256，便于下游消费；
 - 省略 `version` 时使用 `currentVersion`，并排除 `audit/`；
@@ -394,7 +408,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - 过程数据（轮次历史、版本对比、审计证据）仅 owner / writer / auditor 可见；普通 worker 与共享读者只看到当前版本。
 - `collab_data_unshare` 撤销共享。
 
-### 4.12 质量门禁
+### 4.10 质量门禁
 
 `collab_data_set_quality` 可设置：
 
@@ -406,6 +420,12 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保留。
 `collab_data_validate` 可在不提交的情况下检查当前或指定版本。
+
+### 4.11 面板集成
+
+- 共享给：添加/移除 supervisor；
+- 质量门禁：JSON 编辑、保存、校验；
+- 清单：查看当前版本文件与 sha256。
 
 ## 5. 工具参考
 
@@ -421,7 +441,7 @@ submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保�
 | `collab_data_set_audit_policy` | supervisor | `policy`（`all`/`any`/`majority`） | `{ config }` |
 | `collab_data_begin_write` | writer | `datasetName`, 可选 `fromVersion` | `{ datasetName, version, path }` |
 | `collab_data_submit` | writer | `datasetName` | `{ dataset }` |
-| `collab_data_audit` | 任一 auditor | `datasetName`, `version`, `decision`, `summary?`, `evidence?` | `{ dataset }` |
+| `collab_data_audit` | 任一 auditor | `datasetName`, `version`, `decision`（`approve`/`reject`/`request_changes`）, `summary?`, `evidence?` | `{ dataset }` |
 | `collab_data_verify` | supervisor/writer/auditor/offer | `datasetName`, `version` | `{ results }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, 可选 `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
@@ -456,10 +476,13 @@ submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保�
 draft ──submit──▶ pending_audit
 pending_audit ──approve──▶ approved
 pending_audit ──reject───▶ rejected
+pending_audit ──request_changes──▶ changes_requested
+changes_requested ──submit──▶ pending_audit
 ```
 
 - `draft`：writer 可写内容；
 - `pending_audit`：内容冻结，auditor 可写 `audit/`；
+- `changes_requested`：writer 可继续修订同一轮次；
 - `approved` / `rejected`：轮次冻结，只读。
 
 ### 6.2 dataset 状态
@@ -468,14 +491,15 @@ pending_audit ──reject───▶ rejected
 |---|---|
 | 存在 `pending_audit` 轮次 | `pending_audit` |
 | 存在 `draft` 轮次 | `draft` |
+| 存在 `changes_requested` 轮次 | `changes_requested` |
 | 无开放轮次且有 `currentVersion` | `published` |
 | 被 supervisor 弃用 | `deprecated` |
 
 ### 6.3 不变量
 
-1. 一轮内容提交后不可再改；要改只能开新轮次；
+1. 轮次提交后冻结；`changes_requested` 时 writer 可继续修订同一轮次，重新提交后再次冻结；
 2. 审计证据（`audit/`）在轮次关闭后不可篡改；
-3. `archive/` 只读且不删除；
+3. `archive/` 只读；保留数量由 `archiveRetention` 控制；
 4. `currentVersion` 只指向已发布 major；
 5. 同一数据集同一时刻只有一个 draft。
 

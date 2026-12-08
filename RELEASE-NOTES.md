@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.0.1
+
+### Panel integration and change requests
+
+- `collab_data_audit` accepts `request_changes`: the round moves to
+  `changes_requested`, and the writer revises the same round before resubmitting.
+- The shared-data panel exposes sharing (add/remove supervisors), quality gates
+  (JSON editor, save, validate), and the manifest (files + sha256).
+- New panel operations: `dataShare`, `dataUnshare`, `dataSetQuality`,
+  `dataValidate`, and `dataManifest`.
+
 ## 1.0.0
 
 ### Hardening
