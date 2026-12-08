@@ -376,3 +376,123 @@ interface MetadataStore {
 4. 验证通过后再做 supervisor 远程调度。
 
 这样风险最低，也能先解决“跨机器共享数据”的核心诉求。
+
+## 12. 附：用 GitOps 清单做注册中心
+
+### 12.1 先给结论
+
+- **注册**：可以。PR + CI 校验 + 合并即注册，声明式、可审计、天然有审批。
+- **订阅**：Git 本身只能做**轮询式订阅**（fetch/ETag）；实时订阅与任务唤醒需要 webhook 或一个轻量 relay。
+- **在线状态（presence）与任务下发**：不适合写 Git（每次心跳一个 commit 不现实），应交给 relay/presence 服务。
+
+因此 GitOps 适合做**声明层**（agent 能力、offer、数据共享 ACL），不适合单独做**运行时控制面**。
+
+### 12.2 仓库结构
+
+```text
+collab-registry/
+  org.yaml
+  agents/
+    agent-7f3c.yaml
+  datasets/
+    quant-sales/
+      shares.yaml
+  policies/
+    capabilities.yaml
+  .github/workflows/validate.yml
+  .github/workflows/publish-index.yml
+```
+
+### 12.3 清单示例
+
+```yaml
+# agents/agent-7f3c.yaml
+apiVersion: collab/v1
+kind: Agent
+metadata:
+  org: org-quant
+  owner: user-a@example.com
+  name: quant-researcher
+spec:
+  preset: collab
+  capabilities:
+    - name: data.produce
+      version: "1"
+    - name: tool.python
+      version: "1"
+  labels:
+    team: quant
+  transport:
+    mode: reverse-ws
+    endpoint: wss://relay.example.com/v1/stream
+  consent:
+    acceptOffersFrom:
+      - org-quant/supervisor-quant
+```
+
+```yaml
+# datasets/quant-sales/shares.yaml
+apiVersion: collab/v1
+kind: DatasetShare
+metadata:
+  org: org-quant
+  dataset: quant-sales
+spec:
+  owner: user-a@example.com
+  sharedWith:
+    - org-quant/supervisor-risk
+  scope: currentVersionOnly
+```
+
+### 12.4 注册流程
+
+1. 用户提 PR 新增/修改 `agents/*.yaml` 或 `datasets/*/shares.yaml`；
+2. CI 校验：
+   - JSON Schema；
+   - `agentId` 唯一、org 存在；
+   - capability 在 `policies/capabilities.yaml` 白名单内；
+   - 不含密钥/敏感信息；
+   - CODEOWNERS 审批（团队负责人 / supervisor）；
+3. 合并即注册；
+4. `publish-index.yml` 生成 `index.json`，发布到 GitHub Pages / Release 资产。
+
+### 12.5 订阅方式
+
+| 方式 | 实时性 | 实现 | 适用 |
+|---|---|---|---|
+| 轮询 | 30–60s | 客户端定时拉 `index.json`，带 `ETag` | 发现能力、低频调度 |
+| Webhook 通知 | 秒级 | GitHub/GitLab webhook → IM/relay | 变更通知 |
+| Relay | 毫秒–秒 | GitOps 同步 + WebSocket presence | 任务下发、唤醒 |
+
+- **轮询**：`GET index.json` + `If-None-Match`，成本低，不需要服务。
+- **Webhook**：合并后触发通知；只解决“知道变了”，不解决“谁在线”。
+- **Relay**：会话建立 WSS 长连接并心跳；relay 从 GitOps 同步白名单，任务经 relay 下发。这就是“GitOps 管声明 + Relay 管运行时”的混合模式。
+
+### 12.6 身份与密钥
+
+- Git 只存公开元数据（能力、endpoint、公钥），**不存 token**；
+- 运行时令牌通过 OIDC（如 GitHub Actions OIDC / 组织 IdP）换取短时凭证；
+- 提交签名（GPG/Sigstore）可选，增强审计。
+
+### 12.7 三种形态对比
+
+| 维度 | 纯 GitOps | GitOps + Relay | 全服务 |
+|---|---|---|---|
+| 注册 | PR + 审批 | PR + 审批 | API |
+| 发现 | 轮询秒–分钟 | 秒级 | 毫秒 |
+| 在线状态 | ❌ | ✅ | ✅ |
+| 任务下发/唤醒 | ❌ | ✅ | ✅ |
+| 审计 | 最强（Git 历史） | 强 | 强 |
+| 运维成本 | 最低 | 低 | 中 |
+| 离线/内网 | 最好 | 中 | 中 |
+
+### 12.8 最小可用
+
+```text
+GitOps 仓库（agents / shares）
+  + CI 生成 index.json 到 Pages
+  + 客户端 ETag 轮询
+  + 可选 relay 做 presence/任务
+```
+
+先不做实时唤醒，先解决“组织内可发现、可审计地注册”；需要调度时再加 relay。
