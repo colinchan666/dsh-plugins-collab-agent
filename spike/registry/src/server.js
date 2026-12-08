@@ -1,0 +1,142 @@
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { RegistryStore } from './store.js'
+import { httpError, verifyNamespace } from './namespace.js'
+
+const MAX_BODY = 1_000_000
+
+export function createRegistryServer({
+  now = () => Date.now(),
+  leaseSeconds,
+  staleMultiplier,
+  registryToken,
+  namespaceTokens = {},
+  fetchImpl = fetch,
+} = {}) {
+  const store = new RegistryStore({ now, leaseSeconds, staleMultiplier })
+  const server = http.createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url ?? '/', 'http://localhost')
+      if (request.method === 'GET' && url.pathname === '/health') {
+        return send(response, 200, { ok: true })
+      }
+      if (request.method === 'GET' && url.pathname === '/.well-known/agents') {
+        return send(response, 200, { agents: store.list().map(item => item.card) })
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/sessions') {
+        return send(response, 200, {
+          sessions: store.list({
+            skill: url.searchParams.get('skill') ?? undefined,
+            label: url.searchParams.get('label') ?? undefined,
+          }),
+        })
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+        requireRegistryToken(request, registryToken)
+        const body = await readJson(request)
+        const card = body.card
+        if (card === null || typeof card !== 'object' || typeof card.name !== 'string' || card.name.length === 0) {
+          throw httpError(400, 'INVALID_CARD', 'card.name is required')
+        }
+        const namespace = String(body.namespace ?? card.extensions?.org ?? '')
+        await verifyNamespace(namespace, body.proof, { namespaceTokens, fetchImpl })
+        if (typeof body.cardUrl === 'string' && body.cardUrl.length > 0) {
+          await verifyCard(body.cardUrl, card, fetchImpl)
+        }
+        const result = store.register({
+          sessionId: typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : crypto.randomUUID(),
+          namespace,
+          card,
+          leaseSeconds: body.leaseSeconds,
+          replace: body.replace === true,
+        })
+        return send(response, 201, {
+          sessionId: result.session.sessionId,
+          sessionToken: result.token,
+          epoch: result.epoch,
+          retryAfter: result.session.leaseSeconds,
+        }, { 'Retry-After': String(result.session.leaseSeconds) })
+      }
+      const match = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/heartbeat)?$/)
+      if (match !== null) {
+        requireRegistryToken(request, registryToken)
+        const sessionId = decodeURIComponent(match[1])
+        if (request.method === 'POST' && match[2] === '/heartbeat') {
+          const result = store.heartbeat(sessionId, bearerToken(request) ?? '')
+          if (result === undefined) throw httpError(404, 'SESSION_NOT_FOUND', `unknown session: ${sessionId}`)
+          return send(response, 202, {
+            sessionId,
+            lastHeartbeat: result.session.lastHeartbeat,
+            retryAfter: result.retryAfter,
+          }, { 'Retry-After': String(result.retryAfter) })
+        }
+        if (request.method === 'DELETE') {
+          if (!store.remove(sessionId, bearerToken(request) ?? '')) {
+            throw httpError(404, 'SESSION_NOT_FOUND', `unknown session: ${sessionId}`)
+          }
+          return send(response, 200, { ok: true })
+        }
+      }
+      throw httpError(404, 'NOT_FOUND', `unknown route: ${request.method} ${url.pathname}`)
+    } catch (error) {
+      const status = Number.isInteger(error.status) ? error.status : 500
+      send(response, status, { error: { code: error.code ?? 'INTERNAL', message: error.message } })
+    }
+  })
+  const sweeper = setInterval(() => store.sweep(), 10_000)
+  sweeper.unref?.()
+  server.on('close', () => clearInterval(sweeper))
+  return { server, store }
+}
+
+function send(response, status, body, headers = {}) {
+  const payload = JSON.stringify(body)
+  response.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(payload),
+    ...headers,
+  })
+  response.end(payload)
+}
+
+function bearerToken(request) {
+  const header = request.headers.authorization
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return undefined
+  return header.slice('Bearer '.length)
+}
+
+function requireRegistryToken(request, expected) {
+  if (expected === undefined || expected === '') return
+  if (request.headers['x-registry-token'] !== expected) {
+    throw httpError(401, 'UNAUTHORIZED', 'registry token is required')
+  }
+}
+
+async function readJson(request) {
+  let size = 0
+  const chunks = []
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > MAX_BODY) throw httpError(413, 'BODY_TOO_LARGE', 'request body is too large')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw httpError(400, 'INVALID_JSON', 'request body must be JSON')
+  }
+}
+
+async function verifyCard(cardUrl, card, fetchImpl) {
+  let fetched
+  try {
+    const response = await fetchImpl(cardUrl, { signal: AbortSignal.timeout(5000) })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    fetched = await response.json()
+  } catch (error) {
+    throw httpError(422, 'CARD_UNREACHABLE', `could not fetch card at ${cardUrl}: ${error.message}`)
+  }
+  if (fetched === null || typeof fetched !== 'object' || fetched.name !== card.name) {
+    throw httpError(422, 'CARD_MISMATCH', 'fetched card does not match the registered card')
+  }
+}
