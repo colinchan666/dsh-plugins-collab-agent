@@ -58,7 +58,10 @@ function diffJson(left, right, limit = 1000) {
 }
 
 export class DataStore {
-  constructor(root) { this.root = path.resolve(root) }
+  constructor(root, options = {}) {
+    this.root = path.resolve(root)
+    this.archiveRetention = Number.isInteger(options.archiveRetention) && options.archiveRetention > 0 ? options.archiveRetention : 0
+  }
   supervisorDir() { return path.join(this.root, '.supervisors') }
   supervisorPath(supervisor) { return path.join(this.supervisorDir(), `${supervisor}.json`) }
   listSupervisorConfigs() {
@@ -519,6 +522,28 @@ export class DataStore {
     }
     const majorEntry = metadata.versions.find(item => item.kind === 'major' && item.id === major)
     if (majorEntry !== undefined) majorEntry.archivePath = ['archive', major].join('/')
+    this.pruneArchives(metadata)
+  }
+
+  /** Drop archived majors beyond `archiveRetention`, keeping their metadata as pruned. */
+  pruneArchives(metadata) {
+    if (this.archiveRetention <= 0) return
+    const majors = metadata.versions
+      .filter(item => item.kind === 'major' && item.archived === false && typeof item.archivePath === 'string')
+      .map(item => ({ id: item.id, number: Number(String(item.id).slice(1)) || 0 }))
+      .sort((left, right) => right.number - left.number)
+    if (majors.length <= this.archiveRetention) return
+    for (const item of majors.slice(this.archiveRetention)) {
+      fs.rmSync(path.join(this.datasetDir(metadata.datasetName), 'archive', item.id), { recursive: true, force: true })
+      const majorEntry = metadata.versions.find(version => version.kind === 'major' && version.id === item.id)
+      if (majorEntry !== undefined) { majorEntry.pruned = true; majorEntry.archivePath = null }
+      for (const round of metadata.versions) {
+        if (round.kind === 'round' && round.major === item.id && round.archived === true) {
+          round.pruned = true
+          round.archivePath = null
+        }
+      }
+    }
   }
 
   submitWrite(supervisor, name, sessionId) {

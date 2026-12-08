@@ -399,6 +399,8 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
   returns `added` / `removed` / `changed` paths;
 - `collab_data_rollback` opens a new round from an older version and submits it
   through the normal audit flow.
+- `archiveRetention` keeps only the most recent N archived majors; older archives
+  are removed and their rounds are marked `pruned`.
 
 ## 5. Tool Reference
 

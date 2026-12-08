@@ -14,6 +14,9 @@
   through the normal audit flow.
 - The panel Remote exposes `dataRename`, `dataDelete`, `dataDeleted`,
   `dataRestore`, and `dataCompare`.
+- New plugin config `archiveRetention` keeps only the most recent N archived
+  majors; older archive directories are removed and their rounds are marked
+  `pruned`.
 
 ## 0.0.21
 

@@ -381,6 +381,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `collab_data_restore`：从 `.deleted` 恢复；
 - `collab_data_compare`：比较两个版本的 `dataset-catalog.json`，返回 `added` / `removed` / `changed` 路径；
 - `collab_data_rollback`：以旧版本为基线开新轮次并提交（有 auditor 时进入待审）。
+- `archiveRetention` 配置保留最近 N 个 major 的归档；更早的归档会被删除，对应轮次标记 `pruned`。
 
 ## 5. 工具参考
 

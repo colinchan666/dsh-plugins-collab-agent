@@ -149,7 +149,8 @@ export function apply(ctx, config = {}) {
   }
   void hydrateDirectory()
   const audit = new AuditLog(path.join(path.dirname(registryPath), 'audit.jsonl'))
-  const dataStore = new DataStore(path.join(sharedRoot, 'data'))
+  const archiveRetention = Number.isInteger(config.archiveRetention) && config.archiveRetention > 0 ? config.archiveRetention : 0
+  const dataStore = new DataStore(path.join(sharedRoot, 'data'), { archiveRetention })
   const conflicts = new ConflictStore(
     typeof config.conflictsPath === 'string' && config.conflictsPath.length > 0
       ? config.conflictsPath

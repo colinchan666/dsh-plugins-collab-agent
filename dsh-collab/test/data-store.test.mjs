@@ -506,3 +506,25 @@ test('rollback refuses while a draft is open', () => {
     assert.throws(() => store.rollback('session-sup', 'rb-panel', 'session-writer', 'v1'), /draft round is already open/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('archiveRetention prunes older major archives', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'), { archiveRetention: 1 })
+    store.create({ name: 'ret-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const first = store.beginWrite('session-sup', 'ret-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'dataset-catalog.json'), '{"v":1}')
+    store.submitWrite('session-sup', 'ret-panel', 'session-writer')
+    const second = store.beginWrite('session-sup', 'ret-panel', 'session-writer')
+    fs.writeFileSync(path.join(second, 'dataset-catalog.json'), '{"v":2}')
+    store.submitWrite('session-sup', 'ret-panel', 'session-writer')
+    const metadata = store.read('ret-panel')
+    const v1Rounds = metadata.versions.filter(item => item.kind === 'round' && item.major === 'v1')
+    assert.ok(v1Rounds.length > 0)
+    assert.ok(v1Rounds.every(item => item.pruned === true && item.archivePath === null))
+    assert.equal(fs.existsSync(path.join(root, 'data', 'ret-panel', 'archive', 'v1')), false)
+    assert.ok(fs.existsSync(path.join(root, 'data', 'ret-panel', 'archive', 'v2')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
