@@ -95,6 +95,12 @@ window.__ModuleLoader__.load({
       'data.prefixSaved': '前缀已保存',
       'data.writer': '数据写入',
       'data.auditor': '数据审计',
+      'data.auditPolicy': '审计策略',
+      'data.policyAll': '全部通过',
+      'data.policyAny': '任一通过',
+      'data.policyMajority': '多数通过',
+      'data.noRounds': '还没有审计轮次',
+      'data.archived': '已归档',
       'data.manage': '管理',
       'data.close': '收起',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
@@ -262,6 +268,12 @@ window.__ModuleLoader__.load({
       'data.prefixSaved': 'Prefix saved',
       'data.writer': 'Writer',
       'data.auditor': 'Auditor',
+      'data.auditPolicy': 'Audit policy',
+      'data.policyAll': 'All approve',
+      'data.policyAny': 'Any approve',
+      'data.policyMajority': 'Majority',
+      'data.noRounds': 'No audit rounds yet',
+      'data.archived': 'archived',
       'data.manage': 'Manage',
       'data.close': 'Close',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
@@ -1804,7 +1816,8 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [selectedName, setSelectedName] = React.useState(null)
       const [writerSessionId, setWriterSessionId] = React.useState('')
-      const [auditorSessionId, setAuditorSessionId] = React.useState('')
+      const [auditorSessionIds, setAuditorSessionIds] = React.useState([])
+      const [auditPolicy, setAuditPolicy] = React.useState('all')
       const [workers, setWorkers] = React.useState([])
       const [auditors, setAuditors] = React.useState([])
       const [datasetPrefix, setDatasetPrefix] = React.useState('')
@@ -1833,7 +1846,8 @@ window.__ModuleLoader__.load({
           setDatasetPrefix(value.datasetPrefix ?? '')
           setPrefixInput(value.datasetPrefix ?? '')
           setWriterSessionId(value.writerSessionId ?? '')
-          setAuditorSessionId(value.auditorSessionId ?? '')
+          setAuditorSessionIds(value.auditorSessionIds ?? (typeof value.auditorSessionId === 'string' && value.auditorSessionId.length > 0 ? [value.auditorSessionId] : []))
+          setAuditPolicy(value.auditPolicy ?? 'all')
         } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       React.useEffect(() => { void load() }, [sessionId])
@@ -1884,8 +1898,15 @@ window.__ModuleLoader__.load({
       const setWriter = async sessionId => {
         try { await invoke('dataSetWriter', { sessionId }); setWriterSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
-      const setAuditor = async sessionId => {
-        try { await invoke('dataSetAuditor', { sessionId }); setAuditorSessionId(sessionId); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      const addAuditor = async sessionId => {
+        if (typeof sessionId !== 'string' || sessionId.length === 0) return
+        try { await invoke('dataSetAuditor', { sessionId }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const removeAuditor = async sessionId => {
+        try { await invoke('dataRemoveAuditor', { sessionId }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const setPolicy = async policy => {
+        try { await invoke('dataSetAuditPolicy', { policy }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
