@@ -29,3 +29,28 @@ test('the health projection counts invalid collaboration state', () => {
   assert.equal(health.activeTasks, 1)
   assert.equal(health.activeRequests, 1)
 })
+
+test('the health projection reports blank and stale blank sessions', () => {
+  const now = 1796000000000
+  const day = 24 * 60 * 60 * 1000
+  const health = collectHealth({
+    sessionId: 'session-self',
+    registryEntries: [
+      { sessionId: 'session-old', updatedAt: now - 8 * day },
+      { sessionId: 'session-new', updatedAt: now - 1 * day },
+    ],
+    relationships: [], grants: [], tasks: [], requests: [], auditEntries: 0, isSupervisor: false,
+    sessions: [
+      { sessionId: 'session-old', blank: true },
+      { sessionId: 'session-new', blank: true },
+      { sessionId: 'session-active', blank: false },
+    ],
+    selfSession: { sessionId: 'session-self', preset: 'collab', metadataReady: true, missing: false, blank: false },
+    now,
+  })
+  assert.equal(health.ghosts.blank, 2)
+  assert.equal(health.ghosts.staleBlank, 1)
+  assert.deepEqual(health.ghosts.staleBlankSessions, ['session-old'])
+  assert.equal(health.preset.preset, 'collab')
+  assert.equal(health.preset.metadataReady, true)
+})

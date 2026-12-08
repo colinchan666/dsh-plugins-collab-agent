@@ -534,6 +534,7 @@ Migration is one-way; back up the `data/` directory before upgrading.
 | audit write denied | is the round `pending_audit`; is the path inside your `audit/<auditorId>/` |
 | round missing after archive | use `collab_data_path(version=...)`; it resolves to `archive/` |
 | version numbers jump | `v1.1 → v1.2` increments rounds; `v1 → v2` only after publication |
+| missing tools or odd sessions | use `collab_doctor` for preset readiness and blank/stale session counts |
 
 ---
 

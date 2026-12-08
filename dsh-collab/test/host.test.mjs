@@ -1577,3 +1577,41 @@ test('multiple auditors publish only after the all policy is satisfied', async (
     assert.deepEqual(removed.config.auditorSessionIds, [auditorAId])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('collab_send retries a failed wake before reporting queued', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-retry-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const a = harness.makeAgent(A, PRESET)
+    const b = harness.makeAgent(B, PRESET)
+    await harness.emit('agent/created', { agent: a, source: 'startup' })
+    await harness.emit('agent/created', { agent: b, source: 'startup' })
+    harness.live.delete(B)
+    const delivered = []
+    let calls = 0
+    harness.ctx.agents.resume = async ({ resumeSessionId }) => {
+      calls += 1
+      if (calls < 3) throw new Error('not ready')
+      const resumed = { id: resumeSessionId, followup: message => delivered.push(message) }
+      harness.live.set(resumeSessionId, resumed)
+      return { agent: resumed, dispose: async () => {} }
+    }
+    await harness.commands[0].handler({
+      agent: a,
+      rawInput: `authorize ${A} ${B}`,
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    const tool = harness.tools.find(entry => entry.definition.name === 'collab_send').definition
+    const result = await tool.execute(
+      { target: B, message: 'hello' },
+      { agent: a, name: 'collab_send', arguments: { target: B, message: 'hello' } },
+    )
+    assert.match(result, /resumed/)
+    assert.equal(calls, 3)
+    assert.equal(delivered.length, 1)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

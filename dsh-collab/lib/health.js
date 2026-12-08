@@ -1,6 +1,7 @@
 /** Pure read-only collaboration health projection used by collab_doctor. */
 export function collectHealth({
   sessionId, registryEntries, relationships, grants, tasks, requests, auditEntries, isSupervisor,
+  sessions = [], selfSession = undefined, now = Date.now(),
 }) {
   const presetOf = id => registryEntries.find(entry => entry.sessionId === id)?.preset
   const invalidRelationships = relationships.filter(relationship => (
@@ -13,8 +14,29 @@ export function collectHealth({
   ))
   const tasksForSelf = isSupervisor ? tasks : []
   const requestsForSelf = requests.filter(request => request.supervisor === sessionId || request.requester === sessionId)
+  const blankSessions = sessions.filter(session => session.blank === true)
+  const staleAfterMs = 7 * 24 * 60 * 60 * 1000
+  const updatedOf = id => registryEntries.find(entry => entry.sessionId === id)?.updatedAt
+  const staleBlankSessions = blankSessions
+    .filter(session => {
+      const updated = updatedOf(session.sessionId)
+      return typeof updated === 'number' && now - updated > staleAfterMs
+    })
+    .map(session => session.sessionId)
   return {
     sessionId,
+    preset: selfSession === undefined ? null : {
+      sessionId: selfSession.sessionId,
+      preset: selfSession.preset ?? null,
+      metadataReady: selfSession.metadataReady === true,
+      missing: selfSession.missing === true,
+      blank: selfSession.blank === true,
+    },
+    ghosts: {
+      blank: blankSessions.length,
+      staleBlank: staleBlankSessions.length,
+      staleBlankSessions,
+    },
     registry: registryEntries.length,
     relationships: relationships.length,
     invalidRelationships: invalidRelationships.length,

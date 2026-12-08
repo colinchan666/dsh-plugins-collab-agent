@@ -779,32 +779,36 @@ export function apply(ctx, config = {}) {
     let target = ctx.agents.get(targetId)
     let resumed = false
     if (target === undefined) {
-      try {
-        // Wake through the Session controller when present: it composes the
-        // target's Agent preset (its tools and prompt sections). A bare
-        // `agents.resume` would create an agent holding only globally
-        // registered tools, so a collab session woken by a message would lose
-        // `read`, `bash`, and every other preset tool.
-        const controller = ctx.get('sessionController')
-        if (controller !== undefined) {
-          const resolved = await controller.resolveAgent(targetId)
-          target = resolved?.agent ?? ctx.agents.get(targetId)
-          if (target === undefined) {
-            return `queued (target is not live and resume failed: ${resolved?.error?.message ?? 'unknown'})`
+      // Wake through the Session controller when present: it composes the
+      // target's Agent preset (its tools and prompt sections). A bare
+      // `agents.resume` would create an agent holding only globally registered
+      // tools, so a collab session woken by a message would lose `read`,
+      // `bash`, and every other preset tool.
+      const attempts = 3
+      let lastError = 'unknown'
+      for (let attempt = 0; attempt < attempts && target === undefined; attempt += 1) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 100 * 2 ** (attempt - 1)))
+        try {
+          const controller = ctx.get('sessionController')
+          if (controller !== undefined) {
+            const resolved = await controller.resolveAgent(targetId)
+            target = resolved?.agent ?? ctx.agents.get(targetId)
+            if (target === undefined) lastError = resolved?.error?.message ?? 'resume returned no agent'
+          } else {
+            const handle = await ctx.agents.resume({ resumeSessionId: targetId })
+            target = handle?.agent
+            if (target === undefined) lastError = 'resume returned no agent'
           }
-          resumed = true
-        } else {
-          const handle = await ctx.agents.resume({ resumeSessionId: targetId })
-          target = handle.agent
-          resumed = true
-        }
-      } catch (error) {
-        // A concurrent wake may have resumed it between the lookup and here.
-        target = ctx.agents.get(targetId)
-        if (target === undefined) {
-          return `queued (target is not live and resume failed: ${describeError(error)})`
+        } catch (error) {
+          // A concurrent wake may have resumed it between the lookup and here.
+          target = ctx.agents.get(targetId)
+          lastError = describeError(error)
         }
       }
+      if (target === undefined) {
+        return `queued (target is not live and resume failed after ${attempts} attempts: ${lastError})`
+      }
+      resumed = true
     }
     try {
       const wake = makeWakeMessage(message)

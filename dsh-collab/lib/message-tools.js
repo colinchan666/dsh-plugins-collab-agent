@@ -35,6 +35,8 @@ export function createMessageTools({
           requests: requests.list(),
           auditEntries: collabAdmin.audit(1).length,
           isSupervisor: isSupervisorSession(self.sessionId),
+          sessions: sessionDirectory?.list?.() ?? [],
+          selfSession: sessionDirectory?.get?.(self.sessionId),
         }))
       },
     },

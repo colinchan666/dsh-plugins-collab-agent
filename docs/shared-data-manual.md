@@ -511,6 +511,7 @@ versions/<round>/audit/<auditorId>/
 | 审计写被拒 | 轮次是否 `pending_audit`、路径是否在自己的 `audit/<auditorId>/` |
 | 归档后找不到轮次 | 用 `collab_data_path(version=...)`，它会解析到 `archive/` |
 | 版本号跳跃 | `v1.1 → v1.2` 是轮次递增；`v1 → v2` 只在发布后新开 major |
+| 工具缺失或会话异常 | 用 `collab_doctor` 查看当前 preset 就绪状态与空白/陈旧会话 |
 
 ---
 

@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.0.23
+
+### Reliability
+
+- `collab_doctor` now reports the current session's preset readiness and blank
+  session counts, including stale blank sessions older than seven days.
+- `collab_send` wake now retries a cold-session resume up to three times with
+  exponential backoff before reporting `queued`.
+
 ## 0.0.22
 
 ### Dataset lifecycle
