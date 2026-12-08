@@ -648,3 +648,32 @@ test('datasetSize sums the dataset files', () => {
     assert.ok(store.datasetSize('size-panel') > 0)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('an auditor can request changes and the writer revises the same round', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'cr-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setAuditor('session-sup', 'session-aud')
+    const draft = store.beginWrite('session-sup', 'cr-panel', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), '{"v":1}')
+    store.submitWrite('session-sup', 'cr-panel', 'session-writer')
+    store.auditWrite('session-sup', 'cr-panel', 'v1.1', 'request_changes', 'session-aud', { summary: 'add rows' })
+    const requested = store.read('cr-panel')
+    assert.equal(requested.status, 'changes_requested')
+    const round = requested.versions.find(item => item.id === 'v1.1')
+    assert.equal(round.status, 'changes_requested')
+    assert.equal(round.audits.length, 1)
+    const resumed = store.beginWrite('session-sup', 'cr-panel', 'session-writer')
+    assert.equal(resumed, draft)
+    fs.writeFileSync(path.join(resumed, 'dataset-catalog.json'), '{"v":2}')
+    store.submitWrite('session-sup', 'cr-panel', 'session-writer')
+    const pending = store.read('cr-panel')
+    assert.equal(pending.status, 'pending_audit')
+    assert.equal(pending.versions.find(item => item.id === 'v1.1').audits.length, 0)
+    store.auditWrite('session-sup', 'cr-panel', 'v1.1', 'approve', 'session-aud')
+    assert.equal(store.read('cr-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

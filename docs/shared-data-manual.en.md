@@ -336,6 +336,8 @@ collab_data_audit {
 - `approve`: the whole round content (excluding `audit/`) is copied to `versions/v1/`, `v1.1` is archived to
   `archive/v1/v1.1`, `currentVersion = "v1"`;
 - `reject`: `v1.1` is closed as `rejected`, `currentVersion` is unchanged;
+- `request_changes` reopens the same round for the writer; resubmitting moves it
+  back to audit;
 - `summary` and `evidence` are optional: `evidence.path` is relative to the auditor directory, and the framework verifies the file exists and its sha256 matches.
 - the supervisor's Shared data page lists each round's auditor decisions, summaries, and evidence verification status (✓/✗), including archived rounds.
 
@@ -432,6 +434,12 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 Gates run on submit and fail with `dataset quality check failed: ...`, leaving
 the draft open. `collab_data_validate` checks a version without submitting.
+
+### 4.13 Panel integration
+
+- Shared with: add/remove supervisors;
+- Quality gates: JSON editor, save, validate;
+- Manifest: current version files with sha256.
 
 ## 5. Tool Reference
 

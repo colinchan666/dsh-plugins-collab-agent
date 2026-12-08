@@ -1658,13 +1658,13 @@ export function apply(ctx, config = {}) {
   })
   ctx.tools.register({
     name: 'collab_data_audit',
-    description: 'Approve or reject a pending audit round. Approval publishes the round as its major version (vN) and archives that major rounds.',
+    description: 'Approve, reject, or request changes on a pending audit round. Approval publishes the round as its major version (vN) and archives that major rounds; request_changes reopens the same round for the writer.',
     parameters: {
       type: 'object',
       properties: {
         datasetName: { type: 'string' },
         version: { type: 'string' },
-        decision: { type: 'string', enum: ['approve', 'reject'] },
+        decision: { type: 'string', enum: ['approve', 'reject', 'request_changes'] },
         summary: { type: 'string', description: 'Optional conclusion summary (at most 2000 characters).' },
         evidence: {
           type: 'array',
@@ -1786,6 +1786,9 @@ export function apply(ctx, config = {}) {
             fresh_date: dataset.fresh_date,
             owner: dataset.owner,
           })),
+        supervisors: sessionDirectory.list()
+          .filter(entry => entry.preset === 'supervisor' && entry.sessionId !== sessionId)
+          .map(entry => entry.sessionId),
         datasetPrefix: dataConfig.datasetPrefix,
         writerSessionId: dataConfig.writerSessionId,
         auditorSessionId: dataConfig.auditorSessionIds[0] ?? null,
@@ -1907,6 +1910,33 @@ export function apply(ctx, config = {}) {
       const datasetName = String(args?.datasetName)
       if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       return { compare: dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) }
+    }
+    if (op === 'dataShare' || op === 'dataUnshare') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const target = String(args?.supervisorId ?? '')
+      return { dataset: op === 'dataShare' ? dataStore.share(datasetName, target) : dataStore.unshare(datasetName, target) }
+    }
+    if (op === 'dataManifest') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      const manifest = dataStore.manifest(datasetName, typeof args?.version === 'string' ? args.version : undefined)
+      if (manifest.path !== null) bindDeliverySandbox(sessionId, manifest.path, false)
+      return { manifest }
+    }
+    if (op === 'dataSetQuality') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.setQuality(datasetName, args?.quality === undefined ? null : args.quality) }
+    }
+    if (op === 'dataValidate') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { result: dataStore.validateVersion(datasetName, typeof args?.version === 'string' ? args.version : undefined) }
     }
     if (op === 'dataSetWriter' || op === 'dataSetAuditor') {
       if (!supervisor) throw new Error('not a supervisor session')

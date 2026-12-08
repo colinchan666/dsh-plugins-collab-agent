@@ -320,6 +320,7 @@ collab_data_audit {
 
 - `approve`：整个轮次内容（不含 `audit/`）复制到 `versions/v1/`，`v1.1` 归档到 `archive/v1/v1.1`，`currentVersion = "v1"`；
 - `reject`：`v1.1` 关闭为 `rejected`，`currentVersion` 不变；
+- `request_changes`：轮次回到 writer，继续修订**同一轮次**，重新提交后进入待审；
 - `summary` 与 `evidence` 可选：`evidence` 的 `path` 相对 auditor 目录，框架会校验文件存在且 sha256 一致。
 - supervisor 的共享数据页会列出每轮的审计员结论、摘要与 evidence 校验状态（✓/✗），归档轮次同样可查。
 
@@ -406,6 +407,12 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保留。
 `collab_data_validate` 可在不提交的情况下检查当前或指定版本。
+
+### 4.13 面板集成
+
+- 共享给：添加/移除 supervisor；
+- 质量门禁：JSON 编辑、保存、校验；
+- 清单：查看当前版本文件与 sha256。
 
 ## 5. 工具参考
 
