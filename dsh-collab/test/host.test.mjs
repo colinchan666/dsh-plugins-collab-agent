@@ -1658,3 +1658,34 @@ test('archived draft roots leave the per-session writable table', async () => {
     assert.ok(!roots.includes(first.path))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('an archived draft path is no longer allowed through bash', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-read-roots-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorId = 'session-11111111-1111-4111-8111-111111111111'
+    const writerId = 'session-22222222-2222-4222-8222-222222222222'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorId, worker: writerId, offer: true, role: 'worker' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const supervisor = harness.makeAgent(supervisorId, 'supervisor')
+    const writer = harness.makeAgent(writerId, 'collab')
+    for (const agent of [supervisor, writer]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_create', supervisor, { name: 'read' })
+    call('collab_data_set_writer', supervisor, { sessionId: writerId })
+    const draft = call('collab_data_begin_write', writer, { datasetName: 'test-read' })
+    fs.writeFileSync(path.join(draft.path, 'dataset-catalog.json'), '{"v":1}')
+    const guard = harness.guards[0]
+    const command = `cat ${path.join(draft.path, 'dataset-catalog.json')}`
+    assert.equal(guard({ agent: writer, name: 'bash', arguments: { command } }), undefined)
+    call('collab_data_submit', writer, { datasetName: 'test-read' })
+    const denied = guard({ agent: writer, name: 'bash', arguments: { command } })
+    assert.equal(denied?.info?.code, 'COLLAB_SHARED_DELIVERY_SCOPE')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

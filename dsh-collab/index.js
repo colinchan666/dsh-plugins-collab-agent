@@ -336,6 +336,7 @@ export function apply(ctx, config = {}) {
     || relationships.hasAuditOffer(sessionId)
     || dataStore.isWriterOrAuditor(sessionId)
   const sharedCommandAllowed = (command, sessionId) => {
+    pruneSandboxRoots(sessionId)
     const roots = [...(sandboxReadRoots.get(sessionId) ?? [])].map(root => canonicalPath(root))
     const assets = isSharedDataReader(sessionId)
       ? sharedDataPaths.map(entry => canonicalPath(path.join(sharedRoot, entry)))
