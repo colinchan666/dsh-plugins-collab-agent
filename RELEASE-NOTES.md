@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.1.0
+## 1.0.1
 
 ### Panel integration and change requests
 
