@@ -15,6 +15,8 @@
 - Process data (round history, version comparison, audit evidence) is limited to
   the owner, writer, and auditors; ordinary workers and shared readers only see
   the dataset's current version.
+- Shared supervisors see shared datasets (current version only) through
+  `collab_data_list` and the panel's "Shared with me" section.
 - Windows per-session sandbox and creation-source tokens remain core-dependent;
   the collaboration guard applies on every platform and `collab_doctor` reports
   the runtime.

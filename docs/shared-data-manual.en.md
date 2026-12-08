@@ -409,6 +409,8 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - omitting `version` uses `currentVersion`, and `audit/` is excluded;
 - `collab_data_share` grants read-only access to `currentVersion` to another
   supervisor's offered workers;
+- the shared supervisor also sees the dataset (read-only, current version only)
+  in the panel's "Shared with me" section;
 - sharing is read-only: no writes, and no access to `audit/` / `archive/`;
 - process data (round history, version comparison, audit evidence) is limited to
   the owner, writer, and auditors; ordinary workers and shared readers only see the

@@ -1315,7 +1315,8 @@ export function apply(ctx, config = {}) {
   })
 
   const sharedWithOf = metadata => Array.isArray(metadata?.sharedWith) ? metadata.sharedWith : []
-  const isSharedReader = (metadata, sessionId) => sharedWithOf(metadata).some(supervisor => relationships.get(supervisor, sessionId)?.offer === true)
+  const isSharedReader = (metadata, sessionId) => sharedWithOf(metadata).includes(sessionId)
+    || sharedWithOf(metadata).some(supervisor => relationships.get(supervisor, sessionId)?.offer === true)
   const canSeeProcess = (metadata, sessionId, config) => metadata.owner === sessionId
     || config?.writerSessionId === sessionId
     || auditorIdsOf(config).includes(sessionId)
@@ -1329,7 +1330,12 @@ export function apply(ctx, config = {}) {
     owner: dataset.owner,
   })
   const visibleDatasets = (sessionId) => {
-    if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
+    if (isSupervisorSession(sessionId)) {
+      const shared = dataStore.list()
+        .filter(dataset => dataset.owner !== sessionId && isSharedReader(dataset, sessionId))
+        .map(publicDataset)
+      return [...dataStore.listOwned(sessionId), ...shared]
+    }
     return dataStore.list()
       .filter(dataset => dataset.owner === sessionId
         || relationships.get(dataset.owner, sessionId)?.offer === true
@@ -1769,6 +1775,17 @@ export function apply(ctx, config = {}) {
       const offers = relationships.listForSupervisor(sessionId).filter(item => item.offer === true)
       return {
         datasets: dataStore.listOwned(sessionId),
+        sharedDatasets: dataStore.list()
+          .filter(dataset => dataset.owner !== sessionId && isSharedReader(dataset, sessionId))
+          .map(dataset => ({
+            datasetName: dataset.datasetName,
+            displayName: dataset.displayName,
+            status: dataset.status,
+            currentVersion: dataset.currentVersion,
+            activeRound: dataset.activeRound,
+            fresh_date: dataset.fresh_date,
+            owner: dataset.owner,
+          })),
         datasetPrefix: dataConfig.datasetPrefix,
         writerSessionId: dataConfig.writerSessionId,
         auditorSessionId: dataConfig.auditorSessionIds[0] ?? null,
