@@ -1619,3 +1619,42 @@ test('collab_send retries a failed wake before reporting queued', async () => {
     assert.equal(delivered.length, 1)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('archived draft roots leave the per-session writable table', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-roots-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorId = 'session-11111111-1111-4111-8111-111111111111'
+    const writerId = 'session-22222222-2222-4222-8222-222222222222'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorId, worker: writerId, offer: true, role: 'worker' })
+    const harness = fakeHarness(workspace)
+    const policy = { resolve: () => ({ mode: 'workspace-write', additionalWritableRoots: [] }) }
+    harness.ctx.provide('sandboxPolicy', policy)
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      relationshipsPath,
+      perSessionSandbox: true,
+    })
+    const supervisor = harness.makeAgent(supervisorId, 'supervisor')
+    const writer = harness.makeAgent(writerId, 'collab')
+    for (const agent of [supervisor, writer]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_create', supervisor, { name: 'dead' })
+    call('collab_data_set_writer', supervisor, { sessionId: writerId })
+    const first = call('collab_data_begin_write', writer, { datasetName: 'test-dead' })
+    fs.writeFileSync(path.join(first.path, 'dataset-catalog.json'), '{"v":1}')
+    assert.ok(policy.resolve({ session: { id: writerId } }).additionalWritableRoots.includes(first.path))
+    call('collab_data_submit', writer, { datasetName: 'test-dead' })
+    assert.ok(!policy.resolve({ session: { id: writerId } }).additionalWritableRoots.includes(first.path))
+    const second = call('collab_data_begin_write', writer, { datasetName: 'test-dead' })
+    const roots = policy.resolve({ session: { id: writerId } }).additionalWritableRoots
+    assert.ok(roots.includes(second.path))
+    assert.ok(!roots.includes(first.path))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

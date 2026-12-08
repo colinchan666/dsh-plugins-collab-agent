@@ -7,6 +7,9 @@
 - `collab_doctor` adds a `data` summary (datasets, rounds, archived, pruned,
   quality-gated, bytes) and a `runtime` block (platform, Node version).
 - Quality gates support `maxBytes` for catalog size.
+- Sandbox writable roots are pruned when a draft round is submitted or approved
+  and archived; dead roots no longer fail subsequent command validation, and the
+  sandbox wrapper only forwards roots that still exist.
 - Windows per-session sandbox and creation-source tokens remain core-dependent;
   the collaboration guard applies on every platform and `collab_doctor` reports
   the runtime.

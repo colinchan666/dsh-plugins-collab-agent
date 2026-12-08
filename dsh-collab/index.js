@@ -298,7 +298,19 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  const pruneSandboxRoots = (sessionId) => {
+    for (const table of [sandboxDeliveryRoots, sandboxReadRoots]) {
+      const roots = table.get(sessionId)
+      if (roots === undefined) continue
+      for (const root of [...roots]) {
+        try { if (!fs.existsSync(root)) roots.delete(root) } catch { roots.delete(root) }
+      }
+      if (roots.size === 0) table.delete(sessionId)
+    }
+  }
+
   const bindDeliverySandbox = (sessionId, directory, writable = true) => {
+    pruneSandboxRoots(sessionId)
     const resolved = path.resolve(directory)
     const reads = sandboxReadRoots.get(sessionId) ?? new Set()
     reads.add(resolved)
@@ -367,9 +379,12 @@ export function apply(ctx, config = {}) {
       const entry = registry.get(session.id)
       if (entry === undefined) return resolved
       const roots = sandboxDeliveryRoots.get(session.id)
-      const additional = roots === undefined
+      const live = roots === undefined
+        ? undefined
+        : [...roots].filter(root => { try { return fs.existsSync(root) } catch { return false } })
+      const additional = live === undefined
         ? resolved.additionalWritableRoots
-        : [...new Set([...(resolved.additionalWritableRoots ?? []), ...roots])]
+        : [...new Set([...(resolved.additionalWritableRoots ?? []), ...live])]
       return {
         ...resolved,
         workspaceRoot: entry.workdir,
@@ -1610,7 +1625,10 @@ export function apply(ctx, config = {}) {
       const datasetName = String(args?.datasetName ?? '')
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
-      return JSON.stringify({ dataset: dataStore.submitWrite(metadata.owner, datasetName, exec.agent.id) })
+      const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
+      const result = dataStore.submitWrite(metadata.owner, datasetName, exec.agent.id)
+      if (draft !== undefined) releaseDeliverySandbox(exec.agent.id, dataStore.versionPath(datasetName, draft.id))
+      return JSON.stringify({ dataset: result })
     },
   })
   ctx.tools.register({
@@ -1642,12 +1660,16 @@ export function apply(ctx, config = {}) {
       const datasetName = String(args?.datasetName ?? '')
       const metadata = dataStore.read(datasetName)
       if (metadata === undefined) throw new Error('unknown dataset')
-      return JSON.stringify({
-        dataset: dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), String(args?.decision), exec.agent.id, {
-          summary: args?.summary,
-          evidence: args?.evidence,
-        }),
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const decision = String(args?.decision)
+      const result = dataStore.auditWrite(metadata.owner, datasetName, String(args?.version), decision, exec.agent.id, {
+        summary: args?.summary,
+        evidence: args?.evidence,
       })
+      if (decision === 'approve' && config.writerSessionId !== null) {
+        releaseDeliverySandbox(config.writerSessionId, dataStore.versionPath(datasetName, String(args?.version)))
+      }
+      return JSON.stringify({ dataset: result })
     },
   })
   ctx.tools.register({
