@@ -2,9 +2,15 @@ import { createRegistryServer } from './server.js'
 
 const port = Number(process.env.PORT ?? 8787)
 const namespaceTokens = parseTokens(process.env.NAMESPACE_TOKENS)
+const oidc = process.env.OIDC_ISSUER === undefined ? undefined : {
+  issuer: process.env.OIDC_ISSUER,
+  audience: process.env.OIDC_AUDIENCE ?? 'collab-registry',
+  jwksUrl: process.env.OIDC_JWKS_URL,
+}
 const { server } = createRegistryServer({
   namespaceTokens,
   registryToken: process.env.REGISTRY_TOKEN,
+  oidc,
 })
 server.listen(port, () => {
   console.log(`collab registry spike listening on http://127.0.0.1:${port}`)

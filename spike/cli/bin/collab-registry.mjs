@@ -20,6 +20,12 @@ if (command === 'publish') {
 
 async function publish(manifestPath) {
   const manifest = readManifest(manifestPath)
+  if (manifest.proof?.type === 'github-oidc' || manifest.proof?.type === 'oidc') {
+    if (typeof manifest.proof.token !== 'string' || manifest.proof.token.length === 0) {
+      const token = process.env.COLLAB_OIDC_TOKEN ?? process.env.GITHUB_OIDC_TOKEN
+      if (token !== undefined) manifest.proof = { ...manifest.proof, token }
+    }
+  }
   const response = await fetch(`${registry}/v1/sessions`, {
     method: 'POST',
     headers: {

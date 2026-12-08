@@ -45,6 +45,39 @@ GET    /v1/sessions?skill=&label=    发现
 GET    /.well-known/agents           A2A 卡片列表
 ```
 
+## 验证方式
+
+`proof.type` 支持：
+
+| 类型 | 说明 | 示例 |
+|---|---|---|
+| `token` | 本地/CI 共享 token | `{ "type": "token", "value": "dev-quant" }` |
+| `github-oidc` | GitHub Actions OIDC JWT | `{ "type": "github-oidc", "token": "<jwt>" }` |
+| `dns` | 域名 TXT 记录 | `{ "type": "dns", "host": "_collab.example.com", "value": "collab-verify=abc" }` |
+| `http` | 域名 HTTP 文件 | `{ "type": "http", "url": "https://example.com/...", "value": "abc" }` |
+
+### GitHub OIDC
+
+注册中心启动：
+
+```bash
+OIDC_ISSUER=https://token.actions.githubusercontent.com \
+OIDC_AUDIENCE=collab-registry \
+OIDC_JWKS_URL=https://token.actions.githubusercontent.com/.well-known/jwks \
+NAMESPACE_TOKENS=org-quant=dev-quant npm start
+```
+
+GitHub Actions 取 token：
+
+```bash
+TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=collab-registry" | jq -r .value)
+```
+
+CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，manifest 里不必落 token。
+
+命名空间格式：`github:<owner>`，校验 `repository_owner`（或 `sub` 的 `repo:<owner>/...`）。
+
 ## 配置
 
 | 环境变量 | 说明 |
@@ -52,8 +85,10 @@ GET    /.well-known/agents           A2A 卡片列表
 | `PORT` | 注册中心端口，默认 8787 |
 | `NAMESPACE_TOKENS` | `org=token,org2=token2` |
 | `REGISTRY_TOKEN` | 可选的 `x-registry-token` |
+| `OIDC_ISSUER` / `OIDC_AUDIENCE` / `OIDC_JWKS_URL` | GitHub OIDC 校验 |
 | `COLLAB_REGISTRY` | CLI 目标地址 |
 | `COLLAB_REGISTRY_TOKEN` | CLI 的 registry token |
+| `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` | CLI 的 OIDC JWT |
 
 ## 验收对照
 

@@ -7,7 +7,12 @@ export function httpError(status, code, message) {
   return error
 }
 
-export async function verifyNamespace(namespace, proof, { namespaceTokens = {}, fetchImpl = fetch } = {}) {
+export async function verifyNamespace(namespace, proof, {
+  namespaceTokens = {},
+  fetchImpl = fetch,
+  oidcVerifier,
+  resolveTxt = dns.resolveTxt,
+} = {}) {
   if (typeof namespace !== 'string' || namespace.length === 0) {
     throw httpError(400, 'MISSING_NAMESPACE', 'namespace is required')
   }
@@ -17,6 +22,24 @@ export async function verifyNamespace(namespace, proof, { namespaceTokens = {}, 
   if (proof.type === 'token') {
     if (typeof proof.value !== 'string' || proof.value !== namespaceTokens[namespace]) {
       throw httpError(403, 'NAMESPACE_UNVERIFIED', `namespace ${namespace} proof is invalid`)
+    }
+    return
+  }
+  if (proof.type === 'github-oidc' || proof.type === 'oidc') {
+    if (oidcVerifier === undefined) {
+      throw httpError(500, 'OIDC_NOT_CONFIGURED', 'oidc verifier is not configured')
+    }
+    let claims
+    try {
+      claims = await oidcVerifier(proof.token ?? proof.value)
+    } catch (error) {
+      throw httpError(403, 'NAMESPACE_UNVERIFIED', `oidc proof failed: ${error.message}`)
+    }
+    const owner = claims.repository_owner
+      ?? (typeof claims.sub === 'string' ? claims.sub.match(/^repo:([^/]+)\//)?.[1] : undefined)
+    const expected = namespace.startsWith('github:') ? namespace.slice('github:'.length) : namespace
+    if (typeof owner !== 'string' || owner !== expected) {
+      throw httpError(403, 'NAMESPACE_UNVERIFIED', `namespace ${namespace} does not match github owner ${owner ?? '-'}`)
     }
     return
   }
@@ -37,7 +60,7 @@ export async function verifyNamespace(namespace, proof, { namespaceTokens = {}, 
     const host = proof.host ?? `_collab.${namespace}`
     let records
     try {
-      records = await dns.resolveTxt(host)
+      records = await resolveTxt(host)
     } catch (error) {
       throw httpError(403, 'NAMESPACE_UNVERIFIED', `namespace ${namespace} dns proof failed: ${error.message}`)
     }

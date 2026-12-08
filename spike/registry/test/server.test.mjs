@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -117,4 +118,44 @@ test('well-known agents returns the registered cards', async t => {
   const discovered = await (await fetch(`${base}/.well-known/agents`)).json()
   assert.equal(discovered.agents.length, 1)
   assert.equal(discovered.agents[0].name, 'quant-researcher')
+})
+
+
+test('github oidc proof registers a github namespace', async t => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' }
+  const now = 1_700_000_000_000
+  const issuer = 'https://token.actions.githubusercontent.com'
+  const audience = 'collab-registry'
+  const claims = { iss: issuer, aud: audience, exp: Math.floor(now / 1000) + 60, repository_owner: 'acme' }
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'k1' })).toString('base64url')
+  const body = Buffer.from(JSON.stringify(claims)).toString('base64url')
+  const signature = crypto.sign('RSA-SHA256', Buffer.from(`${header}.${body}`), privateKey).toString('base64url')
+  const token = `${header}.${body}.${signature}`
+  const { server } = createRegistryServer({
+    now: () => now,
+    oidc: {
+      issuer,
+      audience,
+      jwksUrl: 'https://example.test/jwks',
+      fetchImpl: async () => new Response(JSON.stringify({ keys: [jwk] })),
+      now: () => now,
+    },
+  })
+  const base = await listen(server)
+  t.after(() => server.close())
+
+  const accepted = await post(base, '/v1/sessions', {
+    namespace: 'github:acme',
+    proof: { type: 'github-oidc', token },
+    card,
+  })
+  assert.equal(accepted.status, 201)
+
+  const rejected = await post(base, '/v1/sessions', {
+    namespace: 'github:other',
+    proof: { type: 'github-oidc', token },
+    card,
+  })
+  assert.equal(rejected.status, 403)
 })

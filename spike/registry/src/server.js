@@ -2,6 +2,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { RegistryStore } from './store.js'
 import { httpError, verifyNamespace } from './namespace.js'
+import { createOidcVerifier } from './oidc.js'
 
 const MAX_BODY = 1_000_000
 
@@ -12,8 +13,13 @@ export function createRegistryServer({
   registryToken,
   namespaceTokens = {},
   fetchImpl = fetch,
+  oidc,
+  resolveTxt,
 } = {}) {
   const store = new RegistryStore({ now, leaseSeconds, staleMultiplier })
+  const oidcVerifier = oidc === undefined
+    ? undefined
+    : createOidcVerifier({ ...oidc, fetchImpl: oidc.fetchImpl ?? fetchImpl })
   const server = http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://localhost')
@@ -39,7 +45,7 @@ export function createRegistryServer({
           throw httpError(400, 'INVALID_CARD', 'card.name is required')
         }
         const namespace = String(body.namespace ?? card.extensions?.org ?? '')
-        await verifyNamespace(namespace, body.proof, { namespaceTokens, fetchImpl })
+        await verifyNamespace(namespace, body.proof, { namespaceTokens, fetchImpl, oidcVerifier, resolveTxt })
         if (typeof body.cardUrl === 'string' && body.cardUrl.length > 0) {
           await verifyCard(body.cardUrl, card, fetchImpl)
         }
