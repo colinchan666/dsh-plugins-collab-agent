@@ -412,6 +412,19 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - sharing is read-only: no writes, and no access to `audit/` / `archive/`;
 - `collab_data_unshare` revokes it.
 
+### 4.12 Quality gates
+
+`collab_data_set_quality` accepts:
+
+- `schema`: a JSON Schema subset (type/required/properties/items/enum/minimum/
+  maximum/minItems/maxItems);
+- `requiredFields`: fields every row must contain;
+- `minRows`: minimum array length;
+- `maxFreshDays`: maximum age of `fresh_date`.
+
+Gates run on submit and fail with `dataset quality check failed: ...`, leaving
+the draft open. `collab_data_validate` checks a version without submitting.
+
 ## 5. Tool Reference
 
 | Tool | Caller | Parameters | Returns |
@@ -438,6 +451,8 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_manifest` | readable session | `datasetName`, `version?` | `{ datasetName, version, path, files }` |
 | `collab_data_share` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
 | `collab_data_unshare` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
+| `collab_data_set_quality` | supervisor | `datasetName`, `quality?` | `{ dataset }` |
+| `collab_data_validate` | readable session | `datasetName`, `version?` | `{ version, ok, errors }` |
 
 `collab_data_path` resolution rules:
 

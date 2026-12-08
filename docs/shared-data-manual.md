@@ -391,6 +391,18 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - 共享只读：不能写，也不能读 `audit/` / `archive/`；
 - `collab_data_unshare` 撤销共享。
 
+### 4.12 质量门禁
+
+`collab_data_set_quality` 可设置：
+
+- `schema`：JSON Schema 子集（type/required/properties/items/enum/minimum/maximum/minItems/maxItems）；
+- `requiredFields`：每行必须包含的字段；
+- `minRows`：数组最小行数；
+- `maxFreshDays`：`fresh_date` 距今天数上限。
+
+submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保留。
+`collab_data_validate` 可在不提交的情况下检查当前或指定版本。
+
 ## 5. 工具参考
 
 | 工具 | 调用方 | 参数 | 返回 |
@@ -417,6 +429,8 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_manifest` | 可读会话 | `datasetName`, `version?` | `{ datasetName, version, path, files }` |
 | `collab_data_share` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
 | `collab_data_unshare` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
+| `collab_data_set_quality` | supervisor | `datasetName`, `quality?` | `{ dataset }` |
+| `collab_data_validate` | 可读会话 | `datasetName`, `version?` | `{ version, ok, errors }` |
 
 `collab_data_path` 的解析规则：
 

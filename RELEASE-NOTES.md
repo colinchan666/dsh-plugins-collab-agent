@@ -11,6 +11,12 @@
   dataset's current version to another supervisor's offered workers.
 - Shared readers can only read the current version; writes and `audit/` /
   `archive/` stay private.
+- New `collab_data_set_quality` configures optional gates: JSON Schema,
+  required fields, minimum rows, and freshness.
+- `collab_data_submit` now fails with `dataset quality check failed: ...` when a
+  gate is not met, leaving the draft open.
+- New `collab_data_validate` checks a version against the gates without
+  submitting.
 
 ## 0.0.23
 

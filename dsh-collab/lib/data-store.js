@@ -57,6 +57,40 @@ function diffJson(left, right, limit = 1000) {
   return { added, removed, changed, truncated: budget <= 0 }
 }
 
+function validateSchema(value, schema, at = '$') {
+  if (schema === null || typeof schema !== 'object') return []
+  const errors = []
+  if (typeof schema.type === 'string') {
+    const actual = Array.isArray(value) ? 'array' : (value === null ? 'null' : typeof value)
+    if (actual !== schema.type) errors.push(`${at} must be ${schema.type}`)
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some(item => JSON.stringify(item) === JSON.stringify(value))) {
+    errors.push(`${at} must be one of the allowed values`)
+  }
+  if (typeof value === 'number') {
+    if (typeof schema.minimum === 'number' && value < schema.minimum) errors.push(`${at} must be >= ${schema.minimum}`)
+    if (typeof schema.maximum === 'number' && value > schema.maximum) errors.push(`${at} must be <= ${schema.maximum}`)
+  }
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) if (!(key in value)) errors.push(`${at} is missing ${key}`)
+    }
+    if (schema.properties !== null && typeof schema.properties === 'object') {
+      for (const [key, sub] of Object.entries(schema.properties)) {
+        if (key in value) errors.push(...validateSchema(value[key], sub, `${at}.${key}`))
+      }
+    }
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) errors.push(`${at} must have at least ${schema.minItems} items`)
+    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) errors.push(`${at} must have at most ${schema.maxItems} items`)
+    if (schema.items !== undefined) {
+      value.forEach((item, index) => errors.push(...validateSchema(item, schema.items, `${at}[${index}]`)))
+    }
+  }
+  return errors
+}
+
 export class DataStore {
   constructor(root, options = {}) {
     this.root = path.resolve(root)
@@ -326,6 +360,73 @@ export class DataStore {
       return { fromVersion, toVersion, comparable: false, note: 'dataset-catalog.json missing or not JSON' }
     }
     return { fromVersion, toVersion, comparable: true, ...diffJson(from, to) }
+  }
+
+  validateQuality(metadata, catalog) {
+    const quality = metadata.quality
+    if (quality === undefined || quality === null) return []
+    const errors = []
+    if (typeof quality.minRows === 'number') {
+      if (!Array.isArray(catalog)) errors.push('dataset-catalog.json must be an array for minRows')
+      else if (catalog.length < quality.minRows) errors.push(`dataset-catalog.json has ${catalog.length} rows, minimum ${quality.minRows}`)
+    }
+    if (Array.isArray(quality.requiredFields) && quality.requiredFields.length > 0) {
+      const check = (row, where) => {
+        if (row === null || typeof row !== 'object' || Array.isArray(row)) { errors.push(`${where} must be an object`); return }
+        for (const field of quality.requiredFields) if (!(field in row)) errors.push(`${where} is missing ${field}`)
+      }
+      if (Array.isArray(catalog)) catalog.forEach((row, index) => check(row, `row[${index}]`))
+      else check(catalog, 'row')
+    }
+    if (typeof quality.maxFreshDays === 'number') {
+      const fresh = typeof metadata.fresh_date === 'string' ? Date.parse(metadata.fresh_date) : Number.NaN
+      if (!Number.isFinite(fresh)) errors.push('fresh_date is required for maxFreshDays')
+      else if (Date.now() - fresh > quality.maxFreshDays * 24 * 60 * 60 * 1000) errors.push(`fresh_date is older than ${quality.maxFreshDays} days`)
+    }
+    if (quality.schema !== undefined && quality.schema !== null) {
+      errors.push(...validateSchema(catalog, quality.schema))
+    }
+    return errors
+  }
+
+  setQuality(name, quality) {
+    return this.update(name, metadata => {
+      if (quality === null || quality === undefined) { metadata.quality = null; return }
+      if (typeof quality !== 'object' || Array.isArray(quality)) throw new Error('quality must be an object')
+      const next = {}
+      if (quality.schema !== undefined) {
+        if (quality.schema !== null && (typeof quality.schema !== 'object' || Array.isArray(quality.schema))) throw new Error('schema must be a JSON Schema object')
+        next.schema = quality.schema ?? null
+      }
+      if (quality.requiredFields !== undefined) {
+        if (!Array.isArray(quality.requiredFields) || quality.requiredFields.some(field => typeof field !== 'string')) throw new Error('requiredFields must be a string array')
+        next.requiredFields = [...quality.requiredFields]
+      }
+      if (quality.minRows !== undefined) {
+        if (!Number.isInteger(quality.minRows) || quality.minRows < 0) throw new Error('minRows must be a non-negative integer')
+        next.minRows = quality.minRows
+      }
+      if (quality.maxFreshDays !== undefined) {
+        if (!Number.isInteger(quality.maxFreshDays) || quality.maxFreshDays < 0) throw new Error('maxFreshDays must be a non-negative integer')
+        next.maxFreshDays = quality.maxFreshDays
+      }
+      metadata.quality = next
+    })
+  }
+
+  validateVersion(name, version) {
+    const metadata = this.read(name)
+    if (metadata === undefined) throw new Error(`unknown dataset: ${name}`)
+    const id = version ?? metadata.currentVersion
+    const item = metadata.versions.find(entry => entry.id === id)
+    if (item === undefined) throw new Error(`unknown dataset version: ${id}`)
+    const dir = this.entryPath(name, metadata, id)
+    const file = path.join(dir, 'dataset-catalog.json')
+    if (!fs.existsSync(file)) return { version: id, ok: false, errors: ['dataset-catalog.json is missing'] }
+    let catalog
+    try { catalog = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return { version: id, ok: false, errors: ['dataset-catalog.json is not valid JSON'] } }
+    const errors = this.validateQuality(metadata, catalog)
+    return { version: id, ok: errors.length === 0, errors }
   }
 
   manifest(name, version) {
@@ -598,6 +699,15 @@ export class DataStore {
       if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
       const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
       if (draft === undefined) throw new Error('no draft version to submit')
+      const catalogPath = path.join(this.versionPath(metadata.datasetName, draft.id), 'dataset-catalog.json')
+      if (fs.existsSync(catalogPath)) {
+        let catalog
+        try { catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')) } catch { throw new Error('dataset quality check failed: dataset-catalog.json is not valid JSON') }
+        const errors = this.validateQuality(metadata, catalog)
+        if (errors.length > 0) throw new Error(`dataset quality check failed: ${errors.join('; ')}`)
+      } else if (metadata.quality !== undefined && metadata.quality !== null) {
+        throw new Error('dataset quality check failed: dataset-catalog.json is missing')
+      }
       draft.submittedAt = Date.now()
       if (config.auditorSessionIds.length === 0) {
         this.publishRound(metadata, draft)

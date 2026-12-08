@@ -566,3 +566,57 @@ test('share and unshare update sharedWith', () => {
     assert.deepEqual(store.read('s-panel').sharedWith, [])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('quality gates reject a draft that misses required fields', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'q-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setQuality('q-panel', { requiredFields: ['metric'], minRows: 2 })
+    const draft = store.beginWrite('session-sup', 'q-panel', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify([{ metric: 1 }]))
+    assert.throws(() => store.submitWrite('session-sup', 'q-panel', 'session-writer'), /quality check failed/u)
+    const stillDraft = store.read('q-panel').versions.find(item => item.kind === 'round' && item.status === 'draft')
+    assert.equal(stillDraft.id, 'v1.1')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify([{ metric: 1 }, { metric: 2 }]))
+    store.submitWrite('session-sup', 'q-panel', 'session-writer')
+    assert.equal(store.read('q-panel').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('schema gates validate nested properties', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'q-schema', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setQuality('q-schema', {
+      schema: { type: 'array', minItems: 1, items: { type: 'object', required: ['metric'], properties: { metric: { type: 'number' } } } },
+    })
+    const draft = store.beginWrite('session-sup', 'q-schema', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify([{ metric: 'x' }]))
+    assert.throws(() => store.submitWrite('session-sup', 'q-schema', 'session-writer'), /must be number/u)
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify([{ metric: 1 }]))
+    store.submitWrite('session-sup', 'q-schema', 'session-writer')
+    assert.equal(store.read('q-schema').currentVersion, 'v1')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('validateVersion reports gate errors without submitting', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'q-validate', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setQuality('q-validate', { requiredFields: ['metric'] })
+    const draft = store.beginWrite('session-sup', 'q-validate', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify([{ other: 1 }]))
+    const result = store.validateVersion('q-validate', 'v1.1')
+    assert.equal(result.ok, false)
+    assert.match(result.errors.join(' '), /missing metric/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

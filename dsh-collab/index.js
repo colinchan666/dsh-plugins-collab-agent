@@ -1499,6 +1499,37 @@ export function apply(ctx, config = {}) {
     },
   })
   ctx.tools.register({
+    name: 'collab_data_set_quality',
+    description: 'Set optional quality gates for a dataset: JSON Schema, required fields, minimum rows, and freshness.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, quality: { type: 'object' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.setQuality(datasetName, args?.quality === undefined ? null : args.quality) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_validate',
+    description: 'Validate a dataset version against its configured quality gates without submitting.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const visible = metadata.owner === exec.agent.id
+        || config.writerSessionId === exec.agent.id
+        || auditorIdsOf(config).includes(exec.agent.id)
+        || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+        || isSharedReader(metadata, exec.agent.id)
+      if (!visible) throw new Error('dataset is not readable by this session')
+      return JSON.stringify({ datasetName, ...dataStore.validateVersion(datasetName, typeof args?.version === 'string' ? args.version : undefined) })
+    },
+  })
+  ctx.tools.register({
     name: 'collab_data_create',
     description: 'Create a supervisor-owned shared dataset.',
     parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
