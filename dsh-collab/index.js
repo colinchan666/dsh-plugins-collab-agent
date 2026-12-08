@@ -1672,6 +1672,7 @@ export function apply(ctx, config = {}) {
         currentVersion: metadata.currentVersion,
         activeRound: metadata.activeRound,
         auditPolicy: config.auditPolicy,
+        versions: metadata.versions.map(version => ({ id: version.id, kind: version.kind, status: version.status })),
         rounds,
       }
     }

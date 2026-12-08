@@ -101,6 +101,17 @@ window.__ModuleLoader__.load({
       'data.policyMajority': '多数通过',
       'data.noRounds': '还没有审计轮次',
       'data.archived': '已归档',
+      'data.renamed': '数据集已重命名',
+      'data.rename': '重命名',
+      'data.renamePlaceholder': '新的数据集名',
+      'data.delete': '删除',
+      'data.deletedDatasets': '已删除数据集',
+      'data.restore': '恢复',
+      'data.compare': '对比版本',
+      'data.compareRun': '查看差异',
+      'data.added': '新增',
+      'data.removed': '移除',
+      'data.changed': '变更',
       'data.manage': '管理',
       'data.close': '收起',
       'panel.emptySessions': '还没有协同会话。先点“协同”创建一个。',
@@ -274,6 +285,17 @@ window.__ModuleLoader__.load({
       'data.policyMajority': 'Majority',
       'data.noRounds': 'No audit rounds yet',
       'data.archived': 'archived',
+      'data.renamed': 'Dataset renamed',
+      'data.rename': 'Rename',
+      'data.renamePlaceholder': 'new dataset name',
+      'data.delete': 'Delete',
+      'data.deletedDatasets': 'Deleted datasets',
+      'data.restore': 'Restore',
+      'data.compare': 'Compare versions',
+      'data.compareRun': 'Show diff',
+      'data.added': 'Added',
+      'data.removed': 'Removed',
+      'data.changed': 'Changed',
       'data.manage': 'Manage',
       'data.close': 'Close',
       'panel.emptySessions': 'No collab sessions yet. Create one with Collab.',
@@ -1826,6 +1848,13 @@ window.__ModuleLoader__.load({
       const [file, setFile] = React.useState(null)
       const [rounds, setRounds] = React.useState([])
       const [confirmDeprecate, setConfirmDeprecate] = React.useState(null)
+      const [renameInput, setRenameInput] = React.useState('')
+      const [confirmDelete, setConfirmDelete] = React.useState(null)
+      const [deleted, setDeleted] = React.useState([])
+      const [versionIds, setVersionIds] = React.useState([])
+      const [compareFrom, setCompareFrom] = React.useState('')
+      const [compareTo, setCompareTo] = React.useState('')
+      const [compareResult, setCompareResult] = React.useState(null)
       const invoke = async (operation, args) => {
         let value = await props.dataPanel(sessionId, operation, args)
         for (let step = 0; step < 4; step += 1) {
@@ -1849,6 +1878,7 @@ window.__ModuleLoader__.load({
           setAuditorSessionIds(value.auditorSessionIds ?? (typeof value.auditorSessionId === 'string' && value.auditorSessionId.length > 0 ? [value.auditorSessionId] : []))
           setAuditPolicy(value.auditPolicy ?? 'all')
         } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try { const removed = await invoke('dataDeleted', {}); setDeleted(removed.datasets ?? []) } catch { /* optional */ }
       }
       React.useEffect(() => { void load() }, [sessionId])
       const create = async () => {
@@ -1880,7 +1910,7 @@ window.__ModuleLoader__.load({
         try { const value = await invoke('dataTree', { datasetName }); setTree(value.entries ?? []); setFile(null) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const loadRounds = async datasetName => {
-        try { const value = await invoke('dataRounds', { datasetName }); setRounds(value.rounds ?? []) } catch (failure) { setError(String(failure?.message ?? failure)) }
+        try { const value = await invoke('dataRounds', { datasetName }); setRounds(value.rounds ?? []); setVersionIds(value.versions ?? []) } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
       const loadFile = async (datasetName, filePath) => {
         try { const value = await invoke('dataFile', { datasetName, path: filePath }); setFile({ path: value.path ?? filePath, content: value.content ?? '' }) } catch (failure) { setError(String(failure?.message ?? failure)) }
@@ -1908,6 +1938,43 @@ window.__ModuleLoader__.load({
       const setPolicy = async policy => {
         try { await invoke('dataSetAuditPolicy', { policy }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
       }
+      const renameDataset = async datasetName => {
+        const next = renameInput.trim()
+        if (next.length === 0) return
+        try {
+          const value = await invoke('dataRename', { datasetName, newName: next })
+          setRenameInput('')
+          setSelectedName(value.dataset?.datasetName ?? next)
+          setTree([])
+          setRounds([])
+          setCompareResult(null)
+          await load()
+          setNotice(t('data.renamed'))
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const deleteDataset = async datasetName => {
+        if (confirmDelete !== datasetName) { setConfirmDelete(datasetName); return }
+        try {
+          await invoke('dataDelete', { datasetName })
+          setConfirmDelete(null)
+          setSelectedName(null)
+          setTree([])
+          setRounds([])
+          setFile(null)
+          setCompareResult(null)
+          await load()
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const restoreDataset = async datasetName => {
+        try { await invoke('dataRestore', { datasetName }); await load() } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const runCompare = async datasetName => {
+        if (compareFrom.length === 0 || compareTo.length === 0) return
+        try {
+          const value = await invoke('dataCompare', { datasetName, fromVersion: compareFrom, toVersion: compareTo })
+          setCompareResult(value.compare ?? null)
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
       if (sessionId === undefined) return h('div', { className: 'dsh-collab-board' }, h('p', { className: 'dsh-collab-board-muted' }, t('data.supervisorOnly')))
       const rows = datasets.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('data.empty'))
@@ -1931,6 +1998,11 @@ window.__ModuleLoader__.load({
             h('input', { className: 'dsh-collab-board-input', value: prefixInput, placeholder: t('data.prefixPlaceholder'), onChange: event => setPrefixInput(event.target.value) }),
             h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void savePrefix() } }, t('data.savePrefix')),
             datasetPrefix.length === 0 ? null : h('span', { className: 'dsh-collab-board-muted' }, datasetPrefix)),
+          deleted.length === 0 ? null : h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.deletedDatasets')),
+            ...deleted.map(item => h('span', { key: item.datasetName, className: 'dsh-collab-board-muted' },
+              item.datasetName,
+              h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void restoreDataset(item.datasetName) } }, t('data.restore'))))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('span', { className: 'dsh-collab-board-muted' }, t('data.writer')),
             h('select', { className: 'dsh-collab-board-select dsh-collab-data-select', value: writerSessionId, onChange: event => { void setWriter(event.target.value) } },
@@ -1957,7 +2029,11 @@ window.__ModuleLoader__.load({
         selectedName === null ? null : h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' },
             h('h3', { className: 'dsh-collab-board-section-title' }, selectedName),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]); setRounds([]) } }, t('data.close'))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { setSelectedName(null); setFile(null); setTree([]); setRounds([]); setCompareResult(null) } }, t('data.close'))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('input', { className: 'dsh-collab-board-input', value: renameInput, placeholder: t('data.renamePlaceholder'), onChange: event => setRenameInput(event.target.value) }),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void renameDataset(selectedName) } }, t('data.rename')),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => { void deleteDataset(selectedName) } }, confirmDelete === selectedName ? t('data.confirmYes') : t('data.delete'))),
           h('div', { className: 'dsh-collab-board-tree' },
             tree.length === 0 ? h('p', { className: 'dsh-collab-board-muted' }, t('data.emptyTree')) : tree.map(entry => entry.type === 'dir'
               ? h('span', { key: entry.path, className: 'dsh-collab-board-tree-dir' }, entry.path + '/')
@@ -1977,6 +2053,22 @@ window.__ModuleLoader__.load({
                 `${sessionTitle(audit.auditorSessionId, sessions)}: ${audit.decision}${audit.summary ? ` — ${audit.summary}` : ''}`)),
               ...round.verification.map(item => h('span', { key: `${item.auditorSessionId}:${item.path}`, className: item.ok ? 'dsh-collab-board-status' : 'dsh-collab-board-error' },
                 `${item.ok ? '✓' : '✗'} ${item.path}`))))),
+          h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
+            h('span', { className: 'dsh-collab-board-muted' }, t('data.compare')),
+            h('select', { className: 'dsh-collab-board-select dsh-collab-board-select', value: compareFrom, onChange: event => setCompareFrom(event.target.value) },
+              h('option', { value: '' }, '-'),
+              versionIds.map(version => h('option', { key: version.id, value: version.id }, version.id))),
+            h('select', { className: 'dsh-collab-board-select dsh-collab-board-select', value: compareTo, onChange: event => setCompareTo(event.target.value) },
+              h('option', { value: '' }, '-'),
+              versionIds.map(version => h('option', { key: version.id, value: version.id }, version.id))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => { void runCompare(selectedName) } }, t('data.compareRun'))),
+          compareResult === null ? null : h('div', { className: 'dsh-collab-board-tree' },
+            compareResult.comparable === false
+              ? h('p', { className: 'dsh-collab-board-muted' }, compareResult.note ?? '')
+              : h('div', null,
+                h('p', { className: 'dsh-collab-board-muted' }, `${t('data.added')}: ${compareResult.added.join(', ') || '-'}`),
+                h('p', { className: 'dsh-collab-board-muted' }, `${t('data.removed')}: ${compareResult.removed.join(', ') || '-'}`),
+                h('p', { className: 'dsh-collab-board-muted' }, `${t('data.changed')}: ${compareResult.changed.join(', ') || '-'}`))),
           h('div', { className: 'dsh-collab-board-actions', 'data-align': 'start' },
             h('button', { type: 'button', className: 'dsh-collab-board-button', 'data-danger': 'true', onClick: () => requestDeprecate(selectedName) }, confirmDeprecate === selectedName ? t('data.confirmYes') : t('data.deprecate')),
             confirmDeprecate === selectedName ? h('button', { type: 'button', className: 'dsh-collab-board-button', onClick: () => setConfirmDeprecate(null) }, t('data.cancel')) : null)))
