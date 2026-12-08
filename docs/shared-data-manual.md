@@ -389,6 +389,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - 省略 `version` 时使用 `currentVersion`，并排除 `audit/`；
 - `collab_data_share` 把 `currentVersion` 只读共享给其他 supervisor 的 worker；
 - 共享只读：不能写，也不能读 `audit/` / `archive/`；
+- 历史只返回当前 major 的轮次，版本对比与审计证据不对共享读者开放；
 - `collab_data_unshare` 撤销共享。
 
 ### 4.12 质量门禁

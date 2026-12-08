@@ -410,6 +410,8 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `collab_data_share` grants read-only access to `currentVersion` to another
   supervisor's offered workers;
 - sharing is read-only: no writes, and no access to `audit/` / `archive/`;
+- history is limited to the current major, and version comparison / audit evidence
+  are closed to shared readers;
 - `collab_data_unshare` revokes it.
 
 ### 4.12 Quality gates

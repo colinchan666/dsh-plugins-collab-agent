@@ -1689,3 +1689,49 @@ test('an archived draft path is no longer allowed through bash', async () => {
     assert.equal(denied?.info?.code, 'COLLAB_SHARED_DELIVERY_SCOPE')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('shared readers are scoped to the current version', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-shared-scope-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const supervisorA = 'session-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const supervisorB = 'session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const workerA = 'session-11111111-1111-4111-8111-111111111111'
+    const workerB = 'session-22222222-2222-4222-8222-222222222222'
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: supervisorA, worker: workerA, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: supervisorB, worker: workerB, offer: true, role: 'worker' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const a = harness.makeAgent(supervisorA, 'supervisor')
+    const b = harness.makeAgent(supervisorB, 'supervisor')
+    const wa = harness.makeAgent(workerA, 'collab')
+    const wb = harness.makeAgent(workerB, 'collab')
+    for (const agent of [a, b, wa, wb]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', a, { prefix: 'test' })
+    call('collab_data_create', a, { name: 'shared' })
+    call('collab_data_set_writer', a, { sessionId: workerA })
+    const first = call('collab_data_begin_write', wa, { datasetName: 'test-shared' })
+    fs.writeFileSync(path.join(first.path, 'dataset-catalog.json'), '{"v":1}')
+    call('collab_data_submit', wa, { datasetName: 'test-shared' })
+    const second = call('collab_data_begin_write', wa, { datasetName: 'test-shared' })
+    fs.writeFileSync(path.join(second.path, 'dataset-catalog.json'), '{"v":2}')
+    call('collab_data_submit', wa, { datasetName: 'test-shared' })
+    call('collab_data_share', a, { datasetName: 'test-shared', supervisorId: supervisorB })
+    const listed = call('collab_data_list', wb, {})
+    assert.ok(listed.datasets.some(dataset => dataset.datasetName === 'test-shared'))
+    const history = call('collab_data_history', wb, { datasetName: 'test-shared' })
+    assert.ok(history.rounds.length > 0)
+    assert.ok(history.rounds.every(round => round.major === 'v2'))
+    assert.equal(history.rounds.every(round => round.audits === undefined), true)
+    assert.throws(() => call('collab_data_path', wb, { datasetName: 'test-shared', version: 'v1' }), /not readable/u)
+    assert.throws(() => call('collab_data_compare', wb, { datasetName: 'test-shared', fromVersion: 'v1', toVersion: 'v2' }), /not available to shared readers/u)
+    assert.throws(() => call('collab_data_verify', wb, { datasetName: 'test-shared', version: 'v1.1' }), /not available to shared readers/u)
+    const manifest = call('collab_data_manifest', wb, { datasetName: 'test-shared' })
+    assert.equal(manifest.version, 'v2')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

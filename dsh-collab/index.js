@@ -1316,6 +1316,11 @@ export function apply(ctx, config = {}) {
 
   const sharedWithOf = metadata => Array.isArray(metadata?.sharedWith) ? metadata.sharedWith : []
   const isSharedReader = (metadata, sessionId) => sharedWithOf(metadata).some(supervisor => relationships.get(supervisor, sessionId)?.offer === true)
+  const isSharedOnly = (metadata, sessionId, config) => isSharedReader(metadata, sessionId)
+    && metadata.owner !== sessionId
+    && config?.writerSessionId !== sessionId
+    && !auditorIdsOf(config).includes(sessionId)
+    && relationships.get(metadata.owner, sessionId)?.offer !== true
   const visibleDatasets = (sessionId) => {
     if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
     return dataStore.list().filter(dataset => dataset.owner === sessionId
@@ -1372,7 +1377,7 @@ export function apply(ctx, config = {}) {
       const shared = isSharedReader(metadata, exec.agent.id)
       let dir
       if (version !== undefined) {
-        if (!isOwner && !isWriter && !isAuditor && !shared && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
+        if (!isOwner && !isWriter && !isAuditor && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
         if (!metadata.versions.some(item => item.id === version)) throw new Error('unknown dataset version')
         dir = dataStore.resolveVersionPath(datasetName, version)
       } else if (isOwner || isWriter || isAuditor) {
@@ -1451,6 +1456,7 @@ export function apply(ctx, config = {}) {
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
+      if (isSharedOnly(metadata, exec.agent.id, config)) throw new Error('dataset version comparison is not available to shared readers')
       return JSON.stringify({ datasetName, ...dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) })
     },
   })
@@ -1690,12 +1696,27 @@ export function apply(ctx, config = {}) {
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
       const major = typeof args?.major === 'string' ? args.major : undefined
+      const sharedOnly = isSharedOnly(metadata, exec.agent.id, config)
+      const rounds = dataStore.history(datasetName, major)
+      const visibleRounds = sharedOnly
+        ? rounds
+            .filter(round => round.major === metadata.currentVersion)
+            .map(round => ({
+              id: round.id,
+              kind: round.kind,
+              major: round.major,
+              round: round.round,
+              status: round.status,
+              createdAt: round.createdAt,
+              archived: round.archived,
+            }))
+        : rounds
       return JSON.stringify({
         datasetName,
         currentVersion: metadata.currentVersion,
         activeRound: metadata.activeRound,
         auditPolicy: config.auditPolicy,
-        rounds: dataStore.history(datasetName, major),
+        rounds: visibleRounds,
       })
     },
   })
@@ -1715,6 +1736,7 @@ export function apply(ctx, config = {}) {
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
+      if (isSharedOnly(metadata, exec.agent.id, config)) throw new Error('audit evidence is not available to shared readers')
       const round = metadata.versions.find(item => item.kind === 'round' && item.id === String(args?.version))
       if (round === undefined) throw new Error('unknown dataset version')
       return JSON.stringify({ datasetName, version: round.id, results: dataStore.verifyRoundEvidence(datasetName, round) })
