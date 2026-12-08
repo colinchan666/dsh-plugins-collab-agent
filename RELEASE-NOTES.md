@@ -12,8 +12,9 @@
   sandbox wrapper only forwards roots that still exist.
 - The bash guard also prunes the session's read roots, so a command referencing
   an archived draft path is denied with `COLLAB_SHARED_DELIVERY_SCOPE`.
-- Shared-reader access is scoped to the dataset's current version: history is
-  filtered to the current major and audit/compare reads are rejected.
+- Process data (round history, version comparison, audit evidence) is limited to
+  the owner, writer, and auditors; ordinary workers and shared readers only see
+  the dataset's current version.
 - Windows per-session sandbox and creation-source tokens remain core-dependent;
   the collaboration guard applies on every platform and `collab_doctor` reports
   the runtime.

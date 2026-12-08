@@ -1316,16 +1316,28 @@ export function apply(ctx, config = {}) {
 
   const sharedWithOf = metadata => Array.isArray(metadata?.sharedWith) ? metadata.sharedWith : []
   const isSharedReader = (metadata, sessionId) => sharedWithOf(metadata).some(supervisor => relationships.get(supervisor, sessionId)?.offer === true)
-  const isSharedOnly = (metadata, sessionId, config) => isSharedReader(metadata, sessionId)
-    && metadata.owner !== sessionId
-    && config?.writerSessionId !== sessionId
-    && !auditorIdsOf(config).includes(sessionId)
-    && relationships.get(metadata.owner, sessionId)?.offer !== true
+  const canSeeProcess = (metadata, sessionId, config) => metadata.owner === sessionId
+    || config?.writerSessionId === sessionId
+    || auditorIdsOf(config).includes(sessionId)
+  const publicDataset = dataset => ({
+    datasetName: dataset.datasetName,
+    displayName: dataset.displayName,
+    status: dataset.status,
+    currentVersion: dataset.currentVersion,
+    activeRound: dataset.activeRound,
+    fresh_date: dataset.fresh_date,
+    owner: dataset.owner,
+  })
   const visibleDatasets = (sessionId) => {
     if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
-    return dataStore.list().filter(dataset => dataset.owner === sessionId
-      || relationships.get(dataset.owner, sessionId)?.offer === true
-      || isSharedReader(dataset, sessionId))
+    return dataStore.list()
+      .filter(dataset => dataset.owner === sessionId
+        || relationships.get(dataset.owner, sessionId)?.offer === true
+        || isSharedReader(dataset, sessionId))
+      .map(dataset => {
+        const config = dataStore.supervisorConfig(dataset.owner)
+        return canSeeProcess(dataset, sessionId, config) ? dataset : publicDataset(dataset)
+      })
   }
 
   const auditorIdsOf = (config) => Array.isArray(config?.auditorSessionIds)
@@ -1456,7 +1468,7 @@ export function apply(ctx, config = {}) {
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
-      if (isSharedOnly(metadata, exec.agent.id, config)) throw new Error('dataset version comparison is not available to shared readers')
+      if (!canSeeProcess(metadata, exec.agent.id, config)) throw new Error('dataset version comparison is limited to the owner, writer, and auditors')
       return JSON.stringify({ datasetName, ...dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) })
     },
   })
@@ -1696,9 +1708,9 @@ export function apply(ctx, config = {}) {
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
       const major = typeof args?.major === 'string' ? args.major : undefined
-      const sharedOnly = isSharedOnly(metadata, exec.agent.id, config)
+      const processVisible = canSeeProcess(metadata, exec.agent.id, config)
       const rounds = dataStore.history(datasetName, major)
-      const visibleRounds = sharedOnly
+      const visibleRounds = !processVisible
         ? rounds
             .filter(round => round.major === metadata.currentVersion)
             .map(round => ({
@@ -1736,7 +1748,7 @@ export function apply(ctx, config = {}) {
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
         || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
-      if (isSharedOnly(metadata, exec.agent.id, config)) throw new Error('audit evidence is not available to shared readers')
+      if (!canSeeProcess(metadata, exec.agent.id, config)) throw new Error('audit evidence is limited to the owner, writer, and auditors')
       const round = metadata.versions.find(item => item.kind === 'round' && item.id === String(args?.version))
       if (round === undefined) throw new Error('unknown dataset version')
       return JSON.stringify({ datasetName, version: round.id, results: dataStore.verifyRoundEvidence(datasetName, round) })

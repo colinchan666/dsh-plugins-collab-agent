@@ -1699,17 +1699,20 @@ test('shared readers are scoped to the current version', async () => {
     const supervisorB = 'session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     const workerA = 'session-11111111-1111-4111-8111-111111111111'
     const workerB = 'session-22222222-2222-4222-8222-222222222222'
+    const workerA2 = 'session-33333333-3333-4333-8333-333333333333'
     const relationshipsPath = path.join(root, 'relationships.json')
     const relationships = new RelationshipStore(relationshipsPath)
     relationships.upsert({ supervisor: supervisorA, worker: workerA, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: supervisorA, worker: workerA2, offer: true, role: 'worker' })
     relationships.upsert({ supervisor: supervisorB, worker: workerB, offer: true, role: 'worker' })
     const harness = fakeHarness(workspace)
     apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
     const a = harness.makeAgent(supervisorA, 'supervisor')
     const b = harness.makeAgent(supervisorB, 'supervisor')
     const wa = harness.makeAgent(workerA, 'collab')
+    const wa2 = harness.makeAgent(workerA2, 'collab')
     const wb = harness.makeAgent(workerB, 'collab')
-    for (const agent of [a, b, wa, wb]) await harness.emit('agent/created', { agent, source: 'startup' })
+    for (const agent of [a, b, wa, wa2, wb]) await harness.emit('agent/created', { agent, source: 'startup' })
     const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
     const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
     call('collab_data_set_prefix', a, { prefix: 'test' })
@@ -1729,9 +1732,23 @@ test('shared readers are scoped to the current version', async () => {
     assert.ok(history.rounds.every(round => round.major === 'v2'))
     assert.equal(history.rounds.every(round => round.audits === undefined), true)
     assert.throws(() => call('collab_data_path', wb, { datasetName: 'test-shared', version: 'v1' }), /not readable/u)
-    assert.throws(() => call('collab_data_compare', wb, { datasetName: 'test-shared', fromVersion: 'v1', toVersion: 'v2' }), /not available to shared readers/u)
-    assert.throws(() => call('collab_data_verify', wb, { datasetName: 'test-shared', version: 'v1.1' }), /not available to shared readers/u)
+    assert.throws(() => call('collab_data_compare', wb, { datasetName: 'test-shared', fromVersion: 'v1', toVersion: 'v2' }), /limited to the owner, writer, and auditors/u)
+    assert.throws(() => call('collab_data_verify', wb, { datasetName: 'test-shared', version: 'v1.1' }), /limited to the owner, writer, and auditors/u)
     const manifest = call('collab_data_manifest', wb, { datasetName: 'test-shared' })
     assert.equal(manifest.version, 'v2')
+    // The owner's own ordinary worker sees only the published state.
+    const workerListed = call('collab_data_list', wa2, {})
+    const workerDataset = workerListed.datasets.find(dataset => dataset.datasetName === 'test-shared')
+    assert.equal(workerDataset.versions, undefined)
+    assert.equal(workerDataset.quality, undefined)
+    const writerListed = call('collab_data_list', wa, {})
+    const writerDataset = writerListed.datasets.find(dataset => dataset.datasetName === 'test-shared')
+    assert.ok(Array.isArray(writerDataset.versions))
+    const workerHistory = call('collab_data_history', wa2, { datasetName: 'test-shared' })
+    assert.ok(workerHistory.rounds.every(round => round.major === 'v2' && round.audits === undefined))
+    assert.throws(() => call('collab_data_compare', wa2, { datasetName: 'test-shared', fromVersion: 'v1', toVersion: 'v2' }), /limited to the owner, writer, and auditors/u)
+    assert.throws(() => call('collab_data_verify', wa2, { datasetName: 'test-shared', version: 'v1.1' }), /limited to the owner, writer, and auditors/u)
+    assert.throws(() => call('collab_data_path', wa2, { datasetName: 'test-shared', version: 'v1' }), /not readable/u)
+    assert.ok(call('collab_data_path', wa2, { datasetName: 'test-shared' }).path !== undefined)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
