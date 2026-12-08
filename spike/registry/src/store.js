@@ -16,6 +16,8 @@ export class RegistryStore {
     return at - session.lastHeartbeat > this.staleAfterMs(session)
   }
 
+  get(sessionId) { return this.sessions.get(sessionId) }
+
   publicView(session) {
     return {
       sessionId: session.sessionId,

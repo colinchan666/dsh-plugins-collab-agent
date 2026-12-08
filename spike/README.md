@@ -43,6 +43,24 @@ POST   /v1/sessions/{id}/heartbeat   续约（202 + Retry-After）
 DELETE /v1/sessions/{id}             注销
 GET    /v1/sessions?skill=&label=    发现
 GET    /.well-known/agents           A2A 卡片列表
+POST   /v1/sessions/{id}/tasks       下发任务（202）
+GET    /v1/tasks/{taskId}            查询结果
+WS     /v1/stream                    反向通道
+```
+
+### 反向通道协议
+
+```text
+client → server  {"type":"hello","sessionId":"...","token":"..."}
+server → client  {"type":"welcome","sessionId":"..."}
+server → client  {"type":"task.assign","task":{"taskId":"...","kind":"echo"}}
+client → server  {"type":"task.result","taskId":"...","ok":true}
+```
+
+示例客户端：
+
+```bash
+SESSION_ID=agent-quant-1 SESSION_TOKEN=<token> node spike/fixtures/stream-client.mjs
 ```
 
 ## 验证方式

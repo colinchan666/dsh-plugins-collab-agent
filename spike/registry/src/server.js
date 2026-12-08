@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { RegistryStore } from './store.js'
 import { httpError, verifyNamespace } from './namespace.js'
 import { createOidcVerifier } from './oidc.js'
+import { attachStream } from './stream.js'
 
 const MAX_BODY = 1_000_000
 
@@ -63,6 +64,25 @@ export function createRegistryServer({
           retryAfter: result.session.leaseSeconds,
         }, { 'Retry-After': String(result.session.leaseSeconds) })
       }
+      const taskMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/tasks$/)
+      if (taskMatch !== null && request.method === 'POST') {
+        requireRegistryToken(request, registryToken)
+        const sessionId = decodeURIComponent(taskMatch[1])
+        const body = await readJson(request)
+        const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
+        if (!hub.dispatch(sessionId, task)) {
+          throw httpError(409, 'SESSION_OFFLINE', `session ${sessionId} has no stream`)
+        }
+        return send(response, 202, { taskId: task.taskId })
+      }
+      const resultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/)
+      if (resultMatch !== null && request.method === 'GET') {
+        requireRegistryToken(request, registryToken)
+        const taskId = decodeURIComponent(resultMatch[1])
+        const result = results.get(taskId)
+        if (result === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
+        return send(response, 200, { taskId, result })
+      }
       const match = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/heartbeat)?$/)
       if (match !== null) {
         requireRegistryToken(request, registryToken)
@@ -89,10 +109,12 @@ export function createRegistryServer({
       send(response, status, { error: { code: error.code ?? 'INTERNAL', message: error.message } })
     }
   })
+  const results = new Map()
+  const hub = attachStream(server, { store, results })
   const sweeper = setInterval(() => store.sweep(), 10_000)
   sweeper.unref?.()
   server.on('close', () => clearInterval(sweeper))
-  return { server, store }
+  return { server, store, hub, results }
 }
 
 function send(response, status, body, headers = {}) {
