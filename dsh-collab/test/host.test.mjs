@@ -151,7 +151,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(sandboxPolicy.resolve({ session: a.session }).workspaceRoot, workdirA)
     assert.equal(sandboxPolicy.resolve({ session: plain.session }).workspaceRoot, workspace)
 
-    assert.equal(harness.tools.length, 63)
+    assert.equal(harness.tools.length, 66)
     assert.ok(harness.tools.some(entry => entry.definition.name === 'collab_data_history'))
     const doctor = harness.tools.find(entry => entry.definition.name === 'collab_doctor')
     assert.ok(doctor)

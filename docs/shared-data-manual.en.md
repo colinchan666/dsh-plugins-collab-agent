@@ -402,6 +402,16 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `archiveRetention` keeps only the most recent N archived majors; older archives
   are removed and their rounds are marked `pruned`.
 
+### 4.11 Consumer manifest and cross-supervisor sharing
+
+- `collab_data_manifest` returns the version path, sizes, and sha256 hashes for
+  downstream consumers;
+- omitting `version` uses `currentVersion`, and `audit/` is excluded;
+- `collab_data_share` grants read-only access to `currentVersion` to another
+  supervisor's offered workers;
+- sharing is read-only: no writes, and no access to `audit/` / `archive/`;
+- `collab_data_unshare` revokes it.
+
 ## 5. Tool Reference
 
 | Tool | Caller | Parameters | Returns |
@@ -425,6 +435,9 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_restore` | supervisor | `datasetName` | `{ dataset }` |
 | `collab_data_compare` | readable session | `datasetName`, `fromVersion`, `toVersion` | `{ added, removed, changed }` |
 | `collab_data_rollback` | writer | `datasetName`, `fromVersion` | `{ version, from }` |
+| `collab_data_manifest` | readable session | `datasetName`, `version?` | `{ datasetName, version, path, files }` |
+| `collab_data_share` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
+| `collab_data_unshare` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
 
 `collab_data_path` resolution rules:
 

@@ -239,7 +239,7 @@ export class DataStore {
       fs.writeFileSync(path.join(dir, 'dataset-spec.md'), `# Dataset Spec: ${datasetName}\n\n## 用途与应用范围\n\n## 数据来源\n\n## 字段定义\n\n## 时点语义\n\n## 数据鲜度\n\n## 覆盖范围与局限性\n`, { mode: 0o644 })
       const metadata = {
         version: SCHEMA_VERSION, datasetName, displayName: String(displayName ?? datasetName), description,
-        owner, status: 'draft', fresh_date: freshDate, currentVersion: null, activeRound: null,
+        owner, status: 'draft', fresh_date: freshDate, currentVersion: null, activeRound: null, sharedWith: [],
         createdAt: Date.now(), updatedAt: Date.now(), versions: [],
       }
       writeJson(this.metadataPath(datasetName), metadata)
@@ -326,6 +326,51 @@ export class DataStore {
       return { fromVersion, toVersion, comparable: false, note: 'dataset-catalog.json missing or not JSON' }
     }
     return { fromVersion, toVersion, comparable: true, ...diffJson(from, to) }
+  }
+
+  manifest(name, version) {
+    const metadata = this.read(name)
+    if (metadata === undefined) throw new Error(`unknown dataset: ${name}`)
+    const id = version ?? metadata.currentVersion
+    if (id === null || id === undefined) return { datasetName: name, version: null, path: null, files: [] }
+    const item = metadata.versions.find(entry => entry.id === id)
+    if (item === undefined) throw new Error(`unknown dataset version: ${id}`)
+    const dir = this.entryPath(name, metadata, id)
+    if (typeof dir !== 'string' || !fs.existsSync(dir)) throw new Error(`dataset version is not available: ${id}`)
+    const files = []
+    const maxFiles = 100
+    const maxBytes = 16 * 1024 * 1024
+    const walk = (current, prefix) => {
+      let entries
+      try { entries = fs.readdirSync(current, { withFileTypes: true }) } catch { return }
+      for (const entry of entries) {
+        if (entry.name === 'audit') continue
+        const full = path.join(current, entry.name)
+        const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+        if (entry.isDirectory()) { walk(full, rel); continue }
+        if (!entry.isFile() || files.length >= maxFiles) continue
+        const size = fs.statSync(full).size
+        if (size > maxBytes) { files.push({ path: rel, size, sha256: null, oversized: true }); continue }
+        files.push({ path: rel, size, sha256: crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex') })
+      }
+    }
+    walk(dir, '')
+    files.sort((left, right) => left.path.localeCompare(right.path))
+    return { datasetName: name, version: id, path: dir, files }
+  }
+
+  share(name, supervisorId) {
+    return this.update(name, metadata => {
+      const shared = Array.isArray(metadata.sharedWith) ? metadata.sharedWith : []
+      metadata.sharedWith = shared.includes(supervisorId) ? shared : [...shared, supervisorId]
+    })
+  }
+
+  unshare(name, supervisorId) {
+    return this.update(name, metadata => {
+      const shared = Array.isArray(metadata.sharedWith) ? metadata.sharedWith : []
+      metadata.sharedWith = shared.filter(id => id !== supervisorId)
+    })
   }
 
   rollback(supervisor, name, sessionId, fromVersion) {

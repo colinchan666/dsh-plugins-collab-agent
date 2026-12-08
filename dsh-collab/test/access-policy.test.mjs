@@ -44,6 +44,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
         owner: 'session-owner',
         currentVersion: 'v1',
         activeRound: 'v1.2',
+        sharedWith: ['session-other-supervisor'],
         versions: [
           { id: 'v1', kind: 'major', major: 'v1', status: 'published' },
           { id: 'v1.1', kind: 'round', major: 'v1', round: 1, status: 'draft' },
@@ -53,7 +54,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
       supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
     }
     const policy = (sessionId) => createAccessPolicy({
-      sharedRoot, dataStore, relationships: { listForWorker: id => id === 'session-reader' ? [{ supervisor: 'session-owner', offer: true }] : [] }, sessionId, selfWorkdir: root, layoutWorkdir: root,
+      sharedRoot, dataStore, relationships: { listForWorker: id => id === 'session-reader' ? [{ supervisor: 'session-owner', offer: true }] : (id === 'session-shared-reader' ? [{ supervisor: 'session-other-supervisor', offer: true }] : []) }, sessionId, selfWorkdir: root, layoutWorkdir: root,
       tasks: { task: () => undefined, listForWorker: () => [] },
       requests: { listForRequester: () => [] },
       isSupervisorSession: () => false, isManagedWorker: () => false,
@@ -93,6 +94,11 @@ test('the access policy scopes writer content, auditor audit files and archive r
     assert.equal(policy('session-reader').dataAccessFor(archive, false), false)
     assert.equal(policy('session-reader').dataAccessFor(metadata, false), false)
     assert.equal(policy('session-reader').dataAccessFor(v1, true), false)
+    // shared supervisor worker reads the current major only
+    assert.equal(policy('session-shared-reader').dataAccessFor(v1, false), true)
+    assert.equal(policy('session-shared-reader').dataAccessFor(pending, false), false)
+    assert.equal(policy('session-shared-reader').dataAccessFor(archive, false), false)
+    assert.equal(policy('session-shared-reader').dataAccessFor(v1, true), false)
     // non-offer session cannot read
     assert.equal(policy('session-any').dataAccessFor(v1, false), false)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }

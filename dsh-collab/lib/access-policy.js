@@ -82,7 +82,11 @@ export function createAccessPolicy({
     if (isWriter || isAuditor) return true
     if (inAudit) return false
     if (versionId !== dataset.currentVersion) return false
-    return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
+    const offered = relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
+    if (offered) return true
+    const sharedWith = Array.isArray(dataset.sharedWith) ? dataset.sharedWith : []
+    return sharedWith.length > 0
+      && relationships?.listForWorker?.(sessionId)?.some(item => item.offer === true && sharedWith.includes(item.supervisor)) === true
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false

@@ -1298,9 +1298,13 @@ export function apply(ctx, config = {}) {
     execute: (args, exec) => JSON.stringify({ conflict: conflicts.resolve(String(args.conflictId), args.decision, exec.agent.id, args.note) }),
   })
 
+  const sharedWithOf = metadata => Array.isArray(metadata?.sharedWith) ? metadata.sharedWith : []
+  const isSharedReader = (metadata, sessionId) => sharedWithOf(metadata).some(supervisor => relationships.get(supervisor, sessionId)?.offer === true)
   const visibleDatasets = (sessionId) => {
     if (isSupervisorSession(sessionId)) return dataStore.listOwned(sessionId)
-    return dataStore.list().filter(dataset => dataset.owner === sessionId || relationships.get(dataset.owner, sessionId)?.offer === true)
+    return dataStore.list().filter(dataset => dataset.owner === sessionId
+      || relationships.get(dataset.owner, sessionId)?.offer === true
+      || isSharedReader(dataset, sessionId))
   }
 
   const auditorIdsOf = (config) => Array.isArray(config?.auditorSessionIds)
@@ -1349,14 +1353,15 @@ export function apply(ctx, config = {}) {
       const isWriter = config.writerSessionId === exec.agent.id
       const isAuditor = auditorIdsOf(config).includes(exec.agent.id)
       const offered = relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      const shared = isSharedReader(metadata, exec.agent.id)
       let dir
       if (version !== undefined) {
-        if (!isOwner && !isWriter && !isAuditor && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
+        if (!isOwner && !isWriter && !isAuditor && !shared && version !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
         if (!metadata.versions.some(item => item.id === version)) throw new Error('unknown dataset version')
         dir = dataStore.resolveVersionPath(datasetName, version)
       } else if (isOwner || isWriter || isAuditor) {
         dir = dataStore.pendingPath(datasetName) ?? dataStore.currentPath(datasetName)
-      } else if (offered) {
+      } else if (offered || shared) {
         dir = dataStore.currentPath(datasetName)
       } else {
         throw new Error('dataset is not readable by this session')
@@ -1428,6 +1433,7 @@ export function apply(ctx, config = {}) {
         || config.writerSessionId === exec.agent.id
         || auditorIdsOf(config).includes(exec.agent.id)
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+        || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
       return JSON.stringify({ datasetName, ...dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) })
     },
@@ -1443,6 +1449,53 @@ export function apply(ctx, config = {}) {
       if (metadata === undefined) throw new Error('unknown dataset')
       const result = dataStore.rollback(metadata.owner, datasetName, exec.agent.id, String(args?.fromVersion))
       return JSON.stringify({ datasetName, ...result })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_manifest',
+    description: 'Return a dataset version with its files and sha256 hashes for downstream consumption.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const privileged = metadata.owner === exec.agent.id
+        || config.writerSessionId === exec.agent.id
+        || auditorIdsOf(config).includes(exec.agent.id)
+      const offered = relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      const shared = isSharedReader(metadata, exec.agent.id)
+      if (!privileged && !offered && !shared) throw new Error('dataset is not readable by this session')
+      const requested = typeof args?.version === 'string' ? args.version : metadata.currentVersion
+      if (!privileged && requested !== metadata.currentVersion) throw new Error('dataset version is not readable by this session')
+      const manifest = dataStore.manifest(datasetName, typeof args?.version === 'string' ? args.version : undefined)
+      if (manifest.path !== null) bindDeliverySandbox(exec.agent.id, manifest.path, false)
+      return JSON.stringify(manifest)
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_share',
+    description: 'Grant read-only access to the current version of a dataset to another supervisor workforce.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, supervisorId: { type: 'string' } }, required: ['datasetName', 'supervisorId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.share(datasetName, String(args?.supervisorId ?? '')) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_unshare',
+    description: 'Revoke read-only access to a dataset from another supervisor workforce.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, supervisorId: { type: 'string' } }, required: ['datasetName', 'supervisorId'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.unshare(datasetName, String(args?.supervisorId ?? '')) })
     },
   })
   ctx.tools.register({
@@ -1580,6 +1633,7 @@ export function apply(ctx, config = {}) {
         || config.writerSessionId === exec.agent.id
         || auditorIdsOf(config).includes(exec.agent.id)
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+        || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
       const major = typeof args?.major === 'string' ? args.major : undefined
       return JSON.stringify({
@@ -1605,6 +1659,7 @@ export function apply(ctx, config = {}) {
         || config.writerSessionId === exec.agent.id
         || auditorIdsOf(config).includes(exec.agent.id)
         || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+        || isSharedReader(metadata, exec.agent.id)
       if (!visible) throw new Error('dataset is not readable by this session')
       const round = metadata.versions.find(item => item.kind === 'round' && item.id === String(args?.version))
       if (round === undefined) throw new Error('unknown dataset version')

@@ -383,6 +383,14 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `collab_data_rollback`：以旧版本为基线开新轮次并提交（有 auditor 时进入待审）。
 - `archiveRetention` 配置保留最近 N 个 major 的归档；更早的归档会被删除，对应轮次标记 `pruned`。
 
+### 4.11 消费方清单与跨 supervisor 共享
+
+- `collab_data_manifest` 返回版本路径、文件大小与 sha256，便于下游消费；
+- 省略 `version` 时使用 `currentVersion`，并排除 `audit/`；
+- `collab_data_share` 把 `currentVersion` 只读共享给其他 supervisor 的 worker；
+- 共享只读：不能写，也不能读 `audit/` / `archive/`；
+- `collab_data_unshare` 撤销共享。
+
 ## 5. 工具参考
 
 | 工具 | 调用方 | 参数 | 返回 |
@@ -406,6 +414,9 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_restore` | supervisor | `datasetName` | `{ dataset }` |
 | `collab_data_compare` | 可读会话 | `datasetName`, `fromVersion`, `toVersion` | `{ added, removed, changed }` |
 | `collab_data_rollback` | writer | `datasetName`, `fromVersion` | `{ version, from }` |
+| `collab_data_manifest` | 可读会话 | `datasetName`, `version?` | `{ datasetName, version, path, files }` |
+| `collab_data_share` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
+| `collab_data_unshare` | supervisor | `datasetName`, `supervisorId` | `{ dataset }` |
 
 `collab_data_path` 的解析规则：
 

@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.0.24
+
+### Consumer manifest and cross-supervisor sharing
+
+- New `collab_data_manifest` returns a dataset version's path, files, sizes,
+  and sha256 hashes (excluding `audit/`, with oversized files flagged and a
+  read-only sandbox binding).
+- New `collab_data_share` / `collab_data_unshare` grant read-only access to a
+  dataset's current version to another supervisor's offered workers.
+- Shared readers can only read the current version; writes and `audit/` /
+  `archive/` stay private.
+
 ## 0.0.23
 
 ### Reliability

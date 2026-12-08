@@ -528,3 +528,41 @@ test('archiveRetention prunes older major archives', () => {
     assert.ok(fs.existsSync(path.join(root, 'data', 'ret-panel', 'archive', 'v2')))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('manifest lists files with hashes and excludes audit', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'm-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const draft = store.beginWrite('session-sup', 'm-panel', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), JSON.stringify({ rows: 1 }))
+    fs.writeFileSync(path.join(draft, 'panel.csv'), 'a,b\n1,2\n')
+    fs.mkdirSync(path.join(draft, 'audit', 'session-aud'), { recursive: true })
+    fs.writeFileSync(path.join(draft, 'audit', 'session-aud', 'report.md'), 'secret')
+    store.submitWrite('session-sup', 'm-panel', 'session-writer')
+    const manifest = store.manifest('m-panel')
+    assert.equal(manifest.version, 'v1')
+    const paths = manifest.files.map(file => file.path)
+    assert.ok(paths.includes('dataset-catalog.json'))
+    assert.ok(paths.includes('panel.csv'))
+    assert.ok(!paths.some(name => name === 'audit' || name.startsWith('audit/')))
+    const catalog = manifest.files.find(file => file.path === 'dataset-catalog.json')
+    assert.equal(catalog.sha256.length, 64)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('share and unshare update sharedWith', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 's-panel', owner: 'session-sup' })
+    store.share('s-panel', 'session-other')
+    assert.deepEqual(store.read('s-panel').sharedWith, ['session-other'])
+    store.share('s-panel', 'session-other')
+    assert.deepEqual(store.read('s-panel').sharedWith, ['session-other'])
+    store.unshare('s-panel', 'session-other')
+    assert.deepEqual(store.read('s-panel').sharedWith, [])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
