@@ -1,0 +1,378 @@
+# 远程协同：组织级注册中心与远程数据共享（方案调研）
+
+> 状态：探索性设计，未实现。目标是为后续版本提供可落地的架构选择与分阶段计划。
+
+## 1. 背景与目标
+
+当前 `@xmodelin/dsh-collab-sessions` 的协作能力完全在**单机本地**：
+
+- 注册中心是 `<collabDir>/registry.json`，只记录本机会话；
+- 关系（offer/授权）、任务、请求都落本机文件；
+- 共享数据在 `<sharedRoot>/data/`，靠本地文件锁与目录权限；
+- 调度只发生在同一台机器上的 supervisor 与 worker 之间。
+
+目标：
+
+1. **组织级远程注册中心**：以组织（org）为单位，用户把自己的 agent 协同会话注册到远程注册中心，暴露能力；supervisor 会话可以发现并调度这些会话。
+2. **组织级远程数据共享**：以组织为边界，把共享数据集放到 OSS / 网盘 / GitHub / GitLab 等外部存储，保持现有 major/round、审计、manifest、权限语义。
+
+非目标（本阶段不做）：
+
+- 跨组织联邦与计费；
+- 替代 DSH core 的 agent 运行时；
+- 把 LLM 推理集中到服务端。
+
+## 2. 现状与约束
+
+### 2.1 本地模型
+
+| 能力 | 当前实现 | 远程化的关键差异 |
+|---|---|---|
+| 会话注册 | `registry.json`，sessionId/preset/workdir/updatedAt | 会话是短生命周期、可能在 NAT 后 |
+| 关系 | supervisor↔worker offer、grants | 需要跨主机身份与同意（consent） |
+| 调度 | 任务/请求直接写文件、唤醒同机会话 | 需要消息路由、离线队列、幂等 |
+| 数据 | 本地 `DataStore`，文件锁 | 无共享文件系统，需要对象存储与 CAS |
+| 权限 | 本机 guard + sandbox | 需要服务端 ACL + 签名 URL/令牌 |
+| 审计 | 本地 `audit/` + sha256 | 证据需远端不可篡改、可复核 |
+
+### 2.2 约束
+
+- **会话短暂**：agent 会话可能随时关闭，注册信息必须有 lease/TTL。
+- **NAT/防火墙**：用户机器通常不可入站，注册中心应支持**反向通道**。
+- **数据重力**：大数据集不适合频繁跨网搬运，需要就近缓存与按需拉取。
+- **提示注入**：注册中心返回的元数据会进入 agent 上下文，必须结构化、可校验、不可执行。
+- **凭据安全**：用户机器上的 token 只能最小权限、短时效。
+
+## 3. 总体架构
+
+控制面与数据面分离：
+
+```text
+┌──────────────┐    OIDC/JWT     ┌──────────────────────────┐
+│ DSH Session  │ ──────────────▶ │  Org Registry Service     │
+│ (agent host) │                 │  - sessions / offers      │
+│              │ ◀── reverse WS ─│  - tasks / events         │
+└──────┬───────┘                 │  - ACL / audit            │
+       │                         └──────────┬───────────────┘
+       │ presigned PUT/GET                  │
+       ▼                                    ▼
+┌──────────────────────────────────────────────────────────┐
+│ Data Plane: Object Storage (S3/OSS) / WebDAV / Git        │
+│   blobs by sha256, manifests, immutable rounds            │
+└──────────────────────────────────────────────────────────┘
+```
+
+组件：
+
+- **Registry Service**：会话注册、能力发现、offer/授权、任务编排、事件审计。
+- **Presence/Event Bus**：Redis/NATS，负责在线状态、反向通道推送、任务事件。
+- **Data Gateway**：数据 API + 预签名 URL，屏蔽后端存储差异。
+- **DSH Plugin Adapter**：把现有工具映射到远程 API；本地模式保持默认。
+- **Connector（可选）**：企业内网到注册中心的出站代理。
+
+连接模式：
+
+1. **直连**：会话公网可达（少见），注册中心直接回调。
+2. **反向通道（推荐）**：会话主动建立 WSS/gRPC 流，注册中心通过流下发任务。
+3. **存储转发**：离线时任务入队，会话重连后拉取（at-least-once + 幂等键）。
+
+## 4. 远程注册中心
+
+### 4.1 身份与租户
+
+- **组织**：`orgId`，绑定企业 IdP（OIDC/SAML）。
+- **用户**：`userId`，来自 IdP。
+- **Agent**：`agentId`，用户创建的 agent 身份（可有多台设备/多个会话）。
+- **会话**：`sessionId`，一次运行实例；注册时绑定 `agentId` 与短期 token。
+
+令牌：
+
+- 用户登录 → OIDC access token（短时）；
+- 会话注册 → registry 签发 **session token**（绑定 org/session/能力，TTL = lease）；
+- 服务间 → mTLS 或 service token。
+
+### 4.2 注册与能力模型
+
+注册请求：
+
+```json
+{
+  "orgId": "org-quant",
+  "agentId": "agent-7f3c",
+  "sessionId": "session-...",
+  "preset": "collab",
+  "labels": { "team": "quant", "region": "cn-sh" },
+  "capabilities": [
+    { "name": "data.produce", "version": "1", "meta": { "datasetPrefix": "quant-" } },
+    { "name": "tool.python", "version": "1" }
+  ],
+  "transport": { "mode": "reverse-ws", "endpoint": "wss://registry.example.com/v1/stream" },
+  "leaseSeconds": 60
+}
+```
+
+- 心跳续约；过期自动下线。
+- 能力是**声明式**的：名称 + 版本 + 元数据；服务端只做匹配，不执行。
+- 能力元数据必须有 JSON Schema，避免自由文本进入 prompt。
+
+### 4.3 发现与调度
+
+- `discover`：按 `orgId + capability + labels + online` 查询候选会话。
+- supervisor 创建任务：
+
+```json
+{
+  "target": { "selector": { "capability": "data.produce", "labels": { "team": "quant" } } },
+  "task": { "kind": "data.round", "datasetId": "quant-sales", "deadline": "..." },
+  "idempotencyKey": "..."
+}
+```
+
+- 注册中心匹配 → 通过反向流下发 `task.assign` → 会话 `accept/reject` → 执行 → 结果 manifest 回传。
+- 离线：任务入队，TTL 内重连可领取；重复投递由 `idempotencyKey` 去重。
+- 取消/超时：服务端事件 + 会话侧检查点。
+
+### 4.4 授权与信任
+
+- **offer/consent**：worker 的所有者必须显式接受 supervisor 的 offer；
+- **grant**：supervisor 与 worker 之间的双向授权（沿用现有语义）；
+- **capability token**：任务级短时令牌，限定动作与数据范围；
+- **组织边界**：默认同 org 可见；跨 org 需要显式信任关系（P3）。
+
+### 4.5 数据模型（草案）
+
+```text
+organizations(org_id, name, idp_issuer, idp_client_id)
+users(org_id, user_id, email, display_name)
+agents(org_id, agent_id, user_id, public_key, created_at)
+sessions(org_id, session_id, agent_id, preset, labels, capabilities,
+         transport, lease_expires_at, status, last_seen_at)
+offers(id, org_id, supervisor_session, worker_session, role, status, created_at)
+tasks(id, org_id, supervisor_session, target_session, payload_ref,
+      status, deadline, idempotency_key, created_at, updated_at)
+events(id, org_id, type, session_id, payload, created_at)  -- append-only
+```
+
+### 4.6 API 草案
+
+```text
+POST   /v1/sessions                     注册（返回 session token）
+POST   /v1/sessions/{id}/heartbeat      续约
+DELETE /v1/sessions/{id}                注销
+GET    /v1/sessions?capability=&label=  发现
+POST   /v1/offers                       发起 offer
+POST   /v1/offers/{id}/accept|reject    同意/拒绝
+POST   /v1/tasks                        创建任务
+GET    /v1/tasks/{id}                   查询
+POST   /v1/tasks/{id}/cancel            取消
+GET    /v1/stream                       WebSocket 反向通道
+GET    /v1/events?since=                审计事件
+```
+
+### 4.7 与现有插件的映射
+
+| 本地概念 | 远程对应 |
+|---|---|
+| `registry.json` | `sessions` 表 + lease |
+| `relationships`（offer/role） | `offers` 表 + consent |
+| `grants` | capability token / grant 表 |
+| `tasks` / `requests` | `tasks` 表 + 反向通道 |
+| `collab_send` 唤醒 | `task.assign` + 会话流 |
+| guard/sandbox | 服务端 ACL + 任务级令牌 |
+
+新增插件配置：
+
+```yaml
+- id: dsh-collab-sessions
+  config:
+    registry:
+      mode: remote            # local | remote
+      url: https://registry.example.com
+      orgId: org-quant
+      auth: oidc              # oidc | token
+    data:
+      mode: remote            # local | remote
+      gatewayUrl: https://data.example.com
+      backend: s3             # s3 | webdav | git
+```
+
+新增工具（或复用现有工具加 `remote` 传输层）：
+
+```text
+collab_registry_register / heartbeat / discover
+collab_registry_offer / accept / task / cancel
+collab_data_remote_manifest / pull / push
+```
+
+### 4.8 失效与一致性
+
+- lease TTL（如 60s），过期即 offline；
+- 同一 sessionId 重复注册 → 旧连接踢下线（fencing token）；
+- 离线任务 TTL + 幂等键；
+- 事件日志用于审计与补偿。
+
+### 4.9 安全威胁
+
+| 威胁 | 对策 |
+|---|---|
+| 冒充会话 | OIDC + session token + mTLS |
+| 重放注册/任务 | nonce + 时间窗 + 幂等键 |
+| 元数据提示注入 | 结构化字段 + 长度/字符限制 + 不进入系统提示 |
+| 任务越权 | capability token 限定动作/数据/时限 |
+| 数据外泄 | 预签名 URL 短时效 + 下载审计 |
+| 恶意 supervisor | 组织策略 + 审计 + 配额 |
+
+## 5. 远程数据共享
+
+### 5.1 目标与边界
+
+- 保持现有数据集语义：`major / round`、审计、`manifest`、sha256、`archiveRetention`；
+- 组织边界内共享；可扩展到跨组织只读；
+- 后端可插拔：S3/OSS、WebDAV/网盘、GitHub/GitLab。
+
+### 5.2 存储抽象
+
+```ts
+interface BlobStore {
+  put(key: string, body: Readable, opts: { sha256?: string; contentType?: string }): Promise<{ etag: string }>
+  get(key: string, range?: { start: number; end: number }): Promise<Readable>
+  head(key: string): Promise<{ size: number; etag: string } | undefined>
+  list(prefix: string): AsyncIterable<{ key: string; size: number }>
+  delete(key: string): Promise<void>
+}
+
+interface MetadataStore {
+  get(dataset: string): Promise<DatasetMeta | undefined>
+  casUpdate(dataset: string, expectedEtag: string | null, mutate: (meta: DatasetMeta) => DatasetMeta): Promise<{ etag: string }>
+}
+```
+
+- **blob 内容寻址**：`blobs/<sha256>`，不可变；
+- **manifest 不可变**：`datasets/<org>/<name>/rounds/<id>/manifest.json`；
+- **元数据指针**：`datasets/<org>/<name>/meta.json`，用 CAS（ETag/If-Match 或 DB 事务）更新。
+
+### 5.3 版本与原子性
+
+1. writer 上传 blob（预签名 PUT，客户端算 sha256）；
+2. 提交轮次：写 manifest（文件列表 + sha256 + size）；
+3. `submit`：CAS 更新 meta 的 round 状态；
+4. `approve`：CAS 更新 `currentVersion`，归档轮次；
+5. 所有更新以 `etag` 做乐观并发，冲突返回 409。
+
+### 5.4 上传/下载流程
+
+- 客户端向 Gateway 申请预签名 URL；
+- 大文件分片（multipart）+ 断点续传；
+- 下载后按 manifest 逐文件校验 sha256；
+- 可选：manifest 由 owner 用 Ed25519 签名，消费方验签。
+
+### 5.5 权限与共享
+
+- 数据集 ACL：`owner`、`writer`、`auditors[]`、`sharedWith[]`、`orgRead`；
+- 共享给其他 supervisor 的 worker：只读 `currentVersion`（与本地语义一致）；
+- 过程数据（轮次、compare、verify）仅 owner/writer/auditor；
+- 预签名 URL 绑定 `dataset + version + 有效期`；
+- 所有下载写审计事件。
+
+### 5.6 审计与完整性
+
+- 审计证据与轮次一起上传，不可变；
+- `collab_data_verify` 在远端重新拉取并校验 sha256；
+- manifest 签名可选；签名公钥在注册中心登记。
+
+### 5.7 一致性、离线与缓存
+
+- 对象存储最终一致；元数据用 DB/CAS 保证线性化；
+- 本地镜像缓存（读穿/写回），离线可读已缓存版本；
+- 上传队列：失败重试、幂等、断点续传；
+- 冲突策略：`409` + 客户端重放（重新读取 meta → 合并 → CAS）。
+
+### 5.8 与本地 `DataStore` 的映射
+
+- 抽出 `DataStore` 接口（当前类方法即接口）；
+- `LocalDataStore`（现状）与 `RemoteDataStore`（HTTP + 预签名）；
+- 工具层无感知切换，配置 `data.mode`。
+
+### 5.9 后端对比
+
+| 后端 | CAS/原子更新 | 大文件 | 成本 | 运维 | 适配建议 |
+|---|---|---|---|---|---|
+| S3 / OSS | 条件写/DB 指针（视实现） | 分片、强 | 低 | 托管 | **首选** |
+| WebDAV / 网盘 | 弱（ETag 视实现） | 一般 | 企业已有 | 中 | P2，需 DB 指针 |
+| GitHub / GitLab | ref CAS（force-with-lease） | LFS/Release 资产 | 低 | 低 | 适合小数据/代码；大数据不推荐 |
+
+## 6. 端到端安全
+
+- 组织 IdP 统一登录；最小权限 token；
+- 传输 mTLS/TLS；
+- 静态加密（KMS）；可选客户端加密（E2E，注册中心只存密文）；
+- 密钥轮换与吊销；
+- 审计：注册、offer、任务、数据访问、发布全部落事件；
+- 供应链：插件签名、依赖锁定。
+
+## 7. 部署形态
+
+1. **自托管**：Registry（Go/Node 单二进制）+ Postgres + Redis/NATS + S3/OSS；Helm/K8s。
+2. **Serverless**：API Gateway + Lambda + DynamoDB + S3（适合小团队）。
+3. **内网/离线**：Registry + NAS/WebDAV；无公网依赖。
+4. **GitOps 注册（可选）**：用 Git 仓库做“注册清单”，PR 审批即注册；简单但非实时，适合低频协作。
+
+## 8. 分阶段落地
+
+### P0 调研（2–3 周）
+
+- OIDC 接入与 session token 原型；
+- 反向通道（WSS）最小 demo；
+- S3/OSS 预签名 + CAS 指针验证；
+- 威胁模型与合规评审。
+
+### P1 MVP（6–8 周）
+
+- 注册/心跳/发现/offer/accept；
+- supervisor 任务下发（反向通道 + 离线队列 + 幂等）；
+- 远程数据：S3/OSS 后端、manifest、上传/下载、ACL；
+- 插件 `registry.mode=remote` 与 `data.mode=remote`；
+- 审计事件与最小管理页。
+
+### P2（4–6 周）
+
+- WebDAV/网盘适配；
+- 本地缓存与离线；
+- manifest 签名；
+- 数据集共享 UI。
+
+### P3
+
+- 跨组织联邦；
+- E2E 加密；
+- HA、配额、SLA、计费。
+
+## 9. 关键决策与开放问题
+
+1. **身份粒度**：per-session token 还是 per-agent key？多设备如何绑定？
+2. **注册中心形态**：自建服务 vs GitOps 清单 vs 复用 Consul/NATS？
+3. **调度语义**：任务（结构化）还是消息（对话）？长任务如何检查点/取消？
+4. **数据重力**：拉取到 agent 主机 vs 在数据旁执行？是否需要“数据侧 executor”？
+5. **跨组织**：信任锚、数据出境、审计归属。
+6. **E2E 加密**：注册中心不可见内容时，如何做去重/配额/病毒扫描？
+7. **成本**：对象存储流量、注册中心托管成本。
+
+## 10. 风险
+
+- 注册中心成为单点与攻击面（需 HA、限流、审计）；
+- 用户机器凭据泄露；
+- 远端元数据注入 prompt（结构化 + 白名单）；
+- 对象存储与元数据不一致（CAS + 补偿任务）；
+- 大文件传输成本与失败重试；
+- 组织策略/合规（数据出境、留存）。
+
+## 11. 建议的最小切入
+
+先做**只读远程数据 + 会话发现**，不做任务下发：
+
+1. 会话注册/心跳/发现；
+2. 数据集发布到 S3/OSS，消费方按 manifest 拉取；
+3. 权限沿用现有 owner/writer/auditor/shared 语义；
+4. 验证通过后再做 supervisor 远程调度。
+
+这样风险最低，也能先解决“跨机器共享数据”的核心诉求。
