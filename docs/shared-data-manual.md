@@ -374,6 +374,14 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 ---
 
+### 4.10 数据集生命周期
+
+- `collab_data_rename`：重命名数据集，保留版本与归档；
+- `collab_data_delete`：软删除到 `data/.deleted/<name>/`，`collab_data_list` 不再显示；
+- `collab_data_restore`：从 `.deleted` 恢复；
+- `collab_data_compare`：比较两个版本的 `dataset-catalog.json`，返回 `added` / `removed` / `changed` 路径；
+- `collab_data_rollback`：以旧版本为基线开新轮次并提交（有 auditor 时进入待审）。
+
 ## 5. 工具参考
 
 | 工具 | 调用方 | 参数 | 返回 |
@@ -392,6 +400,11 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_verify` | supervisor/writer/auditor/offer | `datasetName`, `version` | `{ results }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, 可选 `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
+| `collab_data_rename` | supervisor | `datasetName`, `newName` | `{ dataset }` |
+| `collab_data_delete` | supervisor | `datasetName` | `{ dataset }`（软删除） |
+| `collab_data_restore` | supervisor | `datasetName` | `{ dataset }` |
+| `collab_data_compare` | 可读会话 | `datasetName`, `fromVersion`, `toVersion` | `{ added, removed, changed }` |
+| `collab_data_rollback` | writer | `datasetName`, `fromVersion` | `{ version, from }` |
 
 `collab_data_path` 的解析规则：
 

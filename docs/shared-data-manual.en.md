@@ -390,6 +390,16 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 
 ---
 
+### 4.10 Dataset lifecycle
+
+- `collab_data_rename` renames a dataset while keeping versions and archives;
+- `collab_data_delete` soft-deletes into `data/.deleted/<name>/`; it leaves `collab_data_list`;
+- `collab_data_restore` brings it back from `.deleted`;
+- `collab_data_compare` diffs `dataset-catalog.json` between two versions and
+  returns `added` / `removed` / `changed` paths;
+- `collab_data_rollback` opens a new round from an older version and submits it
+  through the normal audit flow.
+
 ## 5. Tool Reference
 
 | Tool | Caller | Parameters | Returns |
@@ -408,6 +418,11 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 | `collab_data_verify` | supervisor/writer/auditor/offer | `datasetName`, `version` | `{ results }` |
 | `collab_data_history` | supervisor/writer/auditor/offer | `datasetName`, optional `major` | `{ currentVersion, activeRound, rounds }` |
 | `collab_data_deprecate` | supervisor | `datasetName` | `{ dataset }` |
+| `collab_data_rename` | supervisor | `datasetName`, `newName` | `{ dataset }` |
+| `collab_data_delete` | supervisor | `datasetName` | `{ dataset }` (soft delete) |
+| `collab_data_restore` | supervisor | `datasetName` | `{ dataset }` |
+| `collab_data_compare` | readable session | `datasetName`, `fromVersion`, `toVersion` | `{ added, removed, changed }` |
+| `collab_data_rollback` | writer | `datasetName`, `fromVersion` | `{ version, from }` |
 
 `collab_data_path` resolution rules:
 

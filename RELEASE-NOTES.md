@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.0.22
+
+### Dataset lifecycle
+
+- New `collab_data_rename` renames a dataset directory and metadata while
+  keeping its version history and archives.
+- New `collab_data_delete` soft-deletes into `data/.deleted/`; new
+  `collab_data_restore` brings it back.
+- New `collab_data_compare` returns added, removed, and changed paths between
+  two versions of `dataset-catalog.json`.
+- New `collab_data_rollback` opens a round from an older version and submits it
+  through the normal audit flow.
+- The panel Remote exposes `dataRename`, `dataDelete`, `dataDeleted`,
+  `dataRestore`, and `dataCompare`.
+
 ## 0.0.21
 
 ### Multiple auditors

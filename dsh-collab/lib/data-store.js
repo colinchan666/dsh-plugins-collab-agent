@@ -22,6 +22,41 @@ const normalizePrefix = prefix => {
 const majorOfId = id => String(id).split('.')[0]
 const roundOfId = id => Number(String(id).split('.')[1] ?? 0)
 
+function diffJson(left, right, limit = 1000) {
+  const added = []
+  const removed = []
+  const changed = []
+  let budget = limit
+  const walk = (a, b, at) => {
+    if (budget <= 0) return
+    if (Object.is(a, b)) return
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const max = Math.max(a.length, b.length)
+      for (let index = 0; index < max && budget > 0; index += 1) {
+        if (index >= b.length) { removed.push(`${at}[${index}]`); budget -= 1 }
+        else if (index >= a.length) { added.push(`${at}[${index}]`); budget -= 1 }
+        else walk(a[index], b[index], `${at}[${index}]`)
+      }
+      return
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+      for (const key of keys) {
+        if (budget <= 0) return
+        const atKey = at === '' ? key : `${at}.${key}`
+        if (!(key in a)) { added.push(atKey); budget -= 1 }
+        else if (!(key in b)) { removed.push(atKey); budget -= 1 }
+        else walk(a[key], b[key], atKey)
+      }
+      return
+    }
+    changed.push(at)
+    budget -= 1
+  }
+  walk(left, right, '')
+  return { added, removed, changed, truncated: budget <= 0 }
+}
+
 export class DataStore {
   constructor(root) { this.root = path.resolve(root) }
   supervisorDir() { return path.join(this.root, '.supervisors') }
@@ -208,6 +243,117 @@ export class DataStore {
       return metadata
     })
   }
+  rename(name, newName) {
+    const from = normalizeName(name)
+    const to = normalizeName(newName)
+    if (!NAME.test(to) || to.length > NAME_MAX) throw new Error('datasetName must be a lowercase semantic slug')
+    return withFileLock(this.metadataPath(from), () => {
+      const metadata = this.read(from)
+      if (metadata === undefined) throw new Error(`unknown dataset: ${from}`)
+      if (this.read(to) !== undefined || fs.existsSync(this.datasetDir(to))) throw new Error(`dataset already exists: ${to}`)
+      fs.renameSync(this.datasetDir(from), this.datasetDir(to))
+      try { fs.unlinkSync(path.join(this.datasetDir(to), 'data.json.lock')) } catch { /* lock moved or absent */ }
+      metadata.datasetName = to
+      metadata.updatedAt = Date.now()
+      writeJson(this.metadataPath(to), metadata)
+      return metadata
+    })
+  }
+
+  delete(name) {
+    const datasetName = normalizeName(name)
+    return withFileLock(this.metadataPath(datasetName), () => {
+      const metadata = this.read(datasetName)
+      if (metadata === undefined) throw new Error(`unknown dataset: ${datasetName}`)
+      const trashRoot = path.join(this.root, '.deleted')
+      mkdirp(trashRoot, 0o755)
+      const target = path.join(trashRoot, datasetName)
+      if (fs.existsSync(target)) throw new Error(`deleted dataset already exists: ${datasetName}`)
+      fs.renameSync(this.datasetDir(datasetName), target)
+      try { fs.unlinkSync(path.join(target, 'data.json.lock')) } catch { /* lock moved or absent */ }
+      metadata.deletedAt = Date.now()
+      metadata.updatedAt = Date.now()
+      writeJson(path.join(target, 'data.json'), metadata)
+      return metadata
+    })
+  }
+
+  restore(name) {
+    const datasetName = normalizeName(name)
+    const target = path.join(this.root, '.deleted', datasetName)
+    if (!fs.existsSync(target)) throw new Error(`deleted dataset not found: ${datasetName}`)
+    return withFileLock(path.join(target, 'data.json'), () => {
+      if (fs.existsSync(this.datasetDir(datasetName))) throw new Error(`dataset already exists: ${datasetName}`)
+      fs.renameSync(target, this.datasetDir(datasetName))
+      try { fs.unlinkSync(path.join(this.datasetDir(datasetName), 'data.json.lock')) } catch { /* lock moved or absent */ }
+      const metadata = this.read(datasetName)
+      if (metadata !== undefined) {
+        delete metadata.deletedAt
+        metadata.updatedAt = Date.now()
+        writeJson(this.metadataPath(datasetName), metadata)
+      }
+      return metadata
+    })
+  }
+
+  listDeleted() {
+    const root = path.join(this.root, '.deleted')
+    let entries
+    try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return [] }
+    return entries
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(entry => readJson(path.join(root, entry.name, 'data.json')))
+      .filter(Boolean)
+  }
+
+  compare(name, fromVersion, toVersion) {
+    const metadata = this.read(name)
+    if (metadata === undefined) throw new Error(`unknown dataset: ${name}`)
+    const load = id => {
+      const item = metadata.versions.find(version => version.id === id)
+      if (item === undefined) throw new Error(`unknown dataset version: ${id}`)
+      const dir = this.entryPath(metadata.datasetName, metadata, id)
+      const file = path.join(dir, 'dataset-catalog.json')
+      if (!fs.existsSync(file)) return undefined
+      try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return undefined }
+    }
+    const from = load(fromVersion)
+    const to = load(toVersion)
+    if (from === undefined || to === undefined) {
+      return { fromVersion, toVersion, comparable: false, note: 'dataset-catalog.json missing or not JSON' }
+    }
+    return { fromVersion, toVersion, comparable: true, ...diffJson(from, to) }
+  }
+
+  rollback(supervisor, name, sessionId, fromVersion) {
+    const config = this.supervisorConfig(supervisor)
+    if (config.writerSessionId !== sessionId) throw new Error('session is not the designated data writer')
+    const metadata = this.update(name, data => {
+      if (data.owner !== supervisor) throw new Error('dataset is not owned by this supervisor')
+      if (data.versions.some(item => item.kind === 'round' && item.status === 'draft')) throw new Error('a draft round is already open')
+      const base = data.versions.find(item => item.id === fromVersion)
+      if (base === undefined) throw new Error(`unknown dataset version: ${fromVersion}`)
+      const plan = this.nextRoundPlan(data, fromVersion)
+      const dir = this.versionPath(data.datasetName, plan.id)
+      mkdirp(dir, 0o755)
+      const baseDir = this.entryPath(data.datasetName, data, base.id)
+      if (baseDir !== undefined && fs.existsSync(baseDir)) {
+        fs.cpSync(baseDir, dir, { recursive: true, filter: source => !source.split(path.sep).includes('audit') })
+      }
+      data.versions.push({
+        id: plan.id, kind: 'round', major: plan.major, round: plan.round,
+        status: 'draft', createdAt: Date.now(), createdBy: sessionId,
+        submittedAt: null, auditedAt: null, auditedBy: null, audit: null, audits: [],
+        archived: false, archivePath: null, fresh_date: data.fresh_date,
+      })
+      data.activeRound = plan.id
+      data.status = 'draft'
+    })
+    const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
+    this.submitWrite(supervisor, name, sessionId)
+    return { version: draft.id, from: fromVersion }
+  }
+
   update(name, mutate) {
     const datasetName = normalizeName(name)
     return withFileLock(this.metadataPath(datasetName), () => {

@@ -416,3 +416,93 @@ test('verifyRoundEvidence re-checks archived audit artifacts', () => {
     assert.equal(results[0].reason, 'hash-mismatch')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('rename moves the dataset directory and metadata', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'old-panel', owner: 'session-sup' })
+    store.rename('old-panel', 'new-panel')
+    assert.ok(!fs.existsSync(path.join(root, 'data', 'old-panel')))
+    assert.ok(fs.existsSync(path.join(root, 'data', 'new-panel', 'data.json')))
+    assert.equal(store.read('new-panel').datasetName, 'new-panel')
+    assert.equal(store.read('old-panel'), undefined)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('rename refuses an existing target', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'first-panel', owner: 'session-sup' })
+    store.create({ name: 'second-panel', owner: 'session-sup' })
+    assert.throws(() => store.rename('first-panel', 'second-panel'), /already exists/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('delete moves the dataset to .deleted and restore brings it back', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'trash-panel', owner: 'session-sup' })
+    store.delete('trash-panel')
+    assert.equal(store.read('trash-panel'), undefined)
+    assert.ok(fs.existsSync(path.join(root, 'data', '.deleted', 'trash-panel', 'data.json')))
+    assert.deepEqual(store.listDeleted().map(item => item.datasetName), ['trash-panel'])
+    assert.equal(store.list().some(item => item.datasetName === 'trash-panel'), false)
+    store.restore('trash-panel')
+    assert.ok(fs.existsSync(path.join(root, 'data', 'trash-panel', 'data.json')))
+    assert.equal(store.read('trash-panel').datasetName, 'trash-panel')
+    assert.deepEqual(store.listDeleted(), [])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('compare reports added, removed, and changed paths', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'cmp-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const first = store.beginWrite('session-sup', 'cmp-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'dataset-catalog.json'), JSON.stringify({ a: 1, b: 2 }))
+    store.submitWrite('session-sup', 'cmp-panel', 'session-writer')
+    const second = store.beginWrite('session-sup', 'cmp-panel', 'session-writer')
+    fs.writeFileSync(path.join(second, 'dataset-catalog.json'), JSON.stringify({ a: 1, b: 3, c: 4 }))
+    store.submitWrite('session-sup', 'cmp-panel', 'session-writer')
+    const diff = store.compare('cmp-panel', 'v1', 'v2')
+    assert.equal(diff.comparable, true)
+    assert.deepEqual(diff.added, ['c'])
+    assert.deepEqual(diff.changed, ['b'])
+    assert.deepEqual(diff.removed, [])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('rollback opens a new round from an existing version and submits it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'rb-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const first = store.beginWrite('session-sup', 'rb-panel', 'session-writer')
+    fs.writeFileSync(path.join(first, 'dataset-catalog.json'), JSON.stringify({ a: 1 }))
+    store.submitWrite('session-sup', 'rb-panel', 'session-writer')
+    const result = store.rollback('session-sup', 'rb-panel', 'session-writer', 'v1')
+    assert.equal(result.from, 'v1')
+    assert.equal(store.read('rb-panel').currentVersion, 'v2')
+    assert.ok(fs.existsSync(path.join(root, 'data', 'rb-panel', 'versions', 'v2', 'dataset-catalog.json')))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('rollback refuses while a draft is open', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'rb-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.beginWrite('session-sup', 'rb-panel', 'session-writer')
+    assert.throws(() => store.rollback('session-sup', 'rb-panel', 'session-writer', 'v1'), /draft round is already open/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

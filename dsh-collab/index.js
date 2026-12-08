@@ -1362,6 +1362,74 @@ export function apply(ctx, config = {}) {
     },
   })
   ctx.tools.register({
+    name: 'collab_data_rename',
+    description: 'Rename a supervisor-owned shared dataset, keeping its version history.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, newName: { type: 'string' } }, required: ['datasetName', 'newName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.rename(datasetName, String(args?.newName ?? '')) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_delete',
+    description: 'Soft-delete a supervisor-owned shared dataset; it moves to .deleted and can be restored.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.delete(datasetName) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_restore',
+    description: 'Restore a soft-deleted shared dataset from .deleted.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    when: ({ agent }) => isSupervisorSession(agent.id),
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const deleted = dataStore.listDeleted().find(item => item.datasetName === datasetName)
+      if (deleted === undefined || deleted.owner !== exec.agent.id) throw new Error('deleted dataset is not owned by this supervisor')
+      return JSON.stringify({ dataset: dataStore.restore(datasetName) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_compare',
+    description: 'Compare the dataset-catalog.json of two versions and return added, removed, and changed paths.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' }, toVersion: { type: 'string' } }, required: ['datasetName', 'fromVersion', 'toVersion'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const config = dataStore.supervisorConfig(metadata.owner)
+      const visible = metadata.owner === exec.agent.id
+        || config.writerSessionId === exec.agent.id
+        || auditorIdsOf(config).includes(exec.agent.id)
+        || relationships.get(metadata.owner, exec.agent.id)?.offer === true
+      if (!visible) throw new Error('dataset is not readable by this session')
+      return JSON.stringify({ datasetName, ...dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) })
+    },
+  })
+  ctx.tools.register({
+    name: 'collab_data_rollback',
+    description: 'Open a new round from an existing version and submit it through the normal audit flow.',
+    parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName', 'fromVersion'], additionalProperties: false },
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const datasetName = String(args?.datasetName ?? '')
+      const metadata = dataStore.read(datasetName)
+      if (metadata === undefined) throw new Error('unknown dataset')
+      const result = dataStore.rollback(metadata.owner, datasetName, exec.agent.id, String(args?.fromVersion))
+      return JSON.stringify({ datasetName, ...result })
+    },
+  })
+  ctx.tools.register({
     name: 'collab_data_create',
     description: 'Create a supervisor-owned shared dataset.',
     parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
@@ -1633,6 +1701,35 @@ export function apply(ctx, config = {}) {
       if (!supervisor) throw new Error('not a supervisor session')
       if (dataStore.read(String(args?.datasetName))?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
       return { dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') }
+    }
+    if (op === 'dataRename') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.rename(datasetName, String(args?.newName ?? '')) }
+    }
+    if (op === 'dataDelete') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { dataset: dataStore.delete(datasetName) }
+    }
+    if (op === 'dataDeleted') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      return { datasets: dataStore.listDeleted().filter(item => item.owner === sessionId) }
+    }
+    if (op === 'dataRestore') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      const deleted = dataStore.listDeleted().find(item => item.datasetName === datasetName)
+      if (deleted === undefined || deleted.owner !== sessionId) throw new Error('deleted dataset is not owned by this supervisor')
+      return { dataset: dataStore.restore(datasetName) }
+    }
+    if (op === 'dataCompare') {
+      if (!supervisor) throw new Error('not a supervisor session')
+      const datasetName = String(args?.datasetName)
+      if (dataStore.read(datasetName)?.owner !== sessionId) throw new Error('dataset is not owned by this supervisor')
+      return { compare: dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) }
     }
     if (op === 'dataSetWriter' || op === 'dataSetAuditor') {
       if (!supervisor) throw new Error('not a supervisor session')
