@@ -496,3 +496,76 @@ GitOps 仓库（agents / shares）
 ```
 
 先不做实时唤醒，先解决“组织内可发现、可审计地注册”；需要调度时再加 relay。
+
+## 13. 开源实践调研
+
+### 13.1 代表性项目
+
+| 项目 | 定位 | 关键做法 | 可借鉴点 |
+|---|---|---|---|
+| [MCP Registry](https://github.com/modelcontextprotocol/registry) | MCP Server 目录 | `server.json` 描述符；`mcp-publisher` CLI；GitHub OAuth/OIDC、DNS/HTTP 命名空间验证；OSV 恶意扫描；API v0.1 冻结 | 发布 CLI、命名空间所有权、不可变版本、API 版本化 |
+| [agentregistry](https://github.com/agentregistry-dev/agentregistry) | CNCF 生态的统一目录 | agents / MCP servers / skills / prompts / plugins / models；`arctl` CLI + UI；审批与部署到 kagent | 多类制品统一编目、审批工作流、目录到运行时 |
+| [AGNTCY Directory](https://github.com/agntcy/dir) | Linux Foundation 分布式目录 | OASF schema；能力 taxonomy；内容寻址 + DHT；签名/可验证声明；gRPC + SDK | 标准 schema、签名记录、跨组织联邦 |
+| [oo-a2a-registry](https://pypi.org/project/oo-a2a-registry/) | A2A 心跳注册实现 | `.well-known/agent(-card).json`；心跳 `202 + Retry-After`；回抓验证；超时剔除 | well-known 描述符、lease、在线列表、陈旧剔除 |
+| [NANDA](https://dl.acm.org/doi/pdf/10.1145/3774905.3793921) | 研究/规范 | registry / identity / resolution 分层；DNS 风格索引 | 身份、解析、发现分层 |
+| [A2A Agent Card](https://a2a-protocol.org/) | Agent 描述规范 | Agent Card JSON：name/url/version/capabilities/skills/security | 直接复用为能力描述格式 |
+| [DNS-SD for A2A](https://datatracker.ietf.org/doc/draft-zhao-a2a-dns-sd/00/) | 局域网发现 | DNS PTR + Agent Card 拉取 | 内网/离线发现 |
+| [observal](https://pypi.org/project/observal-cli/1.1.1/) | 自托管 coding agent 注册 | YAML 包 + 安装、可观测 | “Docker Hub for agents” 的包模型 |
+
+### 13.2 共性最佳实践
+
+| 实践 | 代表 | 对 DSH 的含义 |
+|---|---|---|
+| 标准描述符 + JSON Schema | A2A Card、OASF、server.json | 不自造能力格式 |
+| 命名空间所有权验证 | MCP Registry | `org/user/agent` 需可证明归属 |
+| 不可变版本 + 内容寻址 | AGNTCY、MCP Registry | 注册记录按 hash 寻址 |
+| 签名/可验证声明 | AGNTCY | 记录 Ed25519 签名，消费方验签 |
+| 心跳 + TTL + 剔除 | A2A registry | presence 必须 lease |
+| catalog / presence 分离 | A2A、NANDA | 持久目录与在线状态分开 |
+| 发布 CLI + 审批 | MCP Registry、agentregistry | CLI/PR + CI 校验 |
+| 能力 taxonomy / 语义搜索 | AGNTCY、agentregistry | 能力分层，便于匹配 |
+| 安全扫描/治理 | MCP Registry（OSV）、agentregistry | 发布前检查 |
+| 分布式/联邦 | AGNTCY DHT、NANDA | 跨组织不用单点目录 |
+
+### 13.3 对 DSH 方案的映射
+
+```text
+Catalog（持久）:    org / agent / capability / ACL / 数据共享清单
+                     → PostgreSQL 或 GitOps 清单
+Presence（短期）:   session 心跳 / 在线列表 / 任务通道
+                     → 反向 WSS + lease，参考 A2A registry
+身份:               org IdP（OIDC）+ 命名空间验证（GitHub OIDC / DNS）
+描述:               A2A Agent Card（或 OASF），不自造 schema
+发布:               collab-registry publish CLI + CI 校验 + 审批
+联邦:               P2 再接 OASF / AGNTCY DHT
+```
+
+### 13.4 A2A Agent Card ↔ DSH 字段映射
+
+| DSH 字段 | A2A Agent Card | 说明 |
+|---|---|---|
+| `orgId` | `provider.organization` + 命名空间 | 组织归属 |
+| `agentId` | `name` + `url`（registry key） | A2A 用 `effective_url` 作规范键 |
+| `sessionId` | 不放入 Card | 运行时 presence，走心跳 |
+| `preset` | `extensions.preset` 或 `skills[].tags` | 自定义扩展 |
+| `capabilities[]` | `skills[]`（id/name/tags） | 能力名映射 skill id |
+| `labels` | `skills[].tags` / `extensions` | 便于发现 |
+| `transport.endpoint` | `url` 或 `supportedInterfaces[].url` | A2A v1.0 用 `supportedInterfaces` |
+| `auth` | `securitySchemes` | OAuth2/OIDC |
+| `consent.acceptOffersFrom` | 外部 ACL / grant 表 | Card 不承载授权 |
+| `leaseSeconds` | 不放入 Card | presence 层 |
+| 数据产品 | `skills[]` 或 OASF record 扩展 | 数据集/版本引用 |
+
+### 13.5 推荐落地组合
+
+```text
+MVP:
+  A2A Agent Card 描述符
+  + 心跳注册/剔除（A2A registry 模式）
+  + MCP Registry 式命名空间验证与发布 CLI
+  + PostgreSQL catalog（或 GitOps 清单）
+  + 数据面 S3/OSS
+
+P2:
+  OASF / AGNTCY Directory 做跨组织联邦与语义发现
+```
