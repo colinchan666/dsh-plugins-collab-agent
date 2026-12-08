@@ -158,6 +158,8 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     const doctorOutput = JSON.parse(doctor.definition.execute({}, { agent: a }))
     assert.equal(typeof doctorOutput.registry, 'number')
     assert.equal(typeof doctorOutput.invalidGrants, 'number')
+    assert.equal(typeof doctorOutput.ghosts.blank, 'number')
+    assert.equal(typeof doctorOutput.package.version, 'string')
     for (const name of ['collab_info', 'collab_peers', 'collab_send', 'collab_inbox']) {
       const entry = harness.tools.find(tool => tool.definition.name === name)
       assert.equal(entry.options.when({ agent: a }), true, name)

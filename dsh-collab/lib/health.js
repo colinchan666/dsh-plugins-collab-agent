@@ -1,7 +1,7 @@
 /** Pure read-only collaboration health projection used by collab_doctor. */
 export function collectHealth({
   sessionId, registryEntries, relationships, grants, tasks, requests, auditEntries, isSupervisor,
-  sessions = [], selfSession = undefined, now = Date.now(),
+  sessions = [], selfSession = undefined, now = Date.now(), mount = undefined, packageInfo = undefined,
 }) {
   const presetOf = id => registryEntries.find(entry => entry.sessionId === id)?.preset
   const invalidRelationships = relationships.filter(relationship => (
@@ -25,6 +25,8 @@ export function collectHealth({
     .map(session => session.sessionId)
   return {
     sessionId,
+    ...(mount === undefined ? {} : { mount }),
+    ...(packageInfo === undefined ? {} : { package: packageInfo }),
     preset: selfSession === undefined ? null : {
       sessionId: selfSession.sessionId,
       preset: selfSession.preset ?? null,

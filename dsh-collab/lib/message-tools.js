@@ -6,7 +6,7 @@ export function createMessageTools({
   requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
   collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
   inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-  collabAdmin, isSupervisorSession, sessionDirectory,
+  collabAdmin, isSupervisorSession, sessionDirectory, agentPresets, packageInfo,
 }) {
   return [
     {
@@ -26,6 +26,15 @@ export function createMessageTools({
       isConcurrencySafe: () => true,
       execute: (_args, exec) => {
         const self = requireSelf(exec)
+        let mount
+        try {
+          if (exec.agent.ctx !== undefined && agentPresets !== undefined) {
+            const [composition] = agentPresets.inspectCompositions(exec.agent.ctx)
+            if (composition !== undefined) {
+              mount = { id: composition.id, modules: composition.modules.length, leakedServices: composition.leakedServices.length }
+            }
+          }
+        } catch { /* best effort */ }
         return JSON.stringify(collectHealth({
           sessionId: self.sessionId,
           registryEntries: registry.list(),
@@ -37,6 +46,8 @@ export function createMessageTools({
           isSupervisor: isSupervisorSession(self.sessionId),
           sessions: sessionDirectory?.list?.() ?? [],
           selfSession: sessionDirectory?.get?.(self.sessionId),
+          mount,
+          packageInfo,
         }))
       },
     },

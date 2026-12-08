@@ -10,6 +10,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { AuthorizationStore, authorizationPathFor } from './lib/auth.js'
 import { NoticeStore } from './lib/notices.js'
@@ -46,6 +47,16 @@ import { taskDetail, taskLine } from './lib/task-views.js'
 export const name = 'dsh-collab-sessions'
 
 /** Services required for session discovery, tools, prompts, and the working directory. */
+const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url))
+const PACKAGE_INFO = (() => {
+  const manifest = readJson(path.join(PACKAGE_DIR, 'package.json')) ?? {}
+  return {
+    name: typeof manifest.name === 'string' ? manifest.name : '@xmodelin/dsh-collab-sessions',
+    version: typeof manifest.version === 'string' ? manifest.version : '0.0.0',
+    dir: PACKAGE_DIR,
+  }
+})()
+
 export const inject = ['tools', 'agents', 'systemPrompt', 'workingDirectory', 'commands', 'sessionQuery', 'agentPresets']
 
 const MAX_MESSAGE_BYTES = 64 * 1024
@@ -1039,7 +1050,7 @@ export function apply(ctx, config = {}) {
     requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
     collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
     inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-    collabAdmin, isSupervisorSession, sessionDirectory,
+    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO,
   })
 
   const requestTools = createRequestTools({

@@ -54,3 +54,14 @@ test('the health projection reports blank and stale blank sessions', () => {
   assert.equal(health.preset.preset, 'collab')
   assert.equal(health.preset.metadataReady, true)
 })
+
+test('the health projection includes preset mount and package info', () => {
+  const health = collectHealth({
+    sessionId: 'session-a',
+    registryEntries: [], relationships: [], grants: [], tasks: [], requests: [], auditEntries: 0, isSupervisor: false,
+    mount: { id: 'collab', modules: 12, leakedServices: 0 },
+    packageInfo: { name: '@xmodelin/dsh-collab-sessions', version: '0.0.23', dir: '/tmp/pkg' },
+  })
+  assert.equal(health.mount.modules, 12)
+  assert.equal(health.package.version, '0.0.23')
+})
