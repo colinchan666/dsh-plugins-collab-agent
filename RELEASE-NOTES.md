@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.0.0
+
+### Hardening
+
+- `collab_doctor` adds a `data` summary (datasets, rounds, archived, pruned,
+  quality-gated, bytes) and a `runtime` block (platform, Node version).
+- Quality gates support `maxBytes` for catalog size.
+- Windows per-session sandbox and creation-source tokens remain core-dependent;
+  the collaboration guard applies on every platform and `collab_doctor` reports
+  the runtime.
+
 ## 0.0.24
 
 ### Consumer manifest and cross-supervisor sharing

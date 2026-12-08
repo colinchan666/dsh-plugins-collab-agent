@@ -399,6 +399,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `requiredFields`：每行必须包含的字段；
 - `minRows`：数组最小行数；
 - `maxFreshDays`：`fresh_date` 距今天数上限。
+- `maxBytes`：`dataset-catalog.json` 大小上限。
 
 submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保留。
 `collab_data_validate` 可在不提交的情况下检查当前或指定版本。

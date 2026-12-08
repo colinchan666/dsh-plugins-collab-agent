@@ -421,6 +421,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - `requiredFields`: fields every row must contain;
 - `minRows`: minimum array length;
 - `maxFreshDays`: maximum age of `fresh_date`.
+- `maxBytes`: maximum size of `dataset-catalog.json`.
 
 Gates run on submit and fail with `dataset quality check failed: ...`, leaving
 the draft open. `collab_data_validate` checks a version without submitting.

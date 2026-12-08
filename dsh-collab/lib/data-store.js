@@ -362,7 +362,23 @@ export class DataStore {
     return { fromVersion, toVersion, comparable: true, ...diffJson(from, to) }
   }
 
-  validateQuality(metadata, catalog) {
+  datasetSize(name) {
+    let total = 0
+    const walk = current => {
+      let entries
+      try { entries = fs.readdirSync(current, { withFileTypes: true }) } catch { return }
+      for (const entry of entries) {
+        if (entry.name === '.deleted') continue
+        const full = path.join(current, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (entry.isFile()) { try { total += fs.statSync(full).size } catch { /* ignore */ } }
+      }
+    }
+    walk(this.datasetDir(name))
+    return total
+  }
+
+  validateQuality(metadata, catalog, bytes = 0) {
     const quality = metadata.quality
     if (quality === undefined || quality === null) return []
     const errors = []
@@ -377,6 +393,9 @@ export class DataStore {
       }
       if (Array.isArray(catalog)) catalog.forEach((row, index) => check(row, `row[${index}]`))
       else check(catalog, 'row')
+    }
+    if (typeof quality.maxBytes === 'number' && bytes > quality.maxBytes) {
+      errors.push(`dataset-catalog.json is ${bytes} bytes, maximum ${quality.maxBytes}`)
     }
     if (typeof quality.maxFreshDays === 'number') {
       const fresh = typeof metadata.fresh_date === 'string' ? Date.parse(metadata.fresh_date) : Number.NaN
@@ -410,6 +429,10 @@ export class DataStore {
         if (!Number.isInteger(quality.maxFreshDays) || quality.maxFreshDays < 0) throw new Error('maxFreshDays must be a non-negative integer')
         next.maxFreshDays = quality.maxFreshDays
       }
+      if (quality.maxBytes !== undefined) {
+        if (!Number.isInteger(quality.maxBytes) || quality.maxBytes < 0) throw new Error('maxBytes must be a non-negative integer')
+        next.maxBytes = quality.maxBytes
+      }
       metadata.quality = next
     })
   }
@@ -425,7 +448,7 @@ export class DataStore {
     if (!fs.existsSync(file)) return { version: id, ok: false, errors: ['dataset-catalog.json is missing'] }
     let catalog
     try { catalog = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return { version: id, ok: false, errors: ['dataset-catalog.json is not valid JSON'] } }
-    const errors = this.validateQuality(metadata, catalog)
+    const errors = this.validateQuality(metadata, catalog, fs.statSync(file).size)
     return { version: id, ok: errors.length === 0, errors }
   }
 
@@ -703,7 +726,9 @@ export class DataStore {
       if (fs.existsSync(catalogPath)) {
         let catalog
         try { catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')) } catch { throw new Error('dataset quality check failed: dataset-catalog.json is not valid JSON') }
-        const errors = this.validateQuality(metadata, catalog)
+        let catalogBytes = 0
+        try { catalogBytes = fs.statSync(catalogPath).size } catch { /* ignore */ }
+        const errors = this.validateQuality(metadata, catalog, catalogBytes)
         if (errors.length > 0) throw new Error(`dataset quality check failed: ${errors.join('; ')}`)
       } else if (metadata.quality !== undefined && metadata.quality !== null) {
         throw new Error('dataset quality check failed: dataset-catalog.json is missing')

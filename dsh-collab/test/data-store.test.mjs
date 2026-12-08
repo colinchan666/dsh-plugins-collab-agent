@@ -620,3 +620,31 @@ test('validateVersion reports gate errors without submitting', () => {
     assert.match(result.errors.join(' '), /missing metric/u)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('maxBytes rejects an oversized catalog', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'q-bytes', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    store.setQuality('q-bytes', { maxBytes: 4 })
+    const draft = store.beginWrite('session-sup', 'q-bytes', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), '{"a":1}')
+    assert.throws(() => store.submitWrite('session-sup', 'q-bytes', 'session-writer'), /maximum 4/u)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('datasetSize sums the dataset files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-data-'))
+  try {
+    const store = new DataStore(path.join(root, 'data'))
+    store.create({ name: 'size-panel', owner: 'session-sup' })
+    store.setPrefix('session-sup', 'test')
+    store.setWriter('session-sup', 'session-writer')
+    const draft = store.beginWrite('session-sup', 'size-panel', 'session-writer')
+    fs.writeFileSync(path.join(draft, 'dataset-catalog.json'), '{"a":1}')
+    store.submitWrite('session-sup', 'size-panel', 'session-writer')
+    assert.ok(store.datasetSize('size-panel') > 0)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

@@ -1050,7 +1050,7 @@ export function apply(ctx, config = {}) {
     requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
     collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
     inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO,
+    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO, dataStore,
   })
 
   const requestTools = createRequestTools({
