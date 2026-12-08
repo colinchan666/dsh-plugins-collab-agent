@@ -1764,5 +1764,20 @@ test('shared readers are scoped to the current version', async () => {
     const panel = admin.panel(supervisorB, 'dataList', {})
     assert.ok(panel.sharedDatasets.some(dataset => dataset.datasetName === 'test-shared'))
     assert.ok(panel.datasets.every(dataset => dataset.datasetName !== 'test-shared'))
+    // Owner-only operations stay denied for the shared supervisor.
+    const owned = /not owned by this supervisor/u
+    assert.throws(() => call('collab_data_rename', b, { datasetName: 'test-shared', newName: 'b-owns' }), owned)
+    assert.throws(() => call('collab_data_delete', b, { datasetName: 'test-shared' }), owned)
+    assert.throws(() => call('collab_data_deprecate', b, { datasetName: 'test-shared' }), owned)
+    assert.throws(() => call('collab_data_share', b, { datasetName: 'test-shared', supervisorId: supervisorB }), owned)
+    assert.throws(() => call('collab_data_unshare', b, { datasetName: 'test-shared', supervisorId: supervisorB }), owned)
+    assert.throws(() => call('collab_data_set_quality', b, { datasetName: 'test-shared', quality: { minRows: 0 } }), owned)
+    assert.throws(() => call('collab_data_audit', b, { datasetName: 'test-shared', version: 'v2', decision: 'approve' }), /not the designated data auditor/u)
+    assert.throws(() => admin.panel(supervisorB, 'dataRename', { datasetName: 'test-shared', newName: 'b-owns' }), owned)
+    assert.throws(() => admin.panel(supervisorB, 'dataDelete', { datasetName: 'test-shared' }), owned)
+    assert.throws(() => admin.panel(supervisorB, 'dataTree', { datasetName: 'test-shared' }), owned)
+    assert.throws(() => admin.panel(supervisorB, 'dataRounds', { datasetName: 'test-shared' }), owned)
+    const afterDenied = call('collab_data_list', b, {}).datasets.find(dataset => dataset.datasetName === 'test-shared')
+    assert.equal(afterDenied.status, 'published')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

@@ -17,6 +17,9 @@
   the dataset's current version.
 - Shared supervisors see shared datasets (current version only) through
   `collab_data_list` and the panel's "Shared with me" section.
+- Shared supervisors are strictly read-only: rename, delete, deprecate, share,
+  set-quality, audit, and panel management operations are rejected server-side,
+  not just hidden in the UI.
 - Windows per-session sandbox and creation-source tokens remain core-dependent;
   the collaboration guard applies on every platform and `collab_doctor` reports
   the runtime.

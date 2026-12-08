@@ -389,6 +389,7 @@ collab_data_path { datasetName: "team-sales", version: "v1.1" }
 - 省略 `version` 时使用 `currentVersion`，并排除 `audit/`；
 - `collab_data_share` 把 `currentVersion` 只读共享给其他 supervisor 的 worker；
 - 被共享的 supervisor 本人也能看到该数据集（只读、仅当前版本），面板显示在“共享给我”；
+- 共享 supervisor 没有管理权限：重命名/删除/归档/共享/设置质量/审计均被服务端拒绝；
 - 共享只读：不能写，也不能读 `audit/` / `archive/`；
 - 过程数据（轮次历史、版本对比、审计证据）仅 owner / writer / auditor 可见；普通 worker 与共享读者只看到当前版本。
 - `collab_data_unshare` 撤销共享。
