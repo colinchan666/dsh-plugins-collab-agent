@@ -248,34 +248,34 @@ silently broaden access.
 
 ## Shared datasets
 
-Supervisors can create versioned shared datasets under:
+Supervisors own versioned shared datasets. The full model — directory layout,
+roles, and the production/audit workflow — is documented in
+[共享数据框架使用手册](https://github.com/colinchan666/dsh-plugins-collab-agent/blob/main/docs/shared-data-manual.md) (中文) and
+[Shared Data Framework Manual](https://github.com/colinchan666/dsh-plugins-collab-agent/blob/main/docs/shared-data-manual.en.md) (English).
+
+In short:
 
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
-  data_spec.md
+  dataset-spec.md
   versions/
-    v1/
-    v2/
+    v1/            # published major (content snapshot)
+    v2.1/          # open audit round
+      audit/<auditorId>/
+  archive/
+    v1/v1.1/       # rounds archived after v1 was published
 ```
 
-`datasetName` is a lowercase semantic slug. `displayName` is the human label.
-Each dataset records `status` (`draft`, `pending_audit`, `published`,
-`deprecated`), `fresh_date`, `currentVersion`, and its versions.
-
-Dataset names share one global namespace across supervisors, so each supervisor
-must configure a **dataset name prefix** before creating datasets or granting
-the data-writer role. The prefix is normalized to end with `-`, must be unique
-across supervisors, and is prepended to every new dataset name
-(`<prefix><name>`), which keeps supervisors from colliding on names such as
-`panel`.
-
-One supervisor configures a single data writer and an optional data auditor in
-`<sharedRoot>/data/.supervisors/<supervisorId>.json`. Every offered worker and
-auditor reads the current version by default; the writer starts and submits new
-versions; the auditor approves or rejects pending versions. The collaboration
-guard enforces this: the writer can only write draft/pending version
-directories, and ordinary offered sessions can only read the current version.
+- `vN` is the published major; `vN.M` is one audit round inside it;
+- a rejected round closes the round, not the dataset; the next write opens
+  `vN.M+1` without bumping the major;
+- approving a round publishes its content as `vN` and archives every round of
+  that major under `archive/vN/`;
+- the writer writes round content while the round is `draft`; the auditor writes
+  only `versions/<round>/audit/<auditorId>/` while the round is `pending_audit`;
+- dataset names share one global namespace: each supervisor sets a unique
+  `dataset name prefix` before creating datasets or granting the writer role.
 
 ## Audit role and audit subtasks
 

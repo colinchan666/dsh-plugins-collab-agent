@@ -32,7 +32,7 @@ button uses. It does not create a new Workspace per session.
 | Task model | A request becomes a task; a supervisor assigns subtasks to workers |
 | Audit role | A session is offered as **worker** or **auditor**; auditors read artifacts read-only and write only their own audit report |
 | Conflicts | Role/prompt conflicts are detected and approved/rejected per supervisor |
-| Shared data | Supervisor-owned versioned datasets: a single writer + optional auditor, `draft → pending_audit → published` |
+| Shared data | Supervisor-owned versioned datasets: major/round versions, a single writer, optional auditors with `all`/`any`/`majority` policy |
 | Delivery | Workers publish under `shared/<taskId>/artifacts`; requester gets an opaque manifest |
 | Boards | **Task list**, **Registration center**, and **Shared data** in the supervisor's right sidebar |
 | Preset visibility | Collab presets are hidden from ordinary New-session menus; DSH core locks preset changes after the first turn |
@@ -192,7 +192,7 @@ enough for Host and client changes.
 4. Open **Collaboration authorization** and authorize a pair.
 5. In **Registration center**, offer a worker (and optionally an auditor) with
    the role menu.
-6. In **Shared data**, choose a data writer and an optional data auditor, then
+6. In **Shared data**, choose a data writer and one or more auditors, then
    create a dataset.
 7. Create and switch Workspaces while a collab session is active; the new
    Workspace blank should keep the collab preset.
@@ -236,14 +236,24 @@ writes instead.
 
 ## Shared data and audit
 
-Supervisors own versioned shared datasets under:
+Supervisors own shared datasets under:
 
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
-  data_spec.md
-  versions/v1/
+  dataset-spec.md
+  versions/
+    v1/                 # published major (content snapshot)
+    v2.1/               # open audit round
+      audit/<auditorId>/  # audit notes and findings
+  archive/
+    v1/v1.1/            # rounds archived after the major was published
 ```
+
+A **major** (`vN`) is the externally published version. A **round** (`vN.M`) is
+one audit cycle inside that major. Worker and auditor can iterate `v1.1`,
+`v1.2`, ... without bumping the major; the round the auditor approves becomes
+`v1`.
 
 Each supervisor configures a dataset **name prefix** (required before creating
 datasets or granting the writer role, and unique across supervisors); every new
@@ -253,18 +263,28 @@ global dataset namespace.
 One supervisor sets a single data **writer** and an optional data **auditor**
 in `<sharedRoot>/data/.supervisors/<supervisorId>.json`.
 
-- the writer starts a `draft` version and submits it;
-- with an auditor: `pending_audit` → `published` (current);
-- without an auditor: `draft` → `published` (current);
-- rejected versions are terminal and never become current;
-- offered workers and auditors read the current version only;
-- the writer writes only its draft/pending version directory.
+- the writer starts a `draft` round and submits it;
+- with an auditor: `pending_audit` → `approved` (published as `vN`) or
+  `rejected` (the round closes, the next write opens `vN.M+1`);
+- without an auditor: `draft` → `approved` (published as `vN`) directly;
+- the auditor writes only `versions/vN.M/audit/<auditorId>/`; the round's
+  content stays writer-only;
+- approving a round copies its content to `versions/vN/` and archives every
+  `vN.1 … vN.M` round under `archive/vN/`, so `versions/` keeps only published
+  majors and the open round;
+- archived rounds and their audit evidence are read-only and never deleted;
+- rejected rounds are round-terminal, not dataset-terminal: the next write is
+  the next round of the same major;
+- offered workers and auditors read the current published major only;
+- the writer writes only the open round's content directory.
 
-The supervisor's **Shared data** page selects the writer/auditor, creates and
-deprecates datasets, and previews `data.json` / `data_spec.md`. Agent tools:
+The supervisor's **Shared data** page shows the current version and active
+round, selects the writer/auditor, creates and deprecates datasets, and
+previews `data.json` / `dataset-spec.md`. Agent tools:
 `collab_data_create`, `collab_data_list`, `collab_data_path`,
 `collab_data_set_writer`, `collab_data_set_auditor`, `collab_data_begin_write`,
-`collab_data_submit`, `collab_data_audit`, `collab_data_deprecate`.
+`collab_data_submit`, `collab_data_audit`, `collab_data_history`,
+`collab_data_deprecate`.
 
 ## Preset behavior
 
@@ -285,6 +305,10 @@ would require a DSH core entry-token API.
 - [`dsh-collab-api/README.md`](dsh-collab-api/README.md) — generated
   authorization Remote workspace and build details.
 - [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — per-release changelog.
+- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — 共享数据框架使用手册
+  (中文)：目录设计、数据角色、数据生产流程。
+- [`docs/shared-data-manual.en.md`](docs/shared-data-manual.en.md) — the same
+  manual in English.
 
 ## Publishing to npm
 

@@ -6,7 +6,7 @@ export function createMessageTools({
   requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
   collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
   inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-  collabAdmin, isSupervisorSession, sessionDirectory,
+  collabAdmin, isSupervisorSession, sessionDirectory, agentPresets, packageInfo, dataStore,
 }) {
   return [
     {
@@ -26,6 +26,27 @@ export function createMessageTools({
       isConcurrencySafe: () => true,
       execute: (_args, exec) => {
         const self = requireSelf(exec)
+        let mount
+        try {
+          if (exec.agent.ctx !== undefined && agentPresets !== undefined) {
+            const [composition] = agentPresets.inspectCompositions(exec.agent.ctx)
+            if (composition !== undefined) {
+              mount = { id: composition.id, modules: composition.modules.length, leakedServices: composition.leakedServices.length }
+            }
+          }
+        } catch { /* best effort */ }
+        const owned = isSupervisorSession(self.sessionId) ? (dataStore?.listOwned?.(self.sessionId) ?? []) : []
+        const data = { datasets: owned.length, rounds: 0, archived: 0, pruned: 0, qualityGated: 0, bytes: 0 }
+        for (const dataset of owned) {
+          for (const version of dataset.versions ?? []) {
+            if (version.kind !== 'round') continue
+            data.rounds += 1
+            if (version.archived === true) data.archived += 1
+            if (version.pruned === true) data.pruned += 1
+          }
+          if (dataset.quality !== undefined && dataset.quality !== null) data.qualityGated += 1
+          if (typeof dataStore?.datasetSize === 'function') data.bytes += dataStore.datasetSize(dataset.datasetName)
+        }
         return JSON.stringify(collectHealth({
           sessionId: self.sessionId,
           registryEntries: registry.list(),
@@ -35,6 +56,12 @@ export function createMessageTools({
           requests: requests.list(),
           auditEntries: collabAdmin.audit(1).length,
           isSupervisor: isSupervisorSession(self.sessionId),
+          sessions: sessionDirectory?.list?.() ?? [],
+          selfSession: sessionDirectory?.get?.(self.sessionId),
+          mount,
+          packageInfo,
+          data,
+          runtime: { platform: process.platform, node: process.version },
         }))
       },
     },

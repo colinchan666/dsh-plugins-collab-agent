@@ -12,6 +12,7 @@
         perSessionSandbox: true
         lockTimeoutMs: 1000
         lockStaleMs: 10000
+        archiveRetention: 0
 
     - id: preset-collab
       name: '@deepseek-ai/dsh-agent-preset'

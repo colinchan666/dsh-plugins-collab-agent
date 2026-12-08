@@ -5,6 +5,7 @@ import { canonicalPath } from './layout.js'
 
 export function createAccessPolicy({
   sharedRoot, dataStore, relationships, sessionId, selfWorkdir, layoutWorkdir, tasks, requests, isSupervisorSession, isManagedWorker,
+  sharedDataPaths = [],
 }) {
   const comparablePath = value => {
     const resolved = path.resolve(value)
@@ -25,6 +26,25 @@ export function createAccessPolicy({
     if (relative[1] === 'audit' && relative.length >= 3) return { taskId, section: 'audit', ownerSessionId: relative[2] }
     return undefined
   }
+  // Configured shared-root directories (the plugin's `sharedDataPaths`). They are
+  // read-only for supervisors, data writers and data auditors of any supervisor;
+  // no collaboration session may write them.
+  const configuredSharedDataPaths = Array.isArray(sharedDataPaths)
+    ? sharedDataPaths.filter(entry => typeof entry === 'string' && entry.length > 0)
+    : []
+  const hasAnyOffer = (id) => relationships?.hasOffer?.(id) === true || relationships?.hasAuditOffer?.(id) === true
+  const sharedDataPathAccessFor = (candidate, write) => {
+    if (write === true) return false
+    if (configuredSharedDataPaths.length === 0) return false
+    if (!isSupervisorSession(sessionId)
+      && isManagedWorker(sessionId) !== true
+      && hasAnyOffer(sessionId) !== true
+      && dataStore?.isWriterOrAuditor?.(sessionId) !== true) return false
+    const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
+    if (!pathInside(resolved, canonicalSharedRoot)) return false
+    const relative = path.relative(canonicalSharedRoot, resolved).split(path.sep).filter(Boolean).join('/')
+    return configuredSharedDataPaths.some(entry => relative === entry || relative.startsWith(`${entry}/`))
+  }
   const dataAccessFor = (candidate, write) => {
     if (dataStore === undefined || typeof candidate !== 'string' || candidate.length === 0) return false
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
@@ -36,19 +56,37 @@ export function createAccessPolicy({
     if (dataset === undefined) return false
     if (dataset.owner === sessionId) return true
     const config = dataStore.supervisorConfig(dataset.owner)
-    const isVersionDir = relative[1] === 'versions' && relative.length >= 3
-    const versionId = isVersionDir ? relative[2] : undefined
-    const version = versionId === undefined ? undefined : dataset.versions?.find(item => item.id === versionId)
-    const isDraftOrPending = version !== undefined && (version.status === 'draft' || version.status === 'pending_audit')
     const isWriter = config.writerSessionId === sessionId
-    const isAuditor = config.auditorSessionId === sessionId
+    const auditorIds = Array.isArray(config.auditorSessionIds)
+      ? config.auditorSessionIds
+      : (typeof config.auditorSessionId === 'string' ? [config.auditorSessionId] : [])
+    const isAuditor = auditorIds.includes(sessionId)
+    const section = relative[1]
+    // Published rounds are cold evidence: every role reads them, none writes them.
+    if (section === 'archive') {
+      if (write === true) return false
+      return isWriter || isAuditor
+    }
+    if (section !== 'versions' || relative.length < 3) return false
+    const versionId = relative[2]
+    const inAudit = relative[3] === 'audit'
+    const version = dataset.versions?.find(item => item.id === versionId)
+    const round = version?.kind === 'round' ? version : undefined
     if (write === true) {
-      if (!isWriter) return false
-      return isVersionDir && isDraftOrPending
+      // The writer owns the round content while it is a draft; the auditor owns
+      // only the round's audit directory while it is pending audit.
+      if (isWriter) return round !== undefined && round.status === 'draft' && !inAudit
+      if (isAuditor) return round !== undefined && round.status === 'pending_audit' && inAudit
+      return false
     }
     if (isWriter || isAuditor) return true
-    if (!isVersionDir || versionId !== dataset.currentVersion) return false
-    return relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
+    if (inAudit) return false
+    if (versionId !== dataset.currentVersion) return false
+    const offered = relationships?.listForWorker?.(sessionId)?.some(item => item.supervisor === dataset.owner && item.offer === true) === true
+    if (offered) return true
+    const sharedWith = Array.isArray(dataset.sharedWith) ? dataset.sharedWith : []
+    return sharedWith.length > 0
+      && relationships?.listForWorker?.(sessionId)?.some(item => item.offer === true && sharedWith.includes(item.supervisor)) === true
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
@@ -89,6 +127,7 @@ export function createAccessPolicy({
       if (!pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) continue
       if (pathInside(lexical, sharedRoot) && !pathInside(resolved, canonicalSharedRoot)) return { path: lexical }
       if (dataAccessFor(candidate, write)) continue
+      if (sharedDataPathAccessFor(candidate, write)) continue
       if (deliveryAccessFor(candidate, write)) continue
       return { path: lexical }
     }

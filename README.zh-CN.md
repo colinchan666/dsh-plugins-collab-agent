@@ -59,7 +59,7 @@ supervisor 拥有带版本的共享数据集：
 ```text
 <sharedRoot>/data/<datasetName>/
   data.json
-  data_spec.md
+  dataset-spec.md
   versions/v1/
 ```
 
@@ -77,7 +77,7 @@ supervisor 拥有带版本的共享数据集：
 - writer 只能写 draft/pending 版本目录。
 
 supervisor 的 **Shared data** 页面用于选择 writer/auditor、创建与废弃数据集，并查看
-`data.json`（格式化）与 `data_spec.md`。Agent 工具：
+`data.json`（格式化）与 `dataset-spec.md`。Agent 工具：
 `collab_data_create`、`collab_data_list`、`collab_data_path`、
 `collab_data_set_writer`、`collab_data_set_auditor`、`collab_data_begin_write`、
 `collab_data_submit`、`collab_data_audit`、`collab_data_deprecate`。
