@@ -26,7 +26,7 @@ export function createRegistryServer({
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus })
-  presence.start()
+  void presence.start()
   const oidcVerifier = oidc === undefined
     ? undefined
     : createOidcVerifier({ ...oidc, fetchImpl: oidc.fetchImpl ?? fetchImpl })

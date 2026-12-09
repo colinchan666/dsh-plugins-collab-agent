@@ -1,59 +1,78 @@
 # P1b 报告：多副本与共享存储
 
-> 结论：多副本路由抽象已实现并验证；PostgreSQL/Redis 的**真实服务未在本机运行**（环境无 Docker），只提供了 schema 与 compose。
+> 结论：多副本路由抽象已实现；PostgreSQL 16 与 Redis 7 已在本机通过 Homebrew 安装（方案 C），
+> 真实读写与发布订阅测试通过。完整 HTTP server 接 PostgreSQL 仍需异步 store 改造。
 
-## 1. 已实现
+## 1. 本地环境
 
-### 1.1 Presence 抽象
+| 项 | 值 |
+|---|---|
+| 系统 | macOS 27.2.1 / arm64 |
+| PostgreSQL | `postgresql@16`（brew services） |
+| Redis | `redis`（brew services） |
+| 数据库 | `collab`，已应用 `spike/registry/schema.sql` |
+| 环境变量 | `COLLAB_PG_URL=postgres://cc@127.0.0.1:5432/collab`、`COLLAB_REDIS_URL=redis://127.0.0.1:6379` |
+
+## 2. 已实现
+
+### 2.1 Presence 抽象
+
+- `src/presence.js`：`LocalBus` + `ReplicaPresence`；
+- `attach` 写 owner，`dispatch` 本地优先、否则按 owner 发布到 bus；
+- `test/multi-replica.test.mjs` 验证两个副本共享 store/bus 时的任务路由。
+
+### 2.2 PostgreSQL Store
+
+`src/postgres-store.js`：
+
+- `register` / `get` / `list` / `heartbeat` / `remove` / `sweep`；
+- 冲突 409、replace 递增 epoch、旧 token 失效；
+- `sweep` 用 `::bigint` 避免 1.8e12 时间戳被推断为 integer。
+
+### 2.3 Redis Bus
+
+`src/redis-bus.js`：
+
+- owner key + TTL（`SET ... EX`）；
+- pub/sub 任务路由；
+- `test/redis.test.mjs` 验证两个 `ReplicaPresence` 通过真实 Redis 路由任务。
+
+### 2.4 测试
 
 ```text
-LocalBus             进程内 owner 表 + 订阅（单机/测试）
-ReplicaPresence      每个副本的本地流 + 跨副本路由
-  attach(session, ws)  → 本地流 + bus.setOwner
-  dispatch(session)    → 本地有流直接发；否则按 owner 发到 bus
-  detach(session)      → 清理 owner
+带真实后端: 35 / 35 pass
+不带后端:   31 pass + 4 skip
 ```
 
-- 生产把 `LocalBus` 换成 Redis：`SET collab:owner:<id> <replica> EX ttl` + pub/sub；
-- 任务按 at-least-once 投递，重复由任务幂等键去重（P1 补）。
+## 3. 未完成
 
-### 1.2 多副本测试
-
-`test/multi-replica.test.mjs`：
-
-- 两个 server 实例共享 `RegistryStore` 与 `LocalBus`；
-- 会话在副本 A 注册，WS 连到副本 B；
-- 任务从 A 下发 → A 无本地流 → 按 owner 发布 → B 投递 → 客户端回执 → B 查询结果。
-
-结果：31 / 31 pass。
-
-### 1.3 PostgreSQL schema / Redis 拓扑
-
-- `spike/registry/schema.sql`：sessions / tasks / task_results / presence_owners；
-- `spike/registry/docker-compose.yml`：Postgres 16 + Redis 7。
-
-## 2. 未验证
-
-| 项 | 原因 |
+| 项 | 说明 |
 |---|---|
-| 真实 PostgreSQL 读写 | 环境无 Docker/psql |
-| 真实 Redis owner + pub/sub | 环境无 redis-server |
-| 多副本离线队列 | 当前队列在副本内存；需 Redis List |
-| 故障转移 | owner key TTL 过期后的重连未测 |
+| HTTP server 接 PostgresStore | store 接口目前是同步的，需要异步化（server 已 async，可改） |
+| HTTP server 接 RedisBus | `createRegistryServer({ bus })` 已可注入；`presence.start()` 需等待订阅就绪 |
+| 离线队列 | 当前在副本内存，需 Redis List |
+| 故障转移 | 持有流的副本退出后的重连/owner 过期未测 |
 | 负载 | 无压测 |
 
-## 3. 运行手册（有 Docker 的机器）
+## 4. 运行手册
 
 ```bash
+brew services start postgresql@16
+brew services start redis
+createdb -h 127.0.0.1 collab
+psql -h 127.0.0.1 -d collab -f spike/registry/schema.sql
+
 cd spike/registry
-docker compose up -d
-# 后续：DATABASE_URL=postgres://collab:collab@127.0.0.1:5432/collab
-#       REDIS_URL=redis://127.0.0.1:6379
+npm install pg redis
+COLLAB_PG_URL=postgres://cc@127.0.0.1:5432/collab \
+COLLAB_REDIS_URL=redis://127.0.0.1:6379 \
+npm test
 ```
 
-## 4. 下一步
+## 5. 下一步
 
-1. 实现 `RedisBus`（owner + pub/sub）与 `PostgresStore`（异步接口）；
-2. 离线队列改 Redis List；
-3. 故障转移测试（kill 持有流的副本，客户端重连）；
-4. 压测：心跳风暴、发现 QPS、任务吞吐。
+1. `RegistryStore` 异步化（register/list/heartbeat/sweep），server 全面 `await`；
+2. `createRegistryServer` 支持 `store: PostgresStore` + `bus: RedisBus`；
+3. 离线队列改 Redis List；
+4. kill 副本/重连的故障转移测试；
+5. 压测：心跳风暴、发现 QPS、任务吞吐。

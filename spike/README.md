@@ -167,8 +167,17 @@ CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，m
 ## 多副本（P1b）
 
 - `src/presence.js`：`LocalBus` + `ReplicaPresence`，按 owner 做跨副本任务路由；
+- `src/postgres-store.js` / `src/redis-bus.js`：真实 PostgreSQL / Redis 后端；
 - `test/multi-replica.test.mjs`：两个副本共享 store/bus，任务从 A 路由到 B；
-- `schema.sql` / `docker-compose.yml`：PostgreSQL + Redis 拓扑（本机未运行）。
+- `schema.sql` / `docker-compose.yml`：PostgreSQL + Redis 拓扑。
+
+真实后端测试（需本地 PG/Redis）：
+
+```bash
+COLLAB_PG_URL=postgres://cc@127.0.0.1:5432/collab \
+COLLAB_REDIS_URL=redis://127.0.0.1:6379 \
+npm test
+```
 
 ## 说明
 

@@ -35,8 +35,8 @@ export class ReplicaPresence {
     this.unsubscribe = undefined
   }
 
-  start() {
-    this.unsubscribe = this.bus.subscribe(async message => {
+  async start() {
+    this.unsubscribe = await this.bus.subscribe(async message => {
       if (message.targetReplicaId !== this.replicaId) return
       const connection = this.local.get(message.sessionId)
       if (connection !== undefined) {

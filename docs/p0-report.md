@@ -102,9 +102,10 @@ spike/fixtures/   样例 agent card / card server / stream client
 
 ## 9. P1b 进展（2026-12-09）
 
-- 多副本 presence 抽象 + LocalBus 路由测试通过（31 / 31）；
-- PostgreSQL schema 与 docker-compose 已提供；
-- 真实 PostgreSQL/Redis 未运行（环境无 Docker），RedisBus/PostgresStore 待实现。
+- 多副本 presence 抽象 + LocalBus 路由测试通过；
+- PostgreSQL 16 / Redis 7 已在本机安装并验证（方案 C）；
+- `PostgresStore` / `RedisBus` 实现，真实后端测试 35 / 35 pass；
+- 剩余：HTTP server 接 PG/Redis（异步 store）、离线队列 Redis List、故障转移/压测。
 
 ## 10. 建议下一步
 
