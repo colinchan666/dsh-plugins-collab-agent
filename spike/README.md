@@ -12,6 +12,7 @@
 spike/
   registry/     # HTTP 注册中心（node:http + 内存 store）
   cli/         # collab-registry publish/list/verify
+  adapter/     # DSH 工具形状适配器（publish/list/heartbeat/task）
   fixtures/    # 样例 agent card 与 card server
 ```
 
