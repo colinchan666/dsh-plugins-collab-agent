@@ -1,11 +1,54 @@
 import crypto from 'node:crypto'
 
 export class RegistryStore {
-  constructor({ now = () => Date.now(), leaseSeconds = 60, staleMultiplier = 3 } = {}) {
+  constructor({ now = () => Date.now(), leaseSeconds = 60, staleMultiplier = 3, db } = {}) {
     this.now = now
     this.leaseSeconds = leaseSeconds
     this.staleMultiplier = staleMultiplier
+    this.db = db
     this.sessions = new Map()
+    if (db !== undefined) {
+      for (const row of db.prepare('SELECT * FROM sessions').all()) {
+        this.sessions.set(row.session_id, {
+          sessionId: row.session_id,
+          namespace: row.namespace,
+          card: JSON.parse(row.card),
+          leaseSeconds: row.lease_seconds,
+          lastHeartbeat: row.last_heartbeat,
+          registeredAt: row.registered_at,
+          epoch: row.epoch,
+          token: row.token,
+        })
+      }
+    }
+  }
+
+  persist(session) {
+    if (this.db === undefined) return
+    this.db.prepare(`
+      INSERT INTO sessions (session_id, namespace, card, lease_seconds, last_heartbeat, registered_at, epoch, token)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET
+        namespace = excluded.namespace,
+        card = excluded.card,
+        lease_seconds = excluded.lease_seconds,
+        last_heartbeat = excluded.last_heartbeat,
+        epoch = excluded.epoch,
+        token = excluded.token
+    `).run(
+      session.sessionId,
+      session.namespace,
+      JSON.stringify(session.card),
+      session.leaseSeconds,
+      session.lastHeartbeat,
+      session.registeredAt,
+      session.epoch,
+      session.token,
+    )
+  }
+
+  forget(sessionId) {
+    if (this.db !== undefined) this.db.prepare('DELETE FROM sessions WHERE session_id = ?').run(sessionId)
   }
 
   staleAfterMs(session) {
@@ -63,6 +106,7 @@ export class RegistryStore {
       token: crypto.randomBytes(24).toString('hex'),
     }
     this.sessions.set(sessionId, session)
+    this.persist(session)
     return { session: this.publicView(session), token: session.token, epoch: session.epoch }
   }
 
@@ -83,6 +127,7 @@ export class RegistryStore {
       throw error
     }
     session.lastHeartbeat = this.now()
+    this.persist(session)
     return { session: this.publicView(session), retryAfter: session.leaseSeconds }
   }
 
@@ -96,6 +141,7 @@ export class RegistryStore {
       throw error
     }
     this.sessions.delete(sessionId)
+    this.forget(sessionId)
     return true
   }
 
@@ -104,6 +150,7 @@ export class RegistryStore {
     for (const [sessionId, session] of this.sessions) {
       if (this.isStale(session, at)) {
         this.sessions.delete(sessionId)
+        this.forget(sessionId)
         removed += 1
       }
     }

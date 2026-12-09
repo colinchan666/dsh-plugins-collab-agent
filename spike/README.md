@@ -104,6 +104,7 @@ CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，m
 | `NAMESPACE_TOKENS` | `org=token,org2=token2` |
 | `REGISTRY_TOKEN` | 可选的 `x-registry-token` |
 | `OIDC_ISSUER` / `OIDC_AUDIENCE` / `OIDC_JWKS_URL` | GitHub OIDC 校验 |
+| `DB_FILE` | SQLite 持久化文件，未设置则仅内存 |
 | `COLLAB_REGISTRY` | CLI 目标地址 |
 | `COLLAB_REGISTRY_TOKEN` | CLI 的 registry token |
 | `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` | CLI 的 OIDC JWT |
@@ -122,8 +123,12 @@ CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，m
 | AC8 | CLI publish（手动） |
 | AC9 | 契约由测试覆盖 |
 
+## 契约
+
+完整 API 契约见 [`registry/CONTRACT.md`](registry/CONTRACT.md)，由 `test/contract.test.mjs` 覆盖。
+
 ## 说明
 
-- 这是 spike：内存存储、单进程、无持久化、无 HA；
+- 这是 spike：默认内存存储（可开 SQLite）、单进程、无 HA；
 - 正式实现应替换为 PostgreSQL + Redis/NATS + 反向 WSS；
 - 决策记录见 `docs/adr/`。

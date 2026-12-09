@@ -11,6 +11,7 @@ const { server } = createRegistryServer({
   namespaceTokens,
   registryToken: process.env.REGISTRY_TOKEN,
   oidc,
+  dbFile: process.env.DB_FILE,
 })
 server.listen(port, () => {
   console.log(`collab registry spike listening on http://127.0.0.1:${port}`)

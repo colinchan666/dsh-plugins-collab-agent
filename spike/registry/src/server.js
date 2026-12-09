@@ -4,6 +4,7 @@ import { RegistryStore } from './store.js'
 import { httpError, verifyNamespace } from './namespace.js'
 import { createOidcVerifier } from './oidc.js'
 import { attachStream } from './stream.js'
+import { openDatabase } from './db.js'
 
 const MAX_BODY = 1_000_000
 
@@ -16,8 +17,10 @@ export function createRegistryServer({
   fetchImpl = fetch,
   oidc,
   resolveTxt,
+  dbFile,
 } = {}) {
-  const store = new RegistryStore({ now, leaseSeconds, staleMultiplier })
+  const db = dbFile === undefined ? undefined : openDatabase(dbFile)
+  const store = new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
   const oidcVerifier = oidc === undefined
     ? undefined
     : createOidcVerifier({ ...oidc, fetchImpl: oidc.fetchImpl ?? fetchImpl })
@@ -113,8 +116,11 @@ export function createRegistryServer({
   const hub = attachStream(server, { store, results })
   const sweeper = setInterval(() => store.sweep(), 10_000)
   sweeper.unref?.()
-  server.on('close', () => clearInterval(sweeper))
-  return { server, store, hub, results }
+  server.on('close', () => {
+    clearInterval(sweeper)
+    if (db !== undefined) db.close()
+  })
+  return { server, store, hub, results, db }
 }
 
 function send(response, status, body, headers = {}) {
