@@ -268,8 +268,8 @@ export class TaskStore {
       if (kind === 'audit') {
         for (const target of subtask.auditOf) {
           const source = state.subtasks[target]
-          if (source === undefined || source.taskId !== taskId) throw new Error(`audit target is not in this task: ${target}`)
-          if ((source.kind ?? 'execute') !== 'execute') throw new Error(`audit target is not an execute subtask: ${target}`)
+          if (source === undefined || source.taskId !== taskId) throw new Error(`audit target is not in this task: ${target}. auditOf must reference a done execute subtask inside the same parent task; if the audited work belongs to another parent task, create the audit under that task.`)
+          if ((source.kind ?? 'execute') !== 'execute') throw new Error(`audit target is not an execute subtask: ${target}. auditOf must reference a done execute subtask inside the same parent task.`)
         }
       }
       state.subtasks[id] = subtask

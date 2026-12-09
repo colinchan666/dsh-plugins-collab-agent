@@ -37,6 +37,7 @@ import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
 import { createSessionDirectory } from './lib/session-directory.js'
 import { collectHealth } from './lib/health.js'
+import { inspectSandboxRoots } from './lib/sandbox-health.js'
 import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
 import { DataStore } from './lib/data-store.js'
 import { createAccessPolicy } from './lib/access-policy.js'
@@ -308,6 +309,12 @@ export function apply(ctx, config = {}) {
       if (roots.size === 0) table.delete(sessionId)
     }
   }
+
+  const sandboxHealth = ({ prune = false } = {}) => inspectSandboxRoots({
+    tables: [sandboxDeliveryRoots, sandboxReadRoots],
+    exists: fs.existsSync,
+    prune,
+  })
 
   const bindDeliverySandbox = (sessionId, directory, writable = true) => {
     pruneSandboxRoots(sessionId)
@@ -1066,7 +1073,7 @@ export function apply(ctx, config = {}) {
     requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
     collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
     inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO, dataStore,
+    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO, dataStore, sandboxHealth,
   })
 
   const requestTools = createRequestTools({
@@ -1406,8 +1413,23 @@ export function apply(ctx, config = {}) {
         throw new Error('dataset is not readable by this session')
       }
       if (dir === undefined) throw new Error('dataset has no readable version')
+      let auditDir
+      if (isAuditor) {
+        const roundId = version ?? metadata.activeRound
+        const round = metadata.versions.find(item => item.id === roundId)
+        if (round !== undefined && round.kind === 'round' && round.status === 'pending_audit') {
+          auditDir = path.join(dir, 'audit', exec.agent.id)
+          bindDeliverySandbox(exec.agent.id, auditDir, true)
+        }
+      }
       bindDeliverySandbox(exec.agent.id, dir, false)
-      return JSON.stringify({ datasetName, path: dir, read: true, write: false })
+      return JSON.stringify({
+        datasetName,
+        path: dir,
+        read: true,
+        write: false,
+        ...(auditDir === undefined ? {} : { auditDir, auditWrite: true }),
+      })
     },
   })
   ctx.tools.register({
@@ -1694,6 +1716,10 @@ export function apply(ctx, config = {}) {
       if (decision === 'approve' && config.writerSessionId !== null) {
         releaseDeliverySandbox(config.writerSessionId, dataStore.versionPath(datasetName, String(args?.version)))
       }
+      releaseDeliverySandbox(
+        exec.agent.id,
+        path.join(dataStore.versionPath(datasetName, String(args?.version)), 'audit', exec.agent.id),
+      )
       return JSON.stringify({ dataset: result })
     },
   })
@@ -2251,6 +2277,12 @@ export function apply(ctx, config = {}) {
     for (const timer of executionTimers.values()) clearTimeout(timer)
     executionTimers.clear()
   }, 'collab:request-timeouts')
+
+  ctx.effect(() => {
+    const timer = setInterval(() => { sandboxHealth({ prune: true }) }, 60_000)
+    timer.unref?.()
+    return () => clearInterval(timer)
+  }, 'collab:sandbox-prune')
 
   ctx.effect(() => {
     const timer = setInterval(() => { void flushNotices() }, 5000)

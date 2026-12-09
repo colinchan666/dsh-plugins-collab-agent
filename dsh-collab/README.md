@@ -274,6 +274,9 @@ In short:
   that major under `archive/vN/`;
 - the writer writes round content while the round is `draft`; the auditor writes
   only `versions/<round>/audit/<auditorId>/` while the round is `pending_audit`;
+- when an auditor resolves a pending round with `collab_data_path`, the response
+  includes `auditDir` and `auditWrite: true`; the plugin binds only that
+  `audit/<auditorId>/` directory for writing and releases it on approve/reject;
 - dataset names share one global namespace: each supervisor sets a unique
   `dataset name prefix` before creating datasets or granting the writer role.
 
@@ -301,6 +304,12 @@ Audit subtasks use:
 Rules:
 
 - `auditOf` must reference completed `execute` subtasks in the same parent task;
+  if the audited work belongs to another parent task, create the audit under that
+  task; the framework validates form (same parent, `execute`, `done`, not your
+  own work), not semantic relevance between the anchor and the audit targets;
+- `collab_task_complete` takes `subtaskId` (the value returned by
+  `collab_task_accept`); `taskId` remains a legacy alias but is not the parent
+  task id;
 - an auditor cannot audit their own producer work;
 - auditors can read task artifacts but cannot write them;
 - auditors write reports under the task audit directory;
@@ -328,7 +337,9 @@ Use `collab_doctor` for a read-only health snapshot of the collaboration session
 - grant and invalid grant counts;
 - task / active task counts;
 - request / active request counts;
-- audit readability.
+- audit readability;
+- `sandbox.missingRoots`: writable/read roots that no longer exist (dead-path check);
+  dead roots are also pruned by a 60-second background sweep.
 
 The append-only audit log lives at:
 

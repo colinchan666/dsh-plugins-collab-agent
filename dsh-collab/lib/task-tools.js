@@ -1,7 +1,7 @@
 /** Supervisor task, subtask, and requester submission tools. */
 import path from 'node:path'
 import { checkPromptConflict } from './conflicts.js'
-import { TASK_OPEN_PARAMETERS, TASK_CREATE_PARAMETERS, TASK_ASSIGN_PARAMETERS, TASK_ID_PARAMETERS, TASK_LIST_PARAMETERS, TASK_REJECT_PARAMETERS, TASK_PROGRESS_PARAMETERS, TASK_COMPLETE_PARAMETERS, TASK_FAIL_PARAMETERS, TASK_CLOSE_PARAMETERS, REQUEST_SUBMIT_PARAMETERS, REQUEST_CANCEL_PARAMETERS, TEXT_OUTPUT, NO_PARAMETERS } from './tool-schemas.js'
+import { TASK_OPEN_PARAMETERS, TASK_CREATE_PARAMETERS, TASK_ASSIGN_PARAMETERS, TASK_ID_PARAMETERS, SUBTASK_ID_PARAMETERS, TASK_LIST_PARAMETERS, TASK_REJECT_PARAMETERS, TASK_PROGRESS_PARAMETERS, TASK_COMPLETE_PARAMETERS, TASK_FAIL_PARAMETERS, TASK_CLOSE_PARAMETERS, REQUEST_SUBMIT_PARAMETERS, REQUEST_CANCEL_PARAMETERS, TEXT_OUTPUT, NO_PARAMETERS } from './tool-schemas.js'
 import { TaskStore } from './tasks.js'
 import { RequestStore } from './requests.js'
 import { taskDetail, taskLine } from './task-views.js'
@@ -136,7 +136,7 @@ export function createTaskTools({
         if (kind === 'audit') {
           for (const target of task.auditOf ?? []) {
             const source = tasks.get(target)
-            if (source === undefined || source.status !== 'done') throw new Error(`audited subtask is not done: ${target}`)
+            if (source === undefined || source.status !== 'done') throw new Error(`audited subtask is not done: ${target}. auditOf must reference a done execute subtask inside the same parent task.`)
             if (source.worker === worker) throw new Error('auditor cannot audit their own work')
           }
         }
@@ -178,13 +178,14 @@ export function createTaskTools({
     {
       name: 'collab_task_accept',
       description: 'Accept an assigned task and return its instructions, acceptance criteria, and delivery directory.',
-      parameters: TASK_ID_PARAMETERS,
+      parameters: SUBTASK_ID_PARAMETERS,
       output: TEXT_OUTPUT,
       when: ({ agent }) => isManagedExecutor(agent.id),
       execute: (args, exec) => {
         const self = requireExecutor(exec)
-        const task = tasks.get(String(args?.taskId ?? ''))
-        if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
+        const subtaskId = String(args?.subtaskId ?? args?.taskId ?? '')
+        const task = tasks.get(subtaskId)
+        if (task === undefined || task.worker !== self.sessionId) throw new Error(`unknown task for this worker: ${subtaskId}`)
         const accepted = tasks.accept(task.id, self.sessionId)
         const deliveryDir = deliveryDirFor(accepted)
         // Auditors get the artifacts directory read-only; their writable root is
@@ -215,8 +216,12 @@ export function createTaskTools({
       when: ({ agent }) => isManagedExecutor(agent.id),
       execute: async (args, exec) => {
         const self = requireExecutor(exec)
-        const task = tasks.get(String(args?.taskId ?? ''))
-        if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
+        const subtaskId = String(args?.subtaskId ?? args?.taskId ?? '')
+        if (subtaskId.length === 0) throw new Error('subtaskId is required; use the subtaskId returned by collab_task_accept, not the parent task id')
+        const task = tasks.get(subtaskId)
+        if (task === undefined || task.worker !== self.sessionId) {
+          throw new Error(`unknown task for this worker: ${subtaskId} (use the subtaskId from collab_task_accept, not the parent task id)`)
+        }
         const completed = tasks.complete(task.id, self.sessionId, {
           summary: args?.summary,
           details: args?.details,
