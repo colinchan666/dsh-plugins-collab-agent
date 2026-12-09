@@ -28,9 +28,10 @@ export class LocalBus {
  * Production replaces LocalBus with a Redis-backed bus (owner keys + pub/sub).
  */
 export class ReplicaPresence {
-  constructor({ bus = new LocalBus(), replicaId = crypto.randomUUID() } = {}) {
+  constructor({ bus = new LocalBus(), replicaId = crypto.randomUUID(), ownerTtlSeconds = 60 } = {}) {
     this.bus = bus
     this.replicaId = replicaId
+    this.ownerTtlSeconds = ownerTtlSeconds
     this.local = new Map()
     this.unsubscribe = undefined
   }
@@ -47,7 +48,7 @@ export class ReplicaPresence {
 
   async attach(sessionId, connection) {
     this.local.set(sessionId, connection)
-    await this.bus.setOwner(sessionId, this.replicaId)
+    await this.bus.setOwner(sessionId, this.replicaId, this.ownerTtlSeconds)
   }
 
   detach(sessionId, connection) {

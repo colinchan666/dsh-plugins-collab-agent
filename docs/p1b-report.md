@@ -45,11 +45,30 @@
 - 会话在 A 注册，WS 连到 B；
 - 任务从 A 下发 → Redis owner 路由到 B → B 投递 → 回执 → B 查询结果。
 
-### 2.5 测试
+### 2.5 共享离线队列
+
+`src/queue.js`：
+
+- `MemoryQueue`：单进程 FIFO；
+- `RedisQueue`：`RPUSH` / `LPOP` / `LRANGE`，跨副本共享；
+- WS 连接时 `drain` 队列并逐条下发。
+
+`test/server-queue-redis.test.mjs`：A 入队、B 轮询领取、B 建流后 flush。
+
+### 2.6 故障转移
+
+`test/failover.test.mjs`：
+
+- B 持有流并写入 owner（TTL 1s）；
+- 模拟 B 崩溃（不清理 owner）；
+- TTL 过期后 C attach；
+- A 下发任务 → 路由到 C。
+
+### 2.7 测试
 
 ```text
-带真实后端: 36 / 36 pass
-不带后端:   31 pass + 5 skip
+带真实后端: 40 / 40 pass
+不带后端:   32 pass + 8 skip
 ```
 
 测试串行（`--test-concurrency=1`），因为多个用例共享 `sessions` 表。
@@ -58,9 +77,9 @@
 
 | 项 | 说明 |
 |---|---|
-| 离线队列 | 当前在副本内存，需 Redis List |
-| 故障转移 | 持有流的副本退出后的重连/owner 过期未测 |
-| 负载 | 无压测 |
+| 负载 | 无压测（心跳风暴、发现 QPS、任务吞吐） |
+| 任务确认 | at-least-once，无显式 ack/重投 |
+| 多区域 | 未考虑 Redis/PG 跨区延迟 |
 | 故障转移 | 持有流的副本退出后的重连/owner 过期未测 |
 | 负载 | 无压测 |
 
@@ -81,8 +100,7 @@ npm test
 
 ## 5. 下一步
 
-1. `RegistryStore` 异步化（register/list/heartbeat/sweep），server 全面 `await`；
-2. `createRegistryServer` 支持 `store: PostgresStore` + `bus: RedisBus`；
-3. 离线队列改 Redis List；
-4. kill 副本/重连的故障转移测试；
-5. 压测：心跳风暴、发现 QPS、任务吞吐。
+1. 压测：心跳风暴、发现 QPS、任务吞吐；
+2. 任务 ack/重投与死信；
+3. 多区域部署与延迟；
+4. P1c：插件接入 + 数据面 manifest。

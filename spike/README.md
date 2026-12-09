@@ -170,6 +170,8 @@ CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，m
 - `src/postgres-store.js` / `src/redis-bus.js`：真实 PostgreSQL / Redis 后端；
 - `test/multi-replica.test.mjs`：两个副本共享 store/bus，任务从 A 路由到 B；
 - `test/server-postgres-redis.test.mjs`：两个 HTTP server + 真实 PG/Redis 的端到端路由；
+- `src/queue.js`：`MemoryQueue` / `RedisQueue`，跨副本离线队列；
+- `test/failover.test.mjs`：owner TTL 过期后新副本接管。
 - `schema.sql` / `docker-compose.yml`：PostgreSQL + Redis 拓扑。
 
 真实后端测试（需本地 PG/Redis）：

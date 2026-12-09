@@ -105,8 +105,9 @@ spike/fixtures/   样例 agent card / card server / stream client
 - 多副本 presence 抽象 + LocalBus 路由测试通过；
 - PostgreSQL 16 / Redis 7 已在本机安装并验证（方案 C）；
 - `PostgresStore` / `RedisBus` 实现，真实后端测试 35 / 35 pass；
-- HTTP server 已接入 PG/Redis，并通过双副本 e2e（36 / 36 pass）；
-- 剩余：离线队列 Redis List、故障转移/压测。
+- HTTP server 已接入 PG/Redis，并通过双副本 e2e；
+- 共享离线队列（Redis List）与 owner TTL 故障转移已验证（40 / 40 pass）；
+- 剩余：压测、任务 ack/重投。
 
 ## 10. 建议下一步
 

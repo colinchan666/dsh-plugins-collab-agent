@@ -6,6 +6,7 @@ import { createOidcVerifier } from './oidc.js'
 import { attachStream } from './stream.js'
 import { openDatabase } from './db.js'
 import { LocalBus, ReplicaPresence } from './presence.js'
+import { MemoryQueue } from './queue.js'
 
 const MAX_BODY = 1_000_000
 
@@ -21,11 +22,13 @@ export function createRegistryServer({
   dbFile,
   store: injectedStore,
   bus: injectedBus,
+  queue: injectedQueue,
+  ownerTtlSeconds,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
   const bus = injectedBus ?? new LocalBus()
-  const presence = new ReplicaPresence({ bus })
+  const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
   const ready = presence.start()
   const oidcVerifier = oidc === undefined
     ? undefined
@@ -80,9 +83,7 @@ export function createRegistryServer({
         if ((await store.authenticate(sessionId, bearerToken(request) ?? '')) === undefined) {
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
-        const pending = queue.get(sessionId) ?? []
-        const task = pending.shift()
-        if (pending.length === 0) queue.delete(sessionId)
+        const task = await queue.dequeue(sessionId)
         if (task === undefined) return send(response, 204, {}, { 'Retry-After': '5' })
         return send(response, 200, { task })
       }
@@ -96,9 +97,7 @@ export function createRegistryServer({
         if (await hub.dispatch(sessionId, task)) {
           return send(response, 202, { taskId: task.taskId, queued: false })
         }
-        const pending = queue.get(sessionId) ?? []
-        pending.push(task)
-        queue.set(sessionId, pending)
+        await queue.enqueue(sessionId, task)
         return send(response, 202, { taskId: task.taskId, queued: true })
       }
       const taskResultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
@@ -148,7 +147,7 @@ export function createRegistryServer({
     }
   })
   const results = new Map()
-  const queue = new Map()
+  const queue = injectedQueue ?? new MemoryQueue()
   const taskOwners = new Map()
   const hub = attachStream(server, { store, results, queue, presence })
   const sweeper = setInterval(() => { void store.sweep() }, 10_000)
