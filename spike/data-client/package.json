@@ -1,0 +1,6 @@
+{
+  "name": "@xmodelin/collab-data-client-spike",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}

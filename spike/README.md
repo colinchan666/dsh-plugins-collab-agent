@@ -10,10 +10,13 @@
 
 ```text
 spike/
-  registry/     # HTTP 注册中心（node:http + 内存 store）
+  registry/     # HTTP 注册中心（node:http + 内存/SQLite/Postgres store）
   cli/         # collab-registry publish/list/verify
   adapter/     # DSH 工具形状适配器（publish/list/heartbeat/task）
-  fixtures/    # 样例 agent card 与 card server
+  plugin/      # 把 adapter 注册到 DSH ctx.tools
+  data-gateway/# manifest + 文件下载（本地 DataStore）
+  data-client/ # manifest 拉取 + sha256 校验
+  fixtures/    # 样例 agent card / card server / OIDC issuer
 ```
 
 ## 运行
@@ -187,3 +190,13 @@ npm test
 - 这是 spike：默认内存存储（可开 SQLite）、单进程、无 HA；
 - 正式实现应替换为 PostgreSQL + Redis/NATS + 反向 WSS；
 - 决策记录见 `docs/adr/`。
+
+
+## 组件测试
+
+```bash
+cd spike/registry && npm test
+cd spike/adapter && npm test
+cd spike/plugin && npm test
+cd spike/data-gateway && npm test
+```

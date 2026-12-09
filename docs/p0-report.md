@@ -109,7 +109,13 @@ spike/fixtures/   样例 agent card / card server / stream client
 - 共享离线队列（Redis List）与 owner TTL 故障转移已验证（40 / 40 pass）；
 - 剩余：压测、任务 ack/重投。
 
-## 10. 建议下一步
+## 10. P1c 进展（2026-12-09）
+
+- 注册中心工具封装为 `registerRegistryTools`（6 个工具），插件接入原型通过；
+- 数据面 gateway + client：manifest 拉取、sha256 校验、篡改/路径逃逸测试通过；
+- 未做：正式插件配置、S3/OSS 预签名、ACL、大文件分片。
+
+## 11. 建议下一步
 
 1. P1a-remain：企业代理实测 + 真实 Actions OIDC；
 2. P1b：PostgreSQL/Redis + HA；
