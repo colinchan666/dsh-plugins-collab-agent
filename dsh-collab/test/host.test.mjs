@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -1941,6 +1942,119 @@ test('collab_data_create explains how to set the prefix', async () => {
       () => create.execute({ name: 'no-prefix' }, { agent: supervisor }),
       /collab_data_set_prefix/u,
     )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function createStubRegistry() {
+  const state = { requests: [], sessions: new Map() }
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    state.requests.push({ method: request.method, path: url.pathname, body })
+    const send = (status, payload) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(payload))
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+      const token = `token-${state.sessions.size + 1}`
+      state.sessions.set(body.sessionId, { token, body })
+      return send(201, { sessionId: body.sessionId, sessionToken: token, epoch: 1, retryAfter: 60 })
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/sessions') {
+      return send(200, {
+        sessions: [...state.sessions.entries()].map(([sessionId, value]) => ({
+          sessionId,
+          namespace: value.body.namespace,
+          card: value.body.card,
+        })),
+      })
+    }
+    const heartbeat = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/heartbeat$/)
+    if (request.method === 'POST' && heartbeat !== null) {
+      const sessionId = decodeURIComponent(heartbeat[1])
+      const session = state.sessions.get(sessionId)
+      if (session === undefined || request.headers.authorization !== `Bearer ${session.token}`) {
+        return send(401, { error: { code: 'INVALID_SESSION_TOKEN', message: 'bad token' } })
+      }
+      return send(202, { sessionId, retryAfter: 60 })
+    }
+    const sessionPath = url.pathname.match(/^\/v1\/sessions\/([^/]+)$/)
+    if (request.method === 'DELETE' && sessionPath !== null) {
+      state.sessions.delete(decodeURIComponent(sessionPath[1]))
+      return send(200, { ok: true })
+    }
+    send(404, { error: { code: 'NOT_FOUND', message: 'unknown route' } })
+  })
+  return { server, state }
+}
+
+test('remote registry mode registers a session and exposes the registry tools', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-remote-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  const stub = createStubRegistry()
+  await new Promise(resolve => stub.server.listen(0, '127.0.0.1', resolve))
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      registryMode: 'remote',
+      registryUrl: `http://127.0.0.1:${stub.server.address().port}`,
+      registryOrgId: 'org-quant',
+      registryNamespace: 'org-quant',
+      registryProof: { type: 'token', value: 'dev-quant' },
+      registryHeartbeatSeconds: 60,
+    })
+    const agent = harness.makeAgent(A, PRESET)
+    await harness.emit('agent/created', { agent, source: 'startup' })
+
+    const registration = stub.state.requests.find(request => request.method === 'POST' && request.path === '/v1/sessions')
+    assert.ok(registration !== undefined)
+    assert.equal(registration.body.sessionId, A)
+    assert.equal(registration.body.namespace, 'org-quant')
+    assert.equal(registration.body.card.extensions.preset, 'collab')
+    assert.equal(registration.body.card.provider.organization, 'org-quant')
+
+    const names = harness.tools.map(entry => entry.definition.name)
+    for (const name of [
+      'collab_registry_publish',
+      'collab_registry_list',
+      'collab_registry_heartbeat',
+      'collab_registry_unregister',
+      'collab_registry_task',
+      'collab_registry_task_result',
+    ]) {
+      assert.ok(names.includes(name), `missing tool ${name}`)
+    }
+
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const listed = JSON.parse(await tool('collab_registry_list').execute({}, { agent }))
+    assert.ok(listed.sessions.some(session => session.sessionId === A))
+
+    const heartbeat = JSON.parse(await tool('collab_registry_heartbeat').execute({}, { agent }))
+    assert.equal(heartbeat.retryAfter, 60)
+
+    await tool('collab_registry_unregister').execute({}, { agent })
+    assert.equal(stub.state.sessions.size, 0)
+  } finally {
+    stub.server.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('local registry mode does not expose remote registry tools', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-remote-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    assert.equal(harness.tools.some(entry => entry.definition.name.startsWith('collab_registry_')), false)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

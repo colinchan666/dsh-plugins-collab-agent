@@ -280,6 +280,45 @@ In short:
 - dataset names share one global namespace: each supervisor sets a unique
   `dataset name prefix` before creating datasets or granting the writer role.
 
+## Remote registry (experimental)
+
+The default registry is local (`registry.json`). Opt in to an organization
+registry:
+
+```yaml
+- id: dsh-collab-sessions
+  config:
+    registryMode: remote
+    registryUrl: http://127.0.0.1:8787
+    registryOrgId: org-quant
+    registryNamespace: org-quant
+    registryProof:
+      type: token
+      value: dev-quant
+    # registryToken: <registry service token>
+    registryAutoRegister: true
+    registryHeartbeatSeconds: 30
+```
+
+- on session setup the plugin registers the session with an A2A Agent Card,
+  starts a heartbeat, and unregisters on dispose;
+- registration failure is logged and never blocks local collaboration;
+- `registryMode: local` (default) exposes no `collab_registry_*` tools;
+- remote mode adds:
+
+| Tool | Purpose |
+|---|---|
+| `collab_registry_publish` | Re-register this session manually |
+| `collab_registry_list` | Discover sessions by skill/label |
+| `collab_registry_heartbeat` | Renew the lease |
+| `collab_registry_unregister` | Remove this session |
+| `collab_registry_task` | Dispatch a structured task |
+| `collab_registry_task_result` | Read a task result |
+
+The registry service is not bundled; run the P0 spike (`spike/registry` on the
+spike branch) or an organization deployment. Data-plane pull
+(`collab_data_remote_*`) is not part of this change.
+
 ## Audit role and audit subtasks
 
 A supervisor may register a collaboration session with one role:

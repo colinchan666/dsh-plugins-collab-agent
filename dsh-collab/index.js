@@ -36,6 +36,7 @@ import { createRequestTools } from './lib/request-tools.js'
 import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
 import { createSessionDirectory } from './lib/session-directory.js'
+import { RemoteRegistry } from './lib/remote-registry.js'
 import { collectHealth } from './lib/health.js'
 import { inspectSandboxRoots } from './lib/sandbox-health.js'
 import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
@@ -246,6 +247,30 @@ export function apply(ctx, config = {}) {
   const warn = (message) => {
     try { ctx.logger.warn(`[collab] ${message}`) } catch { console.warn(`[collab] ${message}`) }
   }
+
+  const registryMode = config.registryMode === 'remote' ? 'remote' : 'local'
+  const remoteRegistry = registryMode === 'remote'
+    ? new RemoteRegistry({
+        url: typeof config.registryUrl === 'string' && config.registryUrl.length > 0
+          ? config.registryUrl
+          : 'http://127.0.0.1:8787',
+        orgId: typeof config.registryOrgId === 'string' && config.registryOrgId.length > 0
+          ? config.registryOrgId
+          : 'org-default',
+        namespace: typeof config.registryNamespace === 'string' && config.registryNamespace.length > 0
+          ? config.registryNamespace
+          : undefined,
+        proof: config.registryProof,
+        token: typeof config.registryToken === 'string' && config.registryToken.length > 0
+          ? config.registryToken
+          : undefined,
+        autoRegister: config.registryAutoRegister !== false,
+        heartbeatSeconds: Number.isFinite(Number(config.registryHeartbeatSeconds)) && Number(config.registryHeartbeatSeconds) >= 5
+          ? Number(config.registryHeartbeatSeconds)
+          : 30,
+        warn,
+      })
+    : undefined
 
   const workspacePaths = () => {
     const workspaces = ctx.get('workspaceRegistry')
@@ -469,6 +494,13 @@ export function apply(ctx, config = {}) {
       installPrompt(agent, layout, role)
       collabSessions.add(agent.id)
       sessionPresets.set(agent.id, effectivePreset)
+      if (remoteRegistry !== undefined && remoteRegistry.autoRegister) {
+        try {
+          await remoteRegistry.register({ sessionId: agent.id, preset: effectivePreset })
+        } catch (error) {
+          warn(`remote registry registration failed for ${agent.id}: ${describeError(error)}`)
+        }
+      }
       for (const task of tasks.listForWorker(agent.id)) {
         const project = tasks.task(task.taskId)
         bindDeliverySandbox(agent.id, deliveryRoot(task.taskId), project?.status === 'open')
@@ -2271,11 +2303,89 @@ export function apply(ctx, config = {}) {
     }
   })
 
+  if (remoteRegistry !== undefined) {
+    const registryWhen = ({ agent }) => collabSessions.has(agent.id)
+    ctx.tools.register({
+      name: 'collab_registry_publish',
+      description: 'Register this session with the remote collaboration registry and start its heartbeat.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async (_args, exec) => {
+        const preset = sessionPresets.get(exec.agent.id) ?? PRESET
+        const registered = await remoteRegistry.register({ sessionId: exec.agent.id, preset })
+        return JSON.stringify({
+          sessionId: exec.agent.id,
+          epoch: registered?.epoch ?? null,
+          retryAfter: registered?.retryAfter ?? null,
+        })
+      },
+    })
+    ctx.tools.register({
+      name: 'collab_registry_list',
+      description: 'Discover sessions registered in the remote collaboration registry.',
+      parameters: {
+        type: 'object',
+        properties: { skill: { type: 'string' }, label: { type: 'string' } },
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => JSON.stringify(await remoteRegistry.list({ skill: args?.skill, label: args?.label })),
+    })
+    ctx.tools.register({
+      name: 'collab_registry_heartbeat',
+      description: 'Renew the remote registry lease for this session.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async (_args, exec) => JSON.stringify((await remoteRegistry.heartbeat(exec.agent.id)) ?? {}),
+    })
+    ctx.tools.register({
+      name: 'collab_registry_unregister',
+      description: 'Remove this session from the remote collaboration registry.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async (_args, exec) => {
+        await remoteRegistry.unregister(exec.agent.id)
+        return JSON.stringify({ ok: true })
+      },
+    })
+    ctx.tools.register({
+      name: 'collab_registry_task',
+      description: 'Dispatch a structured task to a registered session over the registry stream.',
+      parameters: {
+        type: 'object',
+        properties: { sessionId: { type: 'string' }, task: { type: 'object' } },
+        required: ['sessionId', 'task'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => JSON.stringify(await remoteRegistry.task(String(args.sessionId), args.task)),
+    })
+    ctx.tools.register({
+      name: 'collab_registry_task_result',
+      description: 'Read the result of a task dispatched through the registry.',
+      parameters: {
+        type: 'object',
+        properties: { taskId: { type: 'string' } },
+        required: ['taskId'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => JSON.stringify(await remoteRegistry.taskResult(String(args.taskId))),
+    })
+  }
+
   ctx.effect(() => () => {
     for (const timer of requestTimers.values()) clearTimeout(timer)
     requestTimers.clear()
     for (const timer of executionTimers.values()) clearTimeout(timer)
     executionTimers.clear()
+    void remoteRegistry?.close()
   }, 'collab:request-timeouts')
 
   ctx.effect(() => {
@@ -2471,6 +2581,7 @@ export function apply(ctx, config = {}) {
     void hydrateDirectory()
   })
   ctx.on('agent/disposed', ({ agent }) => {
+    void remoteRegistry?.unregister(agent.id)
     sandboxDeliveryRoots.delete(agent.id)
     sandboxReadRoots.delete(agent.id)
     collabSessions.delete(agent.id)
@@ -2485,6 +2596,7 @@ export function apply(ctx, config = {}) {
       return
     }
     cleanupArchivedSession(sessionId, 'session.preset.changed')
+    void remoteRegistry?.unregister(sessionId)
     collabSessions.delete(sessionId)
     sessionPresets.delete(sessionId)
     disposePrompt(sessionId)

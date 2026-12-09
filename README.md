@@ -33,6 +33,7 @@ button uses. It does not create a new Workspace per session.
 | Audit role | A session is offered as **worker** or **auditor**; auditors read artifacts read-only and write only their own audit report |
 | Conflicts | Role/prompt conflicts are detected and approved/rejected per supervisor |
 | Shared data | Supervisor-owned versioned datasets: major/round versions, a single writer, optional auditors with `all`/`any`/`majority` policy |
+| Remote registry (experimental) | Opt-in organization registry: A2A Agent Card registration, heartbeat, discovery, task dispatch |
 | Delivery | Workers publish under `shared/<taskId>/artifacts`; requester gets an opaque manifest |
 | Boards | **Task list**, **Registration center**, and **Shared data** in the supervisor's right sidebar |
 | Preset visibility | Collab presets are hidden from ordinary New-session menus; DSH core locks preset changes after the first turn |
