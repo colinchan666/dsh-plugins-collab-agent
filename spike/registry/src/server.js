@@ -67,16 +67,45 @@ export function createRegistryServer({
           retryAfter: result.session.leaseSeconds,
         }, { 'Retry-After': String(result.session.leaseSeconds) })
       }
+      const nextTaskMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/tasks\/next$/)
+      if (nextTaskMatch !== null && request.method === 'GET') {
+        requireRegistryToken(request, registryToken)
+        const sessionId = decodeURIComponent(nextTaskMatch[1])
+        if (store.authenticate(sessionId, bearerToken(request) ?? '') === undefined) {
+          throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
+        }
+        const pending = queue.get(sessionId) ?? []
+        const task = pending.shift()
+        if (pending.length === 0) queue.delete(sessionId)
+        if (task === undefined) return send(response, 204, {}, { 'Retry-After': '5' })
+        return send(response, 200, { task })
+      }
       const taskMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/tasks$/)
       if (taskMatch !== null && request.method === 'POST') {
         requireRegistryToken(request, registryToken)
         const sessionId = decodeURIComponent(taskMatch[1])
         const body = await readJson(request)
         const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
-        if (!hub.dispatch(sessionId, task)) {
-          throw httpError(409, 'SESSION_OFFLINE', `session ${sessionId} has no stream`)
+        taskOwners.set(task.taskId, sessionId)
+        if (hub.dispatch(sessionId, task)) {
+          return send(response, 202, { taskId: task.taskId, queued: false })
         }
-        return send(response, 202, { taskId: task.taskId })
+        const pending = queue.get(sessionId) ?? []
+        pending.push(task)
+        queue.set(sessionId, pending)
+        return send(response, 202, { taskId: task.taskId, queued: true })
+      }
+      const taskResultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
+      if (taskResultMatch !== null && request.method === 'POST') {
+        const taskId = decodeURIComponent(taskResultMatch[1])
+        const sessionId = taskOwners.get(taskId)
+        if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
+        if (store.authenticate(sessionId, bearerToken(request) ?? '') === undefined) {
+          throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
+        }
+        const body = await readJson(request)
+        results.set(taskId, { ok: body.ok === true, at: Date.now() })
+        return send(response, 200, { ok: true })
       }
       const resultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/)
       if (resultMatch !== null && request.method === 'GET') {
@@ -113,7 +142,9 @@ export function createRegistryServer({
     }
   })
   const results = new Map()
-  const hub = attachStream(server, { store, results })
+  const queue = new Map()
+  const taskOwners = new Map()
+  const hub = attachStream(server, { store, results, queue })
   const sweeper = setInterval(() => store.sweep(), 10_000)
   sweeper.unref?.()
   server.on('close', () => {

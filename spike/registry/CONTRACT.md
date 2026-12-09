@@ -25,9 +25,13 @@ Base: `http://127.0.0.1:8787`（或 `PORT`）。所有响应 `application/json`�
 | DELETE | `/v1/sessions/{id}` | `200 { ok: true }` | `401 INVALID_SESSION_TOKEN` / `404 SESSION_NOT_FOUND` |
 | GET | `/v1/sessions?skill=&label=` | `200 { sessions: Session[] }` | — |
 | GET | `/.well-known/agents` | `200 { agents: AgentCard[] }` | — |
-| POST | `/v1/sessions/{id}/tasks` | `202 { taskId }` | `409 SESSION_OFFLINE` |
+| POST | `/v1/sessions/{id}/tasks` | `202 { taskId, queued }` | — |
+| GET | `/v1/sessions/{id}/tasks/next` | `200 { task }` / `204` + `Retry-After` | `401 INVALID_SESSION_TOKEN` |
+| POST | `/v1/tasks/{taskId}/result` | `200 { ok: true }` | `401 INVALID_SESSION_TOKEN` / `404 TASK_NOT_FOUND` |
 | GET | `/v1/tasks/{taskId}` | `200 { taskId, result }` | `404 TASK_NOT_FOUND` |
 | WS | `/v1/stream` | `101` | 非法 token 关闭连接 |
+
+离线（无 WS）时任务进入队列，`GET .../tasks/next` 轮询领取；WS 连接后队列自动 flush。
 
 ## Session
 

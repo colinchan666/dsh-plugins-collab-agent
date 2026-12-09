@@ -17,7 +17,7 @@ spike/fixtures/   样例 agent card / card server / stream client
 
 | 套件 | 结果 |
 |---|---|
-| spike/registry | 26 / 26 pass |
+| spike/registry | 30 / 30 pass |
 | spike/adapter | 2 / 2 pass |
 | CLI e2e（手动） | publish / list / verify / cardUrl 通过 |
 
@@ -31,7 +31,7 @@ spike/fixtures/   样例 agent card / card server / stream client
 - SQLite 重启恢复；
 - 契约：状态码与错误信封。
 
-**未做**：负载/浸泡测试、真实 TLS、真实代理、真实 GitHub Actions、HA、多租户压测。
+**未做**：负载/浸泡测试、企业 HTTP 代理（CONNECT/101）、真实 GitHub Actions、HA、多租户压测。
 
 ## 3. Q1–Q6 结论
 
@@ -39,9 +39,9 @@ spike/fixtures/   样例 agent card / card server / stream client
 |---|---|---|---|---|
 | Q1 | Agent Card 能否覆盖能力/传输/认证？ | `fixtures/agent.json` 用 `skills`、`supportedInterfaces`、`securitySchemes`，仅 1 个 `extensions` 对象（org/labels/preset） | **能**，扩展 ≤2；数据产品目前放 `skills[].tags`，语义偏弱 | 高（发现）/ 中（数据产品） |
 | Q2 | 60s lease + 3× 剔除是否够用？ | store/server 测试用 1s lease + 2× 验证剔除；发现过滤 stale | **够用**；建议 30s 心跳、3×、`Retry-After` 自适应 | 高 |
-| Q3 | 命名空间用 OIDC 还是 DNS？ | token/OIDC/DNS/HTTP 全部实现；OIDC 用本地 RSA+JWKS mock 验证 | **CI 用 GitHub OIDC，企业域名用 DNS**；token 仅开发 | 中（OIDC 未跑真实 Actions） |
+| Q3 | 命名空间用 OIDC 还是 DNS？ | token/OIDC/DNS/HTTP 全部实现；OIDC 已用本地 HTTP JWKS issuer 做全链路验证，并附 GitHub Actions 工作流模板 | **CI 用 GitHub OIDC，企业域名用 DNS**；token 仅开发 | 中（未在真实 Actions 运行） |
 | Q4 | CLI 能否在 CI 无交互发布？ | publish/list/verify 可用；`COLLAB_OIDC_TOKEN` 自动填充；未打印密钥 | **能**；需补 token 刷新与 401 重试 | 高（单次）/ 中（长任务） |
-| Q5 | 反向通道在代理后是否可用？ | 本地 WSS 回显通过；未测企业代理/TLS 终止 | **未知**；P1 必须实测，并保留轮询兜底 | 低 |
+| Q5 | 反向通道在代理后是否可用？ | 本地 WSS 通过；TLS 终止代理（openssl 自签）WSS 握手通过；已实现轮询兜底 | **TLS 场景通过，企业 HTTP 代理/101 拦截未测** | 中 |
 | Q6 | Card 回抓失败的 UX 是否可接受？ | 不可达返回 422，不进入 available | **可接受**；但 NAT 后 agent 无入站 Card，需要“内联 Card + 签名”或 registry 缓存 | 中 |
 
 ## 4. 已验证 / 未验证的 ADR
@@ -93,8 +93,15 @@ spike/fixtures/   样例 agent card / card server / stream client
 
 预估：6–8 周（1–2 人）。
 
-## 8. 建议下一步
+## 8. P1a 进展（2026-12-09）
 
-1. P1a：代理/WSS 验证 + 真实 OIDC（1 周）；
-2. P1b：PostgreSQL/Redis + HA（2 周）；
-3. P1c：插件接入 + 数据面 manifest（3 周）。
+- 轮询兜底：`GET /v1/sessions/{id}/tasks/next`、`POST /v1/tasks/{id}/result`，离线任务入队，WS 连接后 flush；
+- TLS/WSS：openssl 自签 + TLS 终止代理验证通过；
+- OIDC：本地 HTTP JWKS issuer 全链路验证通过；`.github/workflows/p0-registry-oidc.yml` 提供真实 Actions 模板；
+- 仍未验证：企业 HTTP 代理、真实 Actions 运行、负载/HA。
+
+## 9. 建议下一步
+
+1. P1a-remain：企业代理实测 + 真实 Actions OIDC；
+2. P1b：PostgreSQL/Redis + HA；
+3. P1c：插件接入 + 数据面 manifest。

@@ -1,0 +1,26 @@
+name: p0-registry-oidc
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish to the collaboration registry with GitHub OIDC
+        env:
+          COLLAB_REGISTRY: ${{ secrets.COLLAB_REGISTRY_URL }}
+          COLLAB_REGISTRY_TOKEN: ${{ secrets.COLLAB_REGISTRY_TOKEN }}
+        run: |
+          TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=collab-registry" | jq -r .value)
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('spike/fixtures/agent.json','utf8'));m.namespace='github:'+process.env.GITHUB_REPOSITORY_OWNER;m.proof={type:'github-oidc'};fs.writeFileSync('/tmp/agent-oidc.json',JSON.stringify(m))"
+          COLLAB_OIDC_TOKEN="$TOKEN" node spike/cli/bin/collab-registry.mjs publish /tmp/agent-oidc.json

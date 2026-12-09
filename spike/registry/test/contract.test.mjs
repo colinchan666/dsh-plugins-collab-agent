@@ -97,7 +97,9 @@ test('contract: error envelope', async t => {
     401,
     'INVALID_SESSION_TOKEN',
   )
-  await expectError(await post(base, '/v1/sessions/s1/tasks', { task: { kind: 'echo' } }), 409, 'SESSION_OFFLINE')
+  const queued = await post(base, '/v1/sessions/s1/tasks', { task: { kind: 'echo' } })
+  assert.equal(queued.status, 202)
+  assert.equal((await queued.json()).queued, true)
 })
 
 test('contract: discovery exposes A2A cards', async t => {

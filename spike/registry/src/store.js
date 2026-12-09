@@ -61,6 +61,12 @@ export class RegistryStore {
 
   get(sessionId) { return this.sessions.get(sessionId) }
 
+  authenticate(sessionId, token) {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined || token !== session.token) return undefined
+    return session
+  }
+
   publicView(session) {
     return {
       sessionId: session.sessionId,

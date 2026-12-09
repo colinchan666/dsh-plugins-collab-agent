@@ -64,6 +64,42 @@ client → server  {"type":"task.result","taskId":"...","ok":true}
 SESSION_ID=agent-quant-1 SESSION_TOKEN=<token> node spike/fixtures/stream-client.mjs
 ```
 
+### 离线队列 / 轮询
+
+无 WS 时任务进入队列：
+
+```bash
+# 下发（queued=true）
+curl -X POST .../v1/sessions/s1/tasks -d '{"task":{"kind":"echo"}}'
+
+# 轮询领取（204 表示暂无任务，带 Retry-After: 5）
+curl -H "Authorization: Bearer <sessionToken>" .../v1/sessions/s1/tasks/next
+
+# 回传结果
+curl -X POST -H "Authorization: Bearer <sessionToken>" .../v1/tasks/<taskId>/result -d '{"ok":true}'
+```
+
+WS 连接后队列自动 flush。
+
+### TLS / WSS
+
+`test/tls.test.mjs` 用 openssl 自签证书 + TLS 终止代理验证 `wss://` 握手与 hello/welcome。
+企业 HTTP 代理（CONNECT）与 101 拦截仍待真实网络验证。
+
+### 本地 OIDC issuer
+
+```bash
+node spike/fixtures/oidc-issuer.mjs          # :8899
+PRINT_TOKEN=1 OIDC_OWNER=acme node spike/fixtures/oidc-issuer.mjs
+```
+
+用于本地验证 JWKS + RS256 全链路。
+
+### GitHub Actions
+
+`.github/workflows/p0-registry-oidc.yml` 提供真实 OIDC 模板（`workflow_dispatch`，需要
+`COLLAB_REGISTRY_URL` / `COLLAB_REGISTRY_TOKEN` secrets）。
+
 ## 验证方式
 
 `proof.type` 支持：

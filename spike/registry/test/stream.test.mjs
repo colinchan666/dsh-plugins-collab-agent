@@ -72,17 +72,25 @@ test('a stream receives a task and reports a result', async t => {
   assert.equal(result.ok, true)
 })
 
-test('dispatching to an offline session fails', async t => {
+test('dispatching to an offline session queues the task', async t => {
   const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' } })
   const base = await listen(server)
   t.after(() => server.close())
-  await register(base, 's2')
+  const registered = await register(base, 's2')
 
   const dispatched = await fetch(`${base}/v1/sessions/s2/tasks`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ task: { kind: 'echo' } }),
   })
-  assert.equal(dispatched.status, 409)
-  assert.equal((await dispatched.json()).error.code, 'SESSION_OFFLINE')
+  assert.equal(dispatched.status, 202)
+  const queued = await dispatched.json()
+  assert.equal(queued.queued, true)
+
+  const next = await fetch(`${base}/v1/sessions/s2/tasks/next`, {
+    headers: { authorization: `Bearer ${registered.sessionToken}` },
+  })
+  assert.equal(next.status, 200)
+  const { task } = await next.json()
+  assert.equal(task.taskId, queued.taskId)
 })
