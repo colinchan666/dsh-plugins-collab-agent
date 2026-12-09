@@ -1,7 +1,6 @@
 import { acceptWebSocket } from './websocket.js'
 
-export function attachStream(server, { store, results, queue }) {
-  const streams = new Map()
+export function attachStream(server, { store, queue, presence, results }) {
   server.on('upgrade', (request, socket) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (url.pathname !== '/v1/stream') {
@@ -21,7 +20,7 @@ export function attachStream(server, { store, results, queue }) {
           return
         }
         sessionId = message.sessionId
-        streams.set(sessionId, connection)
+        presence.attach(sessionId, connection)
         connection.send(JSON.stringify({ type: 'welcome', sessionId }))
         const pending = queue.get(sessionId)
         if (pending !== undefined && pending.length > 0) {
@@ -32,19 +31,12 @@ export function attachStream(server, { store, results, queue }) {
       }
       if (message?.type === 'task.result') {
         results.set(message.taskId, { ok: message.ok === true, at: Date.now() })
+        return
       }
     })
     connection.onClose(() => {
-      if (sessionId !== undefined && streams.get(sessionId) === connection) streams.delete(sessionId)
+      if (sessionId !== undefined) presence.detach(sessionId, connection)
     })
   })
-  return {
-    streams,
-    dispatch(sessionId, task) {
-      const connection = streams.get(sessionId)
-      if (connection === undefined) return false
-      connection.send(JSON.stringify({ type: 'task.assign', task }))
-      return true
-    },
-  }
+  return { dispatch: (sessionId, task) => presence.dispatch(sessionId, task) }
 }

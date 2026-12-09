@@ -164,6 +164,12 @@ CLI 会读取 `COLLAB_OIDC_TOKEN` / `GITHUB_OIDC_TOKEN` 填充 `proof.token`，m
 
 完整 API 契约见 [`registry/CONTRACT.md`](registry/CONTRACT.md)，由 `test/contract.test.mjs` 覆盖。
 
+## 多副本（P1b）
+
+- `src/presence.js`：`LocalBus` + `ReplicaPresence`，按 owner 做跨副本任务路由；
+- `test/multi-replica.test.mjs`：两个副本共享 store/bus，任务从 A 路由到 B；
+- `schema.sql` / `docker-compose.yml`：PostgreSQL + Redis 拓扑（本机未运行）。
+
 ## 说明
 
 - 这是 spike：默认内存存储（可开 SQLite）、单进程、无 HA；

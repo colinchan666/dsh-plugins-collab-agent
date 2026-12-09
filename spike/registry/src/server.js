@@ -5,6 +5,7 @@ import { httpError, verifyNamespace } from './namespace.js'
 import { createOidcVerifier } from './oidc.js'
 import { attachStream } from './stream.js'
 import { openDatabase } from './db.js'
+import { LocalBus, ReplicaPresence } from './presence.js'
 
 const MAX_BODY = 1_000_000
 
@@ -18,9 +19,14 @@ export function createRegistryServer({
   oidc,
   resolveTxt,
   dbFile,
+  store: injectedStore,
+  bus: injectedBus,
 } = {}) {
-  const db = dbFile === undefined ? undefined : openDatabase(dbFile)
-  const store = new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
+  const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
+  const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
+  const bus = injectedBus ?? new LocalBus()
+  const presence = new ReplicaPresence({ bus })
+  presence.start()
   const oidcVerifier = oidc === undefined
     ? undefined
     : createOidcVerifier({ ...oidc, fetchImpl: oidc.fetchImpl ?? fetchImpl })
@@ -87,7 +93,7 @@ export function createRegistryServer({
         const body = await readJson(request)
         const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
         taskOwners.set(task.taskId, sessionId)
-        if (hub.dispatch(sessionId, task)) {
+        if (await hub.dispatch(sessionId, task)) {
           return send(response, 202, { taskId: task.taskId, queued: false })
         }
         const pending = queue.get(sessionId) ?? []
@@ -144,11 +150,12 @@ export function createRegistryServer({
   const results = new Map()
   const queue = new Map()
   const taskOwners = new Map()
-  const hub = attachStream(server, { store, results, queue })
+  const hub = attachStream(server, { store, results, queue, presence })
   const sweeper = setInterval(() => store.sweep(), 10_000)
   sweeper.unref?.()
   server.on('close', () => {
     clearInterval(sweeper)
+    presence.stop()
     if (db !== undefined) db.close()
   })
   return { server, store, hub, results, db }

@@ -100,7 +100,13 @@ spike/fixtures/   样例 agent card / card server / stream client
 - OIDC：本地 HTTP JWKS issuer 全链路验证通过；`.github/workflows/p0-registry-oidc.yml` 提供真实 Actions 模板；
 - 仍未验证：企业 HTTP 代理、真实 Actions 运行、负载/HA。
 
-## 9. 建议下一步
+## 9. P1b 进展（2026-12-09）
+
+- 多副本 presence 抽象 + LocalBus 路由测试通过（31 / 31）；
+- PostgreSQL schema 与 docker-compose 已提供；
+- 真实 PostgreSQL/Redis 未运行（环境无 Docker），RedisBus/PostgresStore 待实现。
+
+## 10. 建议下一步
 
 1. P1a-remain：企业代理实测 + 真实 Actions OIDC；
 2. P1b：PostgreSQL/Redis + HA；
