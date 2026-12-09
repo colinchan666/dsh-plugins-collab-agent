@@ -672,3 +672,67 @@ GitOps 清单        → presence/任务必须另设 relay
 - 状态：`proposed | accepted | superseded | rejected`
 - 模板：`docs/adr/0000-template.md`
 - 每个 P0 决策一条 ADR，实现前先落 `accepted`。
+
+## 15. 注册中心形态与客户端生命周期
+
+### 15.1 三种形态
+
+| 形态 | 启动方式 | 作用域 | 持久化 | 多用户 | NAT | HA | 适用 |
+|---|---|---|---|---|---|---|---|
+| **本地文件 registry** | 无进程，插件读写 `registry.json` | 单机 | 文件 | ❌ | — | — | 现状、单机协作 |
+| **embedded（dev-only）** | 插件进程内起 HTTP/SQLite | 单机 | SQLite | ❌ | — | — | 本地开发、演示 |
+| **standalone service** | 独立进程/容器 | 组织/团队 | PostgreSQL | ✅ | ✅ | ✅ | 生产 |
+
+- 本地文件 registry：无网络、无心跳，注册信息随文件更新；
+- embedded：`registry.mode=embedded`，仅开发用，不能作为组织拓扑；
+- standalone：spike 已实现 HTTP + 心跳 + WSS + SQLite，生产替换为 PostgreSQL + Redis/NATS。
+
+### 15.2 生产拓扑
+
+```text
+┌─────────────┐   HTTPS    ┌─────────────────────────────┐
+│ DSH Session │ ─────────▶ │ Registry Service (stateless) │
+│ (agent host)│ ◀─ WSS ─── │  + PostgreSQL (catalog)      │
+└──────┬──────┘            │  + Redis/NATS (presence)     │
+       │                   └──────────────┬──────────────┘
+       │ presigned PUT/GET                │
+       ▼                                  ▼
+┌─────────────────────────────────────────────────────────┐
+│ Object Storage (S3/OSS/WebDAV)                          │
+└─────────────────────────────────────────────────────────┘
+```
+
+要点：
+
+- registry 独立部署，7×24 在线；
+- 客户端只连接，不启动 registry；
+- 多副本 + 无状态 API；presence 走 Redis/NATS；
+- 反向 WSS 由 relay 承载，穿透 NAT；
+- 数据面与注册中心分离。
+
+### 15.3 客户端生命周期
+
+```text
+启动
+  → 读取配置 registry.url / orgId / token
+  → POST /v1/sessions 注册（拿 sessionToken）
+  → 定时 heartbeat（202 + Retry-After）
+  → 建立 WSS /v1/stream（hello → welcome）
+  → 接收 task.assign / 回传 task.result
+  → 退出 DELETE /v1/sessions
+断线：指数退避重连；无法长连接则轮询
+```
+
+### 15.4 为什么生产不能随客户端启动
+
+1. **多用户共享**：注册中心服务整个组织，不能每用户各起一个；
+2. **可达性**：用户机器在 NAT 后，其他 supervisor 无法连到“你机器上的注册中心”；
+3. **presence/任务路由**：需要 7×24 在线、HA、持久化；
+4. **数据面**：对象存储/元数据库是共享资源；
+5. **审计**：注册、offer、任务事件要集中留存。
+
+### 15.5 建议
+
+- **生产**：独立部署 registry service；客户端只连接；
+- **开发**：`spike/registry` 本地 `npm start`，插件配置 `registry.url=http://127.0.0.1:8787`；
+- **单机**：保留本地文件 registry，或提供 embedded 模式，不作为组织级拓扑。
