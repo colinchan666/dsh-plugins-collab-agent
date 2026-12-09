@@ -76,7 +76,7 @@ export function createAccessPolicy({
       // The writer owns the round content while it is a draft; the auditor owns
       // only the round's audit directory while it is pending audit.
       if (isWriter) return round !== undefined && round.status === 'draft' && !inAudit
-      if (isAuditor) return round !== undefined && round.status === 'pending_audit' && inAudit
+      if (isAuditor) return round !== undefined && round.status === 'pending_audit' && inAudit && relative[4] === sessionId
       return false
     }
     if (isWriter || isAuditor) return true

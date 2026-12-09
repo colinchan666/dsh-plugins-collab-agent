@@ -162,6 +162,7 @@ test('agent/created prepares the layout, moves the cwd, and registers gated tool
     assert.equal(typeof doctorOutput.package.version, 'string')
     assert.equal(typeof doctorOutput.data.datasets, 'number')
     assert.equal(typeof doctorOutput.runtime.platform, 'string')
+    assert.ok(Array.isArray(doctorOutput.sandbox.missingRoots))
     for (const name of ['collab_info', 'collab_peers', 'collab_send', 'collab_inbox']) {
       const entry = harness.tools.find(tool => tool.definition.name === name)
       assert.equal(entry.options.when({ agent: a }), true, name)
@@ -680,7 +681,7 @@ test('a worker can write only its delivery subdirectory, and only while the proj
     assert.match(manifest.files[0].mode, /^0[0-7]{3}$/)
     assert.ok(guard({ agent: worker, name: 'write', arguments: { path: path.join(workspace, '.dsh-collab', 'sessions', A, 'private', 'x.md') } }))
     const complete = harness.tools.find(entry => entry.definition.name === 'collab_task_complete')
-    await complete.definition.execute({ taskId, summary: 'written' }, { agent: worker })
+    await complete.definition.execute({ subtaskId: taskId, summary: 'written' }, { agent: worker })
     await close.definition.execute({ taskId: created.taskId }, { agent: supervisor })
     assert.ok(guard({ agent: worker, name: 'write', arguments: { path: path.join(deliveryDir, 'result.md') } }))
     assert.equal(guard({ agent: worker, name: 'read', arguments: { path: path.join(deliveryDir, 'result.md') } }), undefined)
@@ -1823,4 +1824,121 @@ test('the data panel exposes sharing, quality gates, and the manifest', async ()
     const listed = admin.panel(supervisorA, 'dataList', {})
     assert.ok(listed.supervisors.includes(supervisorB))
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('an auditor can write only the pending round audit directory', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-audit-write-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: A, worker: B, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: A, worker: D, offer: true, role: 'auditor' })
+    const harness = fakeHarness(workspace)
+    const policy = { resolve: () => ({ mode: 'workspace-write', additionalWritableRoots: [] }) }
+    harness.ctx.provide('sandboxPolicy', policy)
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      relationshipsPath,
+      perSessionSandbox: true,
+    })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const writer = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, writer, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const call = (name, agent, args) => JSON.parse(tool(name).execute(args, { agent }))
+    call('collab_data_set_prefix', supervisor, { prefix: 'test' })
+    call('collab_data_create', supervisor, { name: 'audit-write' })
+    call('collab_data_set_writer', supervisor, { sessionId: B })
+    call('collab_data_set_auditor', supervisor, { sessionId: D })
+    const draft = call('collab_data_begin_write', writer, { datasetName: 'test-audit-write' })
+    fs.writeFileSync(path.join(draft.path, 'dataset-catalog.json'), '{"v":1}')
+    call('collab_data_submit', writer, { datasetName: 'test-audit-write' })
+
+    const auditorPath = call('collab_data_path', auditor, { datasetName: 'test-audit-write', version: 'v1.1' })
+    assert.equal(auditorPath.auditWrite, true)
+    assert.ok(typeof auditorPath.auditDir === 'string')
+    const auditorRoots = policy.resolve({ session: { id: D } }).additionalWritableRoots
+    assert.ok(auditorRoots.includes(auditorPath.auditDir))
+
+    const writerPath = call('collab_data_path', writer, { datasetName: 'test-audit-write', version: 'v1.1' })
+    assert.equal(writerPath.auditWrite, undefined)
+    const writerRoots = policy.resolve({ session: { id: B } }).additionalWritableRoots
+    assert.ok(!writerRoots.includes(auditorPath.auditDir))
+
+    call('collab_data_audit', auditor, { datasetName: 'test-audit-write', version: 'v1.1', decision: 'approve' })
+    const afterApprove = policy.resolve({ session: { id: D } }).additionalWritableRoots
+    assert.ok(!afterApprove.includes(auditorPath.auditDir))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('audit target errors describe the full auditOf rule', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-audit-rule-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const relationshipsPath = path.join(root, 'relationships.json')
+    const relationships = new RelationshipStore(relationshipsPath)
+    relationships.upsert({ supervisor: A, worker: B, offer: true, role: 'worker' })
+    relationships.upsert({ supervisor: A, worker: D, offer: true, role: 'auditor' })
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json'), relationshipsPath })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    const worker = harness.makeAgent(B, PRESET)
+    const auditor = harness.makeAgent(D, PRESET)
+    for (const agent of [supervisor, worker, auditor]) await harness.emit('agent/created', { agent, source: 'startup' })
+    await harness.commands[0].handler({
+      agent: supervisor,
+      rawInput: `authorize ${A} ${D}`,
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    const tool = name => harness.tools.find(entry => entry.definition.name === name).definition
+    const parentTaskId = openParentTask(harness, supervisor, 'Audit rule')
+    const created = JSON.parse(tool('collab_task_create').execute({
+      taskId: parentTaskId,
+      title: 'Execute step',
+      instruction: 'do work',
+      acceptance: 'done',
+    }, { agent: supervisor }))
+    const executeSubtaskId = created.subtask.id
+    const audit = JSON.parse(tool('collab_task_create').execute({
+      taskId: parentTaskId,
+      title: 'Audit step',
+      instruction: 'audit work',
+      acceptance: 'audited',
+      kind: 'audit',
+      auditOf: [executeSubtaskId],
+    }, { agent: supervisor }))
+    await assert.rejects(
+      Promise.resolve(tool('collab_task_assign').execute({ taskId: audit.subtask.id, worker: D }, { agent: supervisor })),
+      /auditOf must reference a done execute subtask/u,
+    )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('collab_data_create explains how to set the prefix', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-prefix-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, { advancedCommands: true, registryPath: path.join(root, 'registry.json') })
+    const supervisor = harness.makeAgent(A, 'supervisor')
+    await harness.emit('agent/created', { agent: supervisor, source: 'startup' })
+    const create = harness.tools.find(entry => entry.definition.name === 'collab_data_create').definition
+    assert.throws(
+      () => create.execute({ name: 'no-prefix' }, { agent: supervisor }),
+      /collab_data_set_prefix/u,
+    )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

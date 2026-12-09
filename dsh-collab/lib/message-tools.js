@@ -6,7 +6,7 @@ export function createMessageTools({
   requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
   collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
   inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-  collabAdmin, isSupervisorSession, sessionDirectory, agentPresets, packageInfo, dataStore,
+  collabAdmin, isSupervisorSession, sessionDirectory, agentPresets, packageInfo, dataStore, sandboxHealth,
 }) {
   return [
     {
@@ -62,6 +62,7 @@ export function createMessageTools({
           packageInfo,
           data,
           runtime: { platform: process.platform, node: process.version },
+          sandbox: typeof sandboxHealth === 'function' ? sandboxHealth() : [],
         }))
       },
     },

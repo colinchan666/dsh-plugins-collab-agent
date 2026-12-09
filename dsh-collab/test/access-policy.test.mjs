@@ -78,6 +78,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
     assert.equal(policy('session-writer').dataAccessFor(metadata, true), false)
     // auditor owns the pending round audit directory only
     assert.equal(policy('session-auditor').dataAccessFor(pendingAudit, true), true)
+    assert.equal(policy('session-auditor').dataAccessFor(path.join(path.dirname(path.dirname(pendingAudit)), 'other', 'report.md'), true), false)
     assert.equal(policy('session-auditor').dataAccessFor(pending, true), false)
     assert.equal(policy('session-auditor').dataAccessFor(draftAudit, true), false)
     assert.equal(policy('session-auditor').dataAccessFor(metadata, true), false)

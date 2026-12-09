@@ -309,6 +309,16 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  const sandboxHealth = () => {
+    const issues = []
+    for (const [sessionId, roots] of sandboxDeliveryRoots) {
+      for (const root of roots) {
+        if (!fs.existsSync(root)) issues.push({ sessionId, root })
+      }
+    }
+    return issues
+  }
+
   const bindDeliverySandbox = (sessionId, directory, writable = true) => {
     pruneSandboxRoots(sessionId)
     const resolved = path.resolve(directory)
@@ -1066,7 +1076,7 @@ export function apply(ctx, config = {}) {
     requireSelf, infoText, peersText, refreshRegistry, registry, auth, isSessionId,
     collabSessions, MAX_MESSAGE_BYTES, sendMessage, wakePeer, credentialPath,
     inboxText, isDirectory, collectHealth, tasks, requests, relationships, audit,
-    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO, dataStore,
+    collabAdmin, isSupervisorSession, sessionDirectory, agentPresets: ctx.get('agentPresets'), packageInfo: PACKAGE_INFO, dataStore, sandboxHealth,
   })
 
   const requestTools = createRequestTools({
@@ -1406,8 +1416,23 @@ export function apply(ctx, config = {}) {
         throw new Error('dataset is not readable by this session')
       }
       if (dir === undefined) throw new Error('dataset has no readable version')
+      let auditDir
+      if (isAuditor) {
+        const roundId = version ?? metadata.activeRound
+        const round = metadata.versions.find(item => item.id === roundId)
+        if (round !== undefined && round.kind === 'round' && round.status === 'pending_audit') {
+          auditDir = path.join(dir, 'audit', exec.agent.id)
+          bindDeliverySandbox(exec.agent.id, auditDir, true)
+        }
+      }
       bindDeliverySandbox(exec.agent.id, dir, false)
-      return JSON.stringify({ datasetName, path: dir, read: true, write: false })
+      return JSON.stringify({
+        datasetName,
+        path: dir,
+        read: true,
+        write: false,
+        ...(auditDir === undefined ? {} : { auditDir, auditWrite: true }),
+      })
     },
   })
   ctx.tools.register({
@@ -1694,6 +1719,10 @@ export function apply(ctx, config = {}) {
       if (decision === 'approve' && config.writerSessionId !== null) {
         releaseDeliverySandbox(config.writerSessionId, dataStore.versionPath(datasetName, String(args?.version)))
       }
+      releaseDeliverySandbox(
+        exec.agent.id,
+        path.join(dataStore.versionPath(datasetName, String(args?.version)), 'audit', exec.agent.id),
+      )
       return JSON.stringify({ dataset: result })
     },
   })

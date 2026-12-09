@@ -2,7 +2,7 @@
 export function collectHealth({
   sessionId, registryEntries, relationships, grants, tasks, requests, auditEntries, isSupervisor,
   sessions = [], selfSession = undefined, now = Date.now(), mount = undefined, packageInfo = undefined,
-  data = undefined, runtime = undefined,
+  data = undefined, runtime = undefined, sandbox = [],
 }) {
   const presetOf = id => registryEntries.find(entry => entry.sessionId === id)?.preset
   const invalidRelationships = relationships.filter(relationship => (
@@ -30,6 +30,7 @@ export function collectHealth({
     ...(packageInfo === undefined ? {} : { package: packageInfo }),
     ...(data === undefined ? {} : { data }),
     ...(runtime === undefined ? {} : { runtime }),
+    sandbox: { missingRoots: sandbox },
     preset: selfSession === undefined ? null : {
       sessionId: selfSession.sessionId,
       preset: selfSession.preset ?? null,

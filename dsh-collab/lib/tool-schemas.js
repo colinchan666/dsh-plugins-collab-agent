@@ -89,10 +89,19 @@ export const TASK_REJECT_PARAMETERS = {
   additionalProperties: false,
 }
 
+export const SUBTASK_ID_PARAMETERS = {
+  type: 'object',
+  properties: {
+    subtaskId: { type: 'string', description: 'Subtask id (subtask-...) returned by collab_task_accept.' },
+    taskId: { type: 'string', description: 'Legacy alias for subtaskId; prefer subtaskId.' },
+  },
+  additionalProperties: false,
+}
+
 export const TASK_PROGRESS_PARAMETERS = {
   type: 'object',
   properties: {
-    taskId: { type: 'string' },
+    taskId: { type: 'string', description: 'Subtask id (subtask-...), not the parent task id.' },
     note: { type: 'string' },
   },
   required: ['taskId', 'note'],
@@ -102,7 +111,8 @@ export const TASK_PROGRESS_PARAMETERS = {
 export const TASK_COMPLETE_PARAMETERS = {
   type: 'object',
   properties: {
-    taskId: { type: 'string' },
+    subtaskId: { type: 'string', description: 'Subtask id (subtask-...) returned by collab_task_accept, not the parent task id.' },
+    taskId: { type: 'string', description: 'Legacy alias for subtaskId; prefer subtaskId.' },
     summary: { type: 'string', description: 'Concise result summary.' },
     details: { type: 'string', description: 'Optional longer result details.' },
     artifacts: {
@@ -111,14 +121,14 @@ export const TASK_COMPLETE_PARAMETERS = {
       description: 'Optional paths under the delivery subdirectory.',
     },
   },
-  required: ['taskId', 'summary'],
+  required: ['summary'],
   additionalProperties: false,
 }
 
 export const TASK_FAIL_PARAMETERS = {
   type: 'object',
   properties: {
-    taskId: { type: 'string' },
+    taskId: { type: 'string', description: 'Subtask id (subtask-...), not the parent task id.' },
     reason: { type: 'string' },
   },
   required: ['taskId', 'reason'],

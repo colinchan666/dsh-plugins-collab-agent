@@ -153,7 +153,7 @@ export class DataStore {
   resolveDatasetName(supervisor, name) {
     const config = this.supervisorConfig(supervisor)
     if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
-      throw new Error('configure a dataset name prefix before creating datasets')
+      throw new Error('configure a dataset name prefix before creating datasets; call collab_data_set_prefix({ prefix: "<at most 8 chars, globally unique>" }) first')
     }
     const base = normalizeName(name)
     if (base.length === 0) throw new Error('dataset name is required')
@@ -167,7 +167,7 @@ export class DataStore {
     return withFileLock(this.supervisorPath(supervisor), () => {
       const config = this.supervisorConfig(supervisor)
       if (typeof config.datasetPrefix !== 'string' || config.datasetPrefix.length === 0) {
-        throw new Error('configure a dataset name prefix before adding a data writer')
+        throw new Error('configure a dataset name prefix before adding a data writer; call collab_data_set_prefix({ prefix: "<at most 8 chars, globally unique>" }) first')
       }
       config.writerSessionId = writerSessionId
       writeJson(this.supervisorPath(supervisor), config)
