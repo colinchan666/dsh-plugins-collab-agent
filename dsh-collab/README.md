@@ -338,7 +338,8 @@ Use `collab_doctor` for a read-only health snapshot of the collaboration session
 - task / active task counts;
 - request / active request counts;
 - audit readability;
-- `sandbox.missingRoots`: writable roots that no longer exist (dead-path check).
+- `sandbox.missingRoots`: writable/read roots that no longer exist (dead-path check);
+  dead roots are also pruned by a 60-second background sweep.
 
 The append-only audit log lives at:
 

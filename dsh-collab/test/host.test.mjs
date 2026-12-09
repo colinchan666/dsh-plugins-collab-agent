@@ -1872,6 +1872,9 @@ test('an auditor can write only the pending round audit directory', async () => 
     call('collab_data_audit', auditor, { datasetName: 'test-audit-write', version: 'v1.1', decision: 'approve' })
     const afterApprove = policy.resolve({ session: { id: D } }).additionalWritableRoots
     assert.ok(!afterApprove.includes(auditorPath.auditDir))
+
+    const doctor = JSON.parse(tool('collab_doctor').execute({}, { agent: supervisor }))
+    assert.ok(doctor.sandbox.missingRoots.some(item => item.root === auditorPath.auditDir))
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

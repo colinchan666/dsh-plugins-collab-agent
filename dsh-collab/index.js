@@ -37,6 +37,7 @@ import { createDeliveryTools } from './lib/delivery-tools.js'
 import { createTaskTools } from './lib/task-tools.js'
 import { createSessionDirectory } from './lib/session-directory.js'
 import { collectHealth } from './lib/health.js'
+import { inspectSandboxRoots } from './lib/sandbox-health.js'
 import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
 import { DataStore } from './lib/data-store.js'
 import { createAccessPolicy } from './lib/access-policy.js'
@@ -309,15 +310,11 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  const sandboxHealth = () => {
-    const issues = []
-    for (const [sessionId, roots] of sandboxDeliveryRoots) {
-      for (const root of roots) {
-        if (!fs.existsSync(root)) issues.push({ sessionId, root })
-      }
-    }
-    return issues
-  }
+  const sandboxHealth = ({ prune = false } = {}) => inspectSandboxRoots({
+    tables: [sandboxDeliveryRoots, sandboxReadRoots],
+    exists: fs.existsSync,
+    prune,
+  })
 
   const bindDeliverySandbox = (sessionId, directory, writable = true) => {
     pruneSandboxRoots(sessionId)
@@ -2280,6 +2277,12 @@ export function apply(ctx, config = {}) {
     for (const timer of executionTimers.values()) clearTimeout(timer)
     executionTimers.clear()
   }, 'collab:request-timeouts')
+
+  ctx.effect(() => {
+    const timer = setInterval(() => { sandboxHealth({ prune: true }) }, 60_000)
+    timer.unref?.()
+    return () => clearInterval(timer)
+  }, 'collab:sandbox-prune')
 
   ctx.effect(() => {
     const timer = setInterval(() => { void flushNotices() }, 5000)
