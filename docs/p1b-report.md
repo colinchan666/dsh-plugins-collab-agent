@@ -37,20 +37,30 @@
 - pub/sub 任务路由；
 - `test/redis.test.mjs` 验证两个 `ReplicaPresence` 通过真实 Redis 路由任务。
 
-### 2.4 测试
+### 2.4 完整 server e2e
+
+`test/server-postgres-redis.test.mjs`：
+
+- 两个 HTTP server 共享 `PostgresStore` 与不同的 `RedisBus`；
+- 会话在 A 注册，WS 连到 B；
+- 任务从 A 下发 → Redis owner 路由到 B → B 投递 → 回执 → B 查询结果。
+
+### 2.5 测试
 
 ```text
-带真实后端: 35 / 35 pass
-不带后端:   31 pass + 4 skip
+带真实后端: 36 / 36 pass
+不带后端:   31 pass + 5 skip
 ```
+
+测试串行（`--test-concurrency=1`），因为多个用例共享 `sessions` 表。
 
 ## 3. 未完成
 
 | 项 | 说明 |
 |---|---|
-| HTTP server 接 PostgresStore | store 接口目前是同步的，需要异步化（server 已 async，可改） |
-| HTTP server 接 RedisBus | `createRegistryServer({ bus })` 已可注入；`presence.start()` 需等待订阅就绪 |
 | 离线队列 | 当前在副本内存，需 Redis List |
+| 故障转移 | 持有流的副本退出后的重连/owner 过期未测 |
+| 负载 | 无压测 |
 | 故障转移 | 持有流的副本退出后的重连/owner 过期未测 |
 | 负载 | 无压测 |
 

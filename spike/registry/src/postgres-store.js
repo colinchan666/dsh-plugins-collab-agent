@@ -48,6 +48,12 @@ export class PostgresStore {
     return result.rows[0] === undefined ? undefined : this.rowToSession(result.rows[0])
   }
 
+  async authenticate(sessionId, token) {
+    const session = await this.get(sessionId)
+    if (session === undefined || token !== session.token) return undefined
+    return session
+  }
+
   async list({ skill, label } = {}) {
     const result = await this.pool.query('SELECT * FROM sessions')
     const at = this.now()

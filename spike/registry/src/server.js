@@ -26,7 +26,7 @@ export function createRegistryServer({
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus })
-  void presence.start()
+  const ready = presence.start()
   const oidcVerifier = oidc === undefined
     ? undefined
     : createOidcVerifier({ ...oidc, fetchImpl: oidc.fetchImpl ?? fetchImpl })
@@ -37,11 +37,11 @@ export function createRegistryServer({
         return send(response, 200, { ok: true })
       }
       if (request.method === 'GET' && url.pathname === '/.well-known/agents') {
-        return send(response, 200, { agents: store.list().map(item => item.card) })
+        return send(response, 200, { agents: (await store.list()).map(item => item.card) })
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') {
         return send(response, 200, {
-          sessions: store.list({
+          sessions: await store.list({
             skill: url.searchParams.get('skill') ?? undefined,
             label: url.searchParams.get('label') ?? undefined,
           }),
@@ -59,7 +59,7 @@ export function createRegistryServer({
         if (typeof body.cardUrl === 'string' && body.cardUrl.length > 0) {
           await verifyCard(body.cardUrl, card, fetchImpl)
         }
-        const result = store.register({
+        const result = await store.register({
           sessionId: typeof body.sessionId === 'string' && body.sessionId.length > 0 ? body.sessionId : crypto.randomUUID(),
           namespace,
           card,
@@ -77,7 +77,7 @@ export function createRegistryServer({
       if (nextTaskMatch !== null && request.method === 'GET') {
         requireRegistryToken(request, registryToken)
         const sessionId = decodeURIComponent(nextTaskMatch[1])
-        if (store.authenticate(sessionId, bearerToken(request) ?? '') === undefined) {
+        if ((await store.authenticate(sessionId, bearerToken(request) ?? '')) === undefined) {
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const pending = queue.get(sessionId) ?? []
@@ -106,7 +106,7 @@ export function createRegistryServer({
         const taskId = decodeURIComponent(taskResultMatch[1])
         const sessionId = taskOwners.get(taskId)
         if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
-        if (store.authenticate(sessionId, bearerToken(request) ?? '') === undefined) {
+        if ((await store.authenticate(sessionId, bearerToken(request) ?? '')) === undefined) {
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const body = await readJson(request)
@@ -126,7 +126,7 @@ export function createRegistryServer({
         requireRegistryToken(request, registryToken)
         const sessionId = decodeURIComponent(match[1])
         if (request.method === 'POST' && match[2] === '/heartbeat') {
-          const result = store.heartbeat(sessionId, bearerToken(request) ?? '')
+          const result = await store.heartbeat(sessionId, bearerToken(request) ?? '')
           if (result === undefined) throw httpError(404, 'SESSION_NOT_FOUND', `unknown session: ${sessionId}`)
           return send(response, 202, {
             sessionId,
@@ -135,7 +135,7 @@ export function createRegistryServer({
           }, { 'Retry-After': String(result.retryAfter) })
         }
         if (request.method === 'DELETE') {
-          if (!store.remove(sessionId, bearerToken(request) ?? '')) {
+          if (!(await store.remove(sessionId, bearerToken(request) ?? ''))) {
             throw httpError(404, 'SESSION_NOT_FOUND', `unknown session: ${sessionId}`)
           }
           return send(response, 200, { ok: true })
@@ -151,14 +151,14 @@ export function createRegistryServer({
   const queue = new Map()
   const taskOwners = new Map()
   const hub = attachStream(server, { store, results, queue, presence })
-  const sweeper = setInterval(() => store.sweep(), 10_000)
+  const sweeper = setInterval(() => { void store.sweep() }, 10_000)
   sweeper.unref?.()
   server.on('close', () => {
     clearInterval(sweeper)
     presence.stop()
     if (db !== undefined) db.close()
   })
-  return { server, store, hub, results, db }
+  return { server, store, hub, results, db, ready }
 }
 
 function send(response, status, body, headers = {}) {

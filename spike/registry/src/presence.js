@@ -45,9 +45,9 @@ export class ReplicaPresence {
     })
   }
 
-  attach(sessionId, connection) {
+  async attach(sessionId, connection) {
     this.local.set(sessionId, connection)
-    void this.bus.setOwner(sessionId, this.replicaId)
+    await this.bus.setOwner(sessionId, this.replicaId)
   }
 
   detach(sessionId, connection) {
