@@ -17,6 +17,7 @@ export function openDatabase(file = ':memory:') {
     CREATE TABLE IF NOT EXISTS tasks (
       task_id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL,
+      requester_session_id TEXT,
       kind TEXT,
       payload TEXT,
       status TEXT NOT NULL,
@@ -58,6 +59,7 @@ export function openDatabase(file = ':memory:') {
     CREATE INDEX IF NOT EXISTS audit_events_dataset_idx ON audit_events (dataset_name);
     CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events (created_at);
   `)
+  try { db.exec('ALTER TABLE tasks ADD COLUMN requester_session_id TEXT') } catch { /* already present */ }
   for (const [name, type] of [['summary', 'TEXT'], ['artifacts', 'TEXT']]) {
     try { db.exec(`ALTER TABLE task_results ADD COLUMN ${name} ${type}`) } catch { /* already present */ }
   }

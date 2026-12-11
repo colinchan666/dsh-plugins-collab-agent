@@ -68,3 +68,52 @@ test('cancelling a task marks it cancelled and clears active counts', async t =>
   const overview = await (await fetch(`${base}/v1/admin/overview`)).json()
   assert.equal(overview.tasks.find(task => task.taskId === dispatched.taskId).status, 'cancelled')
 })
+
+test('the requester receives a task.result over its stream', async t => {
+  const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' } })
+  const base = await listen(server)
+  t.after(() => server.close())
+  const register = async sessionId => (await (await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, namespace: 'org-quant', proof: { type: 'token', value: 'dev-quant' }, card }),
+  })).json())
+  const requester = await register('s-requester')
+  const worker = await register('s-worker')
+
+  const socket = new WebSocket(`${base.replace('http', 'ws')}/v1/stream`)
+  t.after(() => { try { socket.close() } catch { /* closed */ } })
+  const messages = []
+  socket.onmessage = event => { messages.push(JSON.parse(event.data)) }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  socket.send(JSON.stringify({ type: 'hello', sessionId: 's-requester', token: requester.sessionToken }))
+  const deadline = Date.now() + 2_000
+  while (!messages.some(message => message.type === 'welcome') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+
+  const dispatched = await (await fetch(`${base}/v1/sessions/s-worker/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-collab-session-id': 's-requester' },
+    body: JSON.stringify({ task: { instruction: 'ok' } }),
+  })).json()
+
+  await fetch(`${base}/v1/tasks/${dispatched.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: true, summary: 'done' }),
+  })
+
+  const resultDeadline = Date.now() + 2_000
+  while (!messages.some(message => message.type === 'task.result') && Date.now() < resultDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const result = messages.find(message => message.type === 'task.result')
+  assert.ok(result)
+  assert.equal(result.taskId, dispatched.taskId)
+  assert.equal(result.result.ok, true)
+  assert.equal(result.result.summary, 'done')
+})

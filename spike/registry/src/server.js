@@ -245,7 +245,10 @@ export function createRegistryServer({
           throw httpError(413, 'TASK_TOO_LARGE', `task payload exceeds ${MAX_TASK_BYTES} bytes`)
         }
         const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
-        await taskStore.setTask(task.taskId, sessionId)
+        const requester = typeof request.headers['x-collab-session-id'] === 'string'
+          ? request.headers['x-collab-session-id']
+          : undefined
+        await taskStore.setTask(task.taskId, sessionId, requester)
         if (await hub.dispatch(sessionId, task)) {
           return send(response, 202, { taskId: task.taskId, queued: false })
         }
@@ -279,6 +282,14 @@ export function createRegistryServer({
             ? body.artifacts.filter(item => typeof item === 'string').slice(0, 100)
             : undefined,
         })
+        const requester = await taskStore.getRequester(taskId)
+        if (requester !== undefined) {
+          await hub.notify(requester, {
+            type: 'task.result',
+            taskId,
+            result: await taskStore.getResult(taskId),
+          })
+        }
         return send(response, 200, { ok: true })
       }
       const resultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/)

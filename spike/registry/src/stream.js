@@ -38,5 +38,6 @@ export function attachStream(server, { store, queue, presence, results }) {
   return {
     dispatch: (sessionId, task) => presence.dispatch(sessionId, task),
     cancel: (sessionId, taskId) => presence.cancel(sessionId, taskId),
+    notify: (sessionId, message) => presence.notify(sessionId, message),
   }
 }

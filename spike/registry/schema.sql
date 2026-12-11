@@ -14,6 +14,7 @@ CREATE INDEX IF NOT EXISTS sessions_last_heartbeat_idx ON sessions (last_heartbe
 CREATE TABLE IF NOT EXISTS tasks (
   task_id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
+  requester_session_id TEXT,
   kind TEXT,
   payload JSONB,
   status TEXT NOT NULL,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 CREATE INDEX IF NOT EXISTS tasks_session_idx ON tasks (session_id, status);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS requester_session_id TEXT;
 
 CREATE TABLE IF NOT EXISTS task_results (
   task_id TEXT PRIMARY KEY,

@@ -13,10 +13,11 @@ export class MemoryTaskStore {
     this.results = new Map()
   }
 
-  async setTask(taskId, sessionId) {
-    this.tasks.set(taskId, { sessionId, createdAt: this.now(), status: 'dispatched' })
+  async setTask(taskId, sessionId, requesterSessionId) {
+    this.tasks.set(taskId, { sessionId, requesterSessionId, createdAt: this.now(), status: 'dispatched' })
   }
   async getTaskOwner(taskId) { return this.tasks.get(taskId)?.sessionId }
+  async getRequester(taskId) { return this.tasks.get(taskId)?.requesterSessionId }
   async setResult(taskId, result) {
     this.results.set(taskId, result)
     const task = this.tasks.get(taskId)
@@ -59,11 +60,14 @@ export class SqliteTaskStore {
     this.db = db
     this.now = now
     this.insertTask = db.prepare(`
-      INSERT INTO tasks (task_id, session_id, kind, payload, status, created_at)
-      VALUES (?, ?, NULL, NULL, 'dispatched', ?)
-      ON CONFLICT (task_id) DO UPDATE SET session_id = excluded.session_id, status = 'dispatched'
+      INSERT INTO tasks (task_id, session_id, requester_session_id, kind, payload, status, created_at)
+      VALUES (?, ?, ?, NULL, NULL, 'dispatched', ?)
+      ON CONFLICT (task_id) DO UPDATE SET
+        session_id = excluded.session_id,
+        requester_session_id = excluded.requester_session_id,
+        status = 'dispatched'
     `)
-    this.selectTask = db.prepare('SELECT session_id FROM tasks WHERE task_id = ?')
+    this.selectTask = db.prepare('SELECT session_id, requester_session_id FROM tasks WHERE task_id = ?')
     this.upsertResult = db.prepare(`
       INSERT INTO task_results (task_id, ok, created_at, summary, artifacts) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (task_id) DO UPDATE SET
@@ -79,8 +83,11 @@ export class SqliteTaskStore {
     this.deleteOldResults = db.prepare('DELETE FROM task_results WHERE created_at < ?')
   }
 
-  async setTask(taskId, sessionId) { this.insertTask.run(taskId, sessionId, this.now()) }
+  async setTask(taskId, sessionId, requesterSessionId) {
+    this.insertTask.run(taskId, sessionId, requesterSessionId ?? null, this.now())
+  }
   async getTaskOwner(taskId) { return this.selectTask.get(taskId)?.session_id }
+  async getRequester(taskId) { return this.selectTask.get(taskId)?.requester_session_id ?? undefined }
   async setResult(taskId, result) {
     this.upsertResult.run(
       taskId, result.ok === true ? 1 : 0, result.at ?? this.now(),
@@ -127,15 +134,23 @@ export class PostgresTaskStore {
 
   async setTask(taskId, sessionId) {
     await this.pool.query(`
-      INSERT INTO tasks (task_id, session_id, kind, payload, status, created_at)
-      VALUES ($1, $2, NULL, NULL, 'dispatched', $3)
-      ON CONFLICT (task_id) DO UPDATE SET session_id = EXCLUDED.session_id, status = 'dispatched'
-    `, [taskId, sessionId, this.now()])
+      INSERT INTO tasks (task_id, session_id, requester_session_id, kind, payload, status, created_at)
+      VALUES ($1, $2, $3, NULL, NULL, 'dispatched', $4)
+      ON CONFLICT (task_id) DO UPDATE SET
+        session_id = EXCLUDED.session_id,
+        requester_session_id = EXCLUDED.requester_session_id,
+        status = 'dispatched'
+    `, [taskId, sessionId, requesterSessionId ?? null, this.now()])
   }
 
   async getTaskOwner(taskId) {
     const result = await this.pool.query('SELECT session_id FROM tasks WHERE task_id = $1', [taskId])
     return result.rows[0]?.session_id
+  }
+
+  async getRequester(taskId) {
+    const result = await this.pool.query('SELECT requester_session_id FROM tasks WHERE task_id = $1', [taskId])
+    return result.rows[0]?.requester_session_id ?? undefined
   }
 
   async setResult(taskId, result) {

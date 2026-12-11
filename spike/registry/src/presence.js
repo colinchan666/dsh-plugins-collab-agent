@@ -43,6 +43,8 @@ export class ReplicaPresence {
       if (connection !== undefined) {
         if (message.kind === 'cancel') {
           connection.send(JSON.stringify({ type: 'task.cancel', taskId: message.taskId }))
+        } else if (message.kind === 'notify') {
+          connection.send(JSON.stringify(message.message))
         } else {
           connection.send(JSON.stringify({ type: 'task.assign', task: message.task }))
         }
@@ -70,6 +72,18 @@ export class ReplicaPresence {
     const owner = await this.bus.getOwner(sessionId)
     if (owner === undefined || owner === this.replicaId) return false
     await this.bus.publish({ targetReplicaId: owner, sessionId, task })
+    return true
+  }
+
+  async notify(sessionId, message) {
+    const connection = this.local.get(sessionId)
+    if (connection !== undefined) {
+      connection.send(JSON.stringify(message))
+      return true
+    }
+    const owner = await this.bus.getOwner(sessionId)
+    if (owner === undefined || owner === this.replicaId) return false
+    await this.bus.publish({ kind: 'notify', targetReplicaId: owner, sessionId, message })
     return true
   }
 
