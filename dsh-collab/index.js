@@ -907,6 +907,14 @@ export function apply(ctx, config = {}) {
 
   async function deliverRemoteTask(sessionId, task) {
     const taskId = typeof task?.taskId === 'string' ? task.taskId : 'unknown'
+    const size = Buffer.byteLength(JSON.stringify(task), 'utf8')
+    if (remoteRegistry !== undefined && size > remoteRegistry.maxTaskBytes) {
+      warn(`remote task ${taskId} rejected: ${size} bytes exceeds the control-plane limit ${remoteRegistry.maxTaskBytes}`)
+      if (typeof task?.taskId === 'string') {
+        try { await remoteRegistry.reportTask(task.taskId, false, sessionId) } catch { /* best effort */ }
+      }
+      return false
+    }
     const instruction = typeof task?.instruction === 'string'
       ? task.instruction
       : typeof task?.input === 'string'
@@ -2437,7 +2445,7 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async (args, exec) => {
         requireSelf(exec)
-        return JSON.stringify(await remoteRegistry.reportTask(String(args.taskId), args.ok === true))
+        return JSON.stringify(await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id))
       },
     })
     ctx.tools.register({

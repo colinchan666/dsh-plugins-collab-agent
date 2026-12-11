@@ -1954,7 +1954,7 @@ function createStubRegistry() {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    state.requests.push({ method: request.method, path: url.pathname, body })
+    state.requests.push({ method: request.method, path: url.pathname, body, headers: request.headers })
     const send = (status, payload) => {
       response.writeHead(status, { 'content-type': 'application/json' })
       response.end(JSON.stringify(payload))
@@ -2048,6 +2048,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(report.ok, true)
     const reported = stub.state.requests.find(request => request.path === '/v1/tasks/task-x/result')
     assert.equal(reported.body.ok, true)
+    assert.equal(reported.headers.authorization, 'Bearer token-1')
 
     await tool('collab_registry_unregister').execute({}, { agent })
     assert.equal(stub.state.sessions.size, 0)

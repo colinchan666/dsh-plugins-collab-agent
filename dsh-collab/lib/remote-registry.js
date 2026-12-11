@@ -191,10 +191,12 @@ export class RemoteRegistry {
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}`)
   }
 
-  async reportTask(taskId, ok) {
+  async reportTask(taskId, ok, sessionId) {
+    const state = sessionId === undefined ? undefined : this.sessions.get(sessionId)
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}/result`, {
       method: 'POST',
       body: { ok: ok === true },
+      token: state?.token,
     })
   }
 
