@@ -303,6 +303,7 @@ export function apply(ctx, config = {}) {
     ? Number(config.remoteTaskRetryDelayMs)
     : 1_000
   const remoteTaskPollers = new Map()
+  const remotePollMetrics = { attempts: 0, results: 0, misses: 0, errors: 0 }
   const freshRemoteTasks = (tasks, now = Date.now()) => tasks.filter(task => (task.at ?? 0) >= now - remoteTaskTtlMs)
   try {
     const stored = JSON.parse(fs.readFileSync(remoteTasksPath, 'utf8'))
@@ -370,16 +371,21 @@ export function apply(ctx, config = {}) {
       await handleRemoteTaskFailure(taskId, 'timeout')
       return
     }
+    remotePollMetrics.attempts += 1
     try {
       const payload = await remoteRegistry.taskResult(taskId)
       const result = payload?.result
+      remotePollMetrics.results += 1
       if (result?.ok === true) {
         recordRemoteTask(taskId, { status: 'completed' })
       } else if (result?.ok === false) {
         stopRemoteTaskPoller(taskId)
         await handleRemoteTaskFailure(taskId, 'failed')
       }
-    } catch { /* 404 while running; keep polling until timeout */ }
+    } catch (error) {
+      if (error?.status === 404) remotePollMetrics.misses += 1
+      else remotePollMetrics.errors += 1
+    }
   }
 
   async function handleRemoteTaskFailure(taskId, reason) {
@@ -2200,6 +2206,7 @@ export function apply(ctx, config = {}) {
           total: tasks.length,
           offset,
           limit,
+          metrics: { ...remotePollMetrics },
         }
       })
     }

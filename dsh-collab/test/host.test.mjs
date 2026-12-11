@@ -2086,6 +2086,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
     const admin = harness.ctx.get('collabAdmin')
     const overview = await admin.panel(A, 'registry', {})
     assert.equal(overview.remote, true)
+    assert.equal(typeof overview.metrics.attempts, 'number')
     assert.ok(overview.sessions.some(session => session.sessionId === A))
     assert.ok(overview.tasks.some(task => task.taskId === 'task-1' && task.direction === 'outbound'))
     const filtered = await admin.panel(A, 'registry', { sessionId: A })

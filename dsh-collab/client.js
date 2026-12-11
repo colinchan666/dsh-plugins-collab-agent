@@ -82,6 +82,8 @@ window.__ModuleLoader__.load({
 
       'registry.prev': '上一页',
       'registry.next': '下一页',
+      'registry.metrics': '轮询：尝试 {attempts} · 命中 {results} · 404 {misses} · 错误 {errors}',
+
 
 
       'panel.title': '协同授权',
@@ -295,6 +297,8 @@ window.__ModuleLoader__.load({
 
       'registry.prev': 'Previous',
       'registry.next': 'Next',
+      'registry.metrics': 'Polling: attempts {attempts} · hits {results} · 404 {misses} · errors {errors}',
+
 
 
       'panel.title': 'Collab access',
@@ -1790,6 +1794,7 @@ window.__ModuleLoader__.load({
       const [remote, setRemote] = React.useState(false)
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
+      const [metrics, setMetrics] = React.useState({ attempts: 0, results: 0, misses: 0, errors: 0 })
       const [total, setTotal] = React.useState(0)
       const [status, setStatus] = React.useState('')
       const [sessionFilter, setSessionFilter] = React.useState('')
@@ -1826,6 +1831,7 @@ window.__ModuleLoader__.load({
           setRemote(value.remote === true)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
+          setMetrics(value.metrics ?? { attempts: 0, results: 0, misses: 0, errors: 0 })
           setTotal(value.total ?? value.tasks?.length ?? 0)
           setStatus(nextStatus)
           setSessionFilter(nextSession)
@@ -1860,6 +1866,12 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'dsh-collab-board-title' }, t('registry.title')),
           h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: loading, onClick: () => { void load({ offset }) } }, t('registry.refresh'))),
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
+        remote ? h('p', { className: 'dsh-collab-board-muted' },
+          t('registry.metrics')
+            .replace('{attempts}', String(metrics.attempts))
+            .replace('{results}', String(metrics.results))
+            .replace('{misses}', String(metrics.misses))
+            .replace('{errors}', String(metrics.errors))) : null,
         remote ? null : h('p', { className: 'dsh-collab-board-muted' }, t('registry.off')),
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
