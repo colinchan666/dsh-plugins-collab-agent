@@ -9,6 +9,8 @@ if (typeof sharedRoot !== 'string' || sharedRoot.length === 0) {
 }
 const port = Number(process.env.PORT ?? 8790)
 const token = process.env.DATA_GATEWAY_TOKEN ?? process.env.REGISTRY_TOKEN
+const namespaceTokens = parseTokens(process.env.DATA_GATEWAY_NAMESPACE_TOKENS)
+const hasNamespaceTokens = Object.keys(namespaceTokens).length > 0
 const allowed = new Set(
   String(process.env.DATA_GATEWAY_DATASETS ?? '')
     .split(',')
@@ -18,14 +20,18 @@ const allowed = new Set(
 const dataStore = new DataStore(path.join(sharedRoot, 'data'))
 const { server } = createDataGateway({
   dataStore,
-  token,
-  ...(allowed.size === 0 ? {} : { authorize: ({ datasetName }) => allowed.has(datasetName) }),
+  token: hasNamespaceTokens ? undefined : token,
+  namespaceTokens: hasNamespaceTokens ? namespaceTokens : undefined,
+  ...(allowed.size === 0 ? {} : {
+    authorize: ({ namespace, datasetName }) => allowed.has(`${namespace}:${datasetName}`) || allowed.has(datasetName),
+  }),
 })
 server.listen(port, () => {
   console.log(`collab data gateway listening on http://127.0.0.1:${port}`)
   console.log(allowed.size === 0
     ? 'dataset ACL: all published datasets (token still required)'
     : `dataset ACL: ${[...allowed].join(', ')}`)
+  if (hasNamespaceTokens) console.log(`namespace tokens: ${Object.keys(namespaceTokens).join(', ')}`)
 })
 
 let stopping = false
@@ -36,3 +42,16 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
+
+
+function parseTokens(text) {
+  const tokens = {}
+  for (const entry of String(text ?? '').split(',')) {
+    const separator = entry.indexOf('=')
+    if (separator < 0) continue
+    const namespace = entry.slice(0, separator).trim()
+    const value = entry.slice(separator + 1).trim()
+    if (namespace.length > 0 && value.length > 0) tokens[namespace] = value
+  }
+  return tokens
+}

@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
-export function createDataGateway({ dataStore, token, authorize } = {}) {
+export function createDataGateway({ dataStore, token, namespaceTokens, authorize } = {}) {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
-    const access = await checkAccess(request, url, { token, authorize })
+    const access = await checkAccess(request, url, { token, namespaceTokens, authorize })
     if (!access.ok) return json(response, access.status, { error: { code: access.code, message: access.message } })
     const manifestMatch = url.pathname.match(/^\/v1\/datasets\/([^/]+)\/manifest$/)
     if (manifestMatch !== null && request.method === 'GET') {
@@ -55,8 +55,16 @@ function bearerToken(request) {
   return header.slice('Bearer '.length)
 }
 
-async function checkAccess(request, url, { token, authorize }) {
-  if (token !== undefined && token !== '') {
+async function checkAccess(request, url, { token, namespaceTokens, authorize }) {
+  const namespaceHeader = request.headers['x-collab-namespace']
+  const namespace = typeof namespaceHeader === 'string' && namespaceHeader.length > 0 ? namespaceHeader : undefined
+  if (namespaceTokens !== undefined && namespaceTokens !== null) {
+    const expected = namespace === undefined ? undefined : namespaceTokens[namespace]
+    const supplied = bearerToken(request) ?? request.headers['x-registry-token']
+    if (typeof expected !== 'string' || expected.length === 0 || supplied !== expected) {
+      return { ok: false, status: 401, code: 'UNAUTHORIZED', message: 'a valid namespace token is required' }
+    }
+  } else if (token !== undefined && token !== '') {
     const supplied = bearerToken(request) ?? request.headers['x-registry-token']
     if (supplied !== token) {
       return { ok: false, status: 401, code: 'UNAUTHORIZED', message: 'data gateway token is required' }
@@ -66,6 +74,7 @@ async function checkAccess(request, url, { token, authorize }) {
   const datasetName = decodeURIComponent(url.pathname.split('/')[3] ?? '')
   const decision = await authorize({
     request,
+    namespace,
     datasetName,
     version: url.searchParams.get('version') ?? undefined,
     path: url.searchParams.get('path') ?? undefined,

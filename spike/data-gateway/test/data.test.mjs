@@ -140,3 +140,39 @@ test('the gateway requires a token and honors a dataset ACL', async t => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('namespace tokens bind a token to one namespace', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-data-'))
+  try {
+    const store = publishFixture(root)
+    const gateway = createDataGateway({
+      dataStore: store,
+      namespaceTokens: { 'org-quant': 'quant-token', 'org-other': 'other-token' },
+      authorize: ({ namespace, datasetName }) => namespace === 'org-quant' && datasetName === 'remote-panel',
+    })
+    const base = await listen(gateway.server)
+    t.after(() => gateway.server.close())
+
+    const missingNamespace = await fetch(`${base}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer quant-token' },
+    })
+    assert.equal(missingNamespace.status, 401)
+
+    const wrongToken = await fetch(`${base}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer other-token', 'x-collab-namespace': 'org-quant' },
+    })
+    assert.equal(wrongToken.status, 401)
+
+    const allowed = await fetch(`${base}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer quant-token', 'x-collab-namespace': 'org-quant' },
+    })
+    assert.equal(allowed.status, 200)
+
+    const forbidden = await fetch(`${base}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer other-token', 'x-collab-namespace': 'org-other' },
+    })
+    assert.equal(forbidden.status, 403)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
