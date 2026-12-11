@@ -61,6 +61,9 @@ node src/main.js
 | `DATABASE_URL` | PostgreSQL 连接串（多机） |
 | `REDIS_URL` | Redis 连接串（多机） |
 | `TASK_TTL_MS` | task owner/result 保留时间，默认 24h |
+| `AUDIT_TTL_MS` | audit_events 保留时间，默认 30 天 |
+| `RESULT_RETRY_MS` | 未 ack 结果的重发间隔，默认 10s |
+| `MAX_RESULT_NOTIFICATIONS` | 单个结果最多周期重发次数，默认 5 |
 | `OIDC_ISSUER` | OIDC issuer |
 | `OIDC_AUDIENCE` | OIDC audience，默认 `collab-registry` |
 | `OIDC_JWKS_URL` | JWKS 地址 |
