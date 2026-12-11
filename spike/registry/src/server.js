@@ -7,6 +7,7 @@ import { attachStream } from './stream.js'
 import { openDatabase } from './db.js'
 import { LocalBus, ReplicaPresence } from './presence.js'
 import { MemoryQueue } from './queue.js'
+import { createTaskStore } from './task-store.js'
 
 const MAX_BODY = 1_000_000
 const MAX_TASK_BYTES = 64 * 1024
@@ -25,6 +26,7 @@ export function createRegistryServer({
   bus: injectedBus,
   queue: injectedQueue,
   ownerTtlSeconds,
+  taskStore: injectedTaskStore,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -97,7 +99,7 @@ export function createRegistryServer({
           throw httpError(413, 'TASK_TOO_LARGE', `task payload exceeds ${MAX_TASK_BYTES} bytes`)
         }
         const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
-        taskOwners.set(task.taskId, sessionId)
+        await taskStore.setTask(task.taskId, sessionId)
         if (await hub.dispatch(sessionId, task)) {
           return send(response, 202, { taskId: task.taskId, queued: false })
         }
@@ -107,20 +109,20 @@ export function createRegistryServer({
       const taskResultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
       if (taskResultMatch !== null && request.method === 'POST') {
         const taskId = decodeURIComponent(taskResultMatch[1])
-        const sessionId = taskOwners.get(taskId)
+        const sessionId = await taskStore.getTaskOwner(taskId)
         if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
         if ((await store.authenticate(sessionId, bearerToken(request) ?? '')) === undefined) {
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const body = await readJson(request)
-        results.set(taskId, { ok: body.ok === true, at: Date.now() })
+        await taskStore.setResult(taskId, { ok: body.ok === true, at: Date.now() })
         return send(response, 200, { ok: true })
       }
       const resultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/)
       if (resultMatch !== null && request.method === 'GET') {
         requireRegistryToken(request, registryToken)
         const taskId = decodeURIComponent(resultMatch[1])
-        const result = results.get(taskId)
+        const result = await taskStore.getResult(taskId)
         if (result === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
         return send(response, 200, { taskId, result })
       }
@@ -150,10 +152,13 @@ export function createRegistryServer({
       send(response, status, { error: { code: error.code ?? 'INTERNAL', message: error.message } })
     }
   })
-  const results = new Map()
+  const taskStore = createTaskStore({
+    taskStore: injectedTaskStore,
+    db: db ?? store.db,
+    pool: store.pool,
+  })
   const queue = injectedQueue ?? new MemoryQueue()
-  const taskOwners = new Map()
-  const hub = attachStream(server, { store, results, queue, presence })
+  const hub = attachStream(server, { store, results: taskStore, queue, presence })
   const sweeper = setInterval(() => { void store.sweep() }, 10_000)
   sweeper.unref?.()
   server.on('close', () => {
@@ -161,7 +166,7 @@ export function createRegistryServer({
     presence.stop()
     if (db !== undefined) db.close()
   })
-  return { server, store, hub, results, db, ready }
+  return { server, store, hub, results: taskStore, taskStore, db, ready }
 }
 
 function send(response, status, body, headers = {}) {

@@ -27,7 +27,7 @@ export function attachStream(server, { store, queue, presence, results }) {
         return
       }
       if (message?.type === 'task.result') {
-        results.set(message.taskId, { ok: message.ok === true, at: Date.now() })
+        await results.setResult(message.taskId, { ok: message.ok === true, at: Date.now() })
         return
       }
     })

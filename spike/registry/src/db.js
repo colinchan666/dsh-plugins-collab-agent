@@ -14,6 +14,19 @@ export function openDatabase(file = ':memory:') {
       epoch INTEGER NOT NULL,
       token TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS tasks (
+      task_id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      kind TEXT,
+      payload TEXT,
+      status TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS task_results (
+      task_id TEXT PRIMARY KEY,
+      ok INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
   `)
   return db
 }
