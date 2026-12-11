@@ -1121,16 +1121,22 @@ export function apply(ctx, config = {}) {
   async function handleRemoteTaskResult(_sessionId, message) {
     const remoteTaskId = typeof message?.taskId === 'string' ? message.taskId : undefined
     if (remoteTaskId === undefined) return
+    const record = remoteTasks.get(remoteTaskId)
+    if (record?.status === 'retried' || record?.status === 'cancelled') return
+    const resultAt = Number(message.result?.at)
+    if (record !== undefined && Number.isFinite(resultAt) && Number(record.resultAt) >= resultAt) return
+    const version = Number.isFinite(resultAt) ? resultAt : undefined
     if (message.result?.cancelled === true || message.result?.summary === 'cancelled') {
-      recordRemoteTask(remoteTaskId, { status: 'cancelled' })
+      recordRemoteTask(remoteTaskId, { status: 'cancelled', resultAt: version })
       return
     }
     if (message.result?.ok === true) {
-      recordRemoteTask(remoteTaskId, { status: 'completed' })
+      recordRemoteTask(remoteTaskId, { status: 'completed', resultAt: version })
       return
     }
     if (message.result?.ok === false) {
       stopRemoteTaskPoller(remoteTaskId)
+      recordRemoteTask(remoteTaskId, { resultAt: version })
       await handleRemoteTaskFailure(remoteTaskId, 'failed')
     }
   }
