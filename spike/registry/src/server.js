@@ -61,11 +61,13 @@ export function createRegistryServer({
         return send(response, 200, { agents: (await store.list()).map(item => item.card) })
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') {
+        const sessions = await store.list({
+          skill: url.searchParams.get('skill') ?? undefined,
+          label: url.searchParams.get('label') ?? undefined,
+        })
+        const active = await taskStore.activeCounts()
         return send(response, 200, {
-          sessions: await store.list({
-            skill: url.searchParams.get('skill') ?? undefined,
-            label: url.searchParams.get('label') ?? undefined,
-          }),
+          sessions: sessions.map(session => ({ ...session, activeTasks: active[session.sessionId] ?? 0 })),
         })
       }
       if (request.method === 'GET' && url.pathname === '/v1/admin/overview') {

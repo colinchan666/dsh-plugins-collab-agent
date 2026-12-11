@@ -8,9 +8,11 @@ test('memory task store tracks ownership, completion, and TTL', async () => {
   const store = new MemoryTaskStore({ now: () => now })
   await store.setTask('t1', 's1')
   assert.equal(await store.getTaskOwner('t1'), 's1')
+  assert.deepEqual(await store.activeCounts(), { s1: 1 })
   await store.setResult('t1', { ok: true, at: now })
   assert.deepEqual(await store.getResult('t1'), { ok: true, at: now })
   assert.equal(store.tasks.get('t1').status, 'completed')
+  assert.deepEqual(await store.activeCounts(), {})
 
   now = 2_000
   await store.sweep(500)

@@ -23,6 +23,15 @@ export class MemoryTaskStore {
     if (task !== undefined) task.status = 'completed'
   }
   async getResult(taskId) { return this.results.get(taskId) }
+  async activeCounts() {
+    const counts = {}
+    for (const task of this.tasks.values()) {
+      if (task.status !== 'dispatched') continue
+      counts[task.sessionId] = (counts[task.sessionId] ?? 0) + 1
+    }
+    return counts
+  }
+
   async list(limit = 50) {
     return [...this.tasks.entries()]
       .map(([taskId, task]) => ({ taskId, sessionId: task.sessionId, status: task.status, createdAt: task.createdAt }))
@@ -57,6 +66,7 @@ export class SqliteTaskStore {
     `)
     this.selectResult = db.prepare('SELECT ok, created_at FROM task_results WHERE task_id = ?')
     this.listTasks = db.prepare('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT ?')
+    this.activeTasks = db.prepare("SELECT session_id, COUNT(*) AS count FROM tasks WHERE status = 'dispatched' GROUP BY session_id")
     this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
     this.deleteOldTasks = db.prepare('DELETE FROM tasks WHERE created_at < ?')
     this.deleteOldResults = db.prepare('DELETE FROM task_results WHERE created_at < ?')
@@ -72,6 +82,10 @@ export class SqliteTaskStore {
     const row = this.selectResult.get(taskId)
     return row === undefined ? undefined : { ok: row.ok === 1, at: Number(row.created_at) }
   }
+  async activeCounts() {
+    return Object.fromEntries(this.activeTasks.all().map(row => [row.session_id, Number(row.count)]))
+  }
+
   async list(limit = 50) {
     return this.listTasks.all(limit).map(row => ({
       taskId: row.task_id,
@@ -120,6 +134,11 @@ export class PostgresTaskStore {
     const row = result.rows[0]
     return row === undefined ? undefined : { ok: row.ok === true, at: Number(row.created_at) }
   }
+  async activeCounts() {
+    const result = await this.pool.query("SELECT session_id, COUNT(*) AS count FROM tasks WHERE status = 'dispatched' GROUP BY session_id")
+    return Object.fromEntries(result.rows.map(row => [row.session_id, Number(row.count)]))
+  }
+
   async list(limit = 50) {
     const result = await this.pool.query('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT $1', [limit])
     return result.rows.map(row => ({
