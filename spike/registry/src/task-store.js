@@ -132,7 +132,7 @@ export class PostgresTaskStore {
     this.now = now
   }
 
-  async setTask(taskId, sessionId) {
+  async setTask(taskId, sessionId, requesterSessionId) {
     await this.pool.query(`
       INSERT INTO tasks (task_id, session_id, requester_session_id, kind, payload, status, created_at)
       VALUES ($1, $2, $3, NULL, NULL, 'dispatched', $4)
