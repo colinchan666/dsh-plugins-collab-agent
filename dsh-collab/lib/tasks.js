@@ -45,6 +45,7 @@ function taskSummary(task) {
     supervisor: task.supervisor,
     title: task.title,
     status: task.status,
+    remote: task.remote === true,
     requestId: task.requestId ?? null,
     createdAt: task.createdAt,
     closedAt: task.closedAt ?? null,

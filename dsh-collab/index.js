@@ -284,6 +284,7 @@ export function apply(ctx, config = {}) {
         },
       }
   const remoteTasks = new Map()
+  const remoteTaskTimers = new Map()
   const remoteTasksPath = path.join(path.dirname(registryPath), 'remote-tasks.json')
   const remoteTaskTtlMs = Number.isFinite(Number(config.remoteTaskTtlMs)) && Number(config.remoteTaskTtlMs) >= 60_000
     ? Number(config.remoteTaskTtlMs)
@@ -312,6 +313,11 @@ export function apply(ctx, config = {}) {
     if (typeof taskId !== 'string' || taskId.length === 0) return
     const existing = remoteTasks.get(taskId) ?? {}
     remoteTasks.set(taskId, { ...existing, taskId, ...fields, at: Date.now() })
+    if (['completed', 'failed', 'cancelled', 'timeout'].includes(fields.status)) {
+      const timer = remoteTaskTimers.get(taskId)
+      if (timer !== undefined) clearTimeout(timer)
+      remoteTaskTimers.delete(taskId)
+    }
     const cutoff = Date.now() - remoteTaskTtlMs
     for (const [id, task] of remoteTasks) {
       if ((task.at ?? 0) < cutoff) remoteTasks.delete(id)
@@ -350,6 +356,7 @@ export function apply(ctx, config = {}) {
         warn,
         tokenStore: remoteTokenStore,
         onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
+        onCancel: (sessionId, taskId) => cancelRemoteTask(sessionId, taskId),
       })
     : undefined
 
@@ -1007,6 +1014,14 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  async function cancelRemoteTask(sessionId, remoteTaskId) {
+    const record = remoteTasks.get(remoteTaskId)
+    if (record?.subtaskId !== undefined) {
+      try { tasks.cancel(record.subtaskId) } catch (error) { warn(`could not cancel local subtask ${record.subtaskId}: ${describeError(error)}`) }
+    }
+    recordRemoteTask(remoteTaskId, { sessionId, direction: 'inbound', status: 'cancelled' })
+  }
+
   async function deliverRemoteTask(sessionId, task) {
     const taskId = typeof task?.taskId === 'string' ? task.taskId : 'unknown'
     const size = Buffer.byteLength(JSON.stringify(task), 'utf8')
@@ -1055,6 +1070,18 @@ export function apply(ctx, config = {}) {
       })
     } catch (error) {
       warn(`could not create a local subtask for remote task ${taskId}: ${describeError(error)}`)
+    }
+    if (local !== undefined && task?.deadline !== undefined) {
+      const deadline = typeof task.deadline === 'string' ? Date.parse(task.deadline) : Number(task.deadline)
+      if (Number.isFinite(deadline) && deadline > Date.now()) {
+        const timer = setTimeout(() => {
+          void cancelRemoteTask(sessionId, taskId)
+          void remoteRegistry?.reportTask(taskId, false, sessionId, { summary: 'deadline exceeded' })
+            .catch(error => warn(`could not report remote task timeout ${taskId}: ${describeError(error)}`))
+        }, deadline - Date.now())
+        timer.unref?.()
+        remoteTaskTimers.set(taskId, timer)
+      }
     }
     const hint = local === undefined
       ? `\n\nWhen finished, call collab_registry_task_report({ taskId: ${JSON.stringify(taskId)}, ok: true }) (or ok: false on failure).`
@@ -2668,6 +2695,23 @@ export function apply(ctx, config = {}) {
           status: result.queued === true ? 'queued' : 'dispatched',
         })
         return JSON.stringify({ ...result, sessionId: target.sessionId })
+      },
+    })
+    ctx.tools.register({
+      name: 'collab_registry_task_cancel',
+      description: 'Ask the registry to cancel a dispatched remote task.',
+      parameters: {
+        type: 'object',
+        properties: { taskId: { type: 'string' } },
+        required: ['taskId'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => {
+        const result = await remoteRegistry.cancelTask(String(args.taskId))
+        recordRemoteTask(String(args.taskId), { status: 'cancelled' })
+        return JSON.stringify(result)
       },
     })
     ctx.tools.register({

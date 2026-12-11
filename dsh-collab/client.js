@@ -259,6 +259,8 @@ window.__ModuleLoader__.load({
       'board.notFound': '未找到对应的对话位置，可能尚未加载。',
       'board.emptyWorkers': '还没有登记功能会话。',
       'board.emptyTasks': '还没有子任务。',
+      'board.remoteOnly': '只看远程',
+      'board.remote': '远程',
       'board.loading': '加载中…',
       'board.open': '任务',
       'board.openTitle': '打开 supervisor 任务面板',
@@ -467,6 +469,8 @@ window.__ModuleLoader__.load({
       'board.notFound': 'The conversation position is not loaded yet.',
       'board.emptyWorkers': 'No functional sessions registered yet.',
       'board.emptyTasks': 'No subtasks yet.',
+      'board.remoteOnly': 'Remote only',
+      'board.remote': 'Remote',
       'board.loading': 'Loading…',
       'board.open': 'Tasks',
       'board.openTitle': 'Open the supervisor task panel',
@@ -2328,6 +2332,7 @@ window.__ModuleLoader__.load({
       const [requestPage, setRequestPage] = React.useState(0)
       const [selectedRequestId, setSelectedRequestId] = React.useState(null)
       const [selectedTaskId, setSelectedTaskId] = React.useState(null)
+      const [remoteOnly, setRemoteOnly] = React.useState(false)
       const chat = typeof props.useChat === 'function' ? props.useChat(snapshot => snapshot) : undefined
       const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
       React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
@@ -2420,6 +2425,7 @@ window.__ModuleLoader__.load({
       const available = workers.filter(entry => !linked.some(rel => rel.worker === entry.sessionId))
       const subtasks = data?.subtasks ?? []
       const parentTasks = data?.tasks ?? []
+      const visibleParentTasks = remoteOnly ? parentTasks.filter(task => task.remote === true) : parentTasks
       const requests = data?.requests ?? []
       const pendingConflicts = data?.conflicts ?? []
       const statusText = (status) => {
@@ -2671,10 +2677,16 @@ window.__ModuleLoader__.load({
               h('section', { className: 'dsh-collab-board-section' },
                 h('div', { className: 'dsh-collab-board-head' },
                   h('h3', { className: 'dsh-collab-board-section-title' }, t('board.projects')),
-                  h('span', { className: 'dsh-collab-board-status' }, String(parentTasks.length))),
-                parentTasks.length === 0
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-collab-board-button',
+                    'data-primary': remoteOnly ? 'true' : 'false',
+                    onClick: () => setRemoteOnly(value => !value),
+                  }, t('board.remoteOnly')),
+                  h('span', { className: 'dsh-collab-board-status' }, String(visibleParentTasks.length))),
+                visibleParentTasks.length === 0
                   ? h('p', { className: 'dsh-collab-board-muted' }, t('board.emptyTasks'))
-                  : parentTasks.map(task => h('div', {
+                  : visibleParentTasks.map(task => h('div', {
                       key: task.id,
                       className: 'dsh-collab-board-row',
                       'data-clickable': 'true',
@@ -2689,6 +2701,7 @@ window.__ModuleLoader__.load({
                     },
                       h('span', { className: 'dsh-collab-board-row-main' }, task.title),
                       h('code', { className: 'dsh-collab-board-id' }, task.id),
+                      task.remote ? h('span', { className: 'dsh-collab-board-status' }, t('board.remote')) : null,
                       h('span', { className: 'dsh-collab-board-status' }, statusText(task.status))))),
               selectedRequest === null
                 ? null

@@ -11,6 +11,7 @@ export class RemoteStream {
     sessionId,
     token,
     onTask,
+    onCancel = undefined,
     onStatus = () => {},
     onClosed = () => {},
     WebSocketImpl = globalThis.WebSocket,
@@ -22,6 +23,7 @@ export class RemoteStream {
     this.sessionId = sessionId
     this.token = token
     this.onTask = onTask
+    this.onCancel = onCancel
     this.onStatus = onStatus
     this.onClosed = onClosed
     this.WebSocketImpl = WebSocketImpl
@@ -91,6 +93,12 @@ export class RemoteStream {
     if (message?.type === 'task.assign') {
       Promise.resolve(this.onTask?.(message.task)).catch(error => {
         this.warn(`remote task delivery failed: ${error.message}`)
+      })
+      return
+    }
+    if (message?.type === 'task.cancel') {
+      Promise.resolve(this.onCancel?.(message.taskId)).catch(error => {
+        this.warn(`remote task cancellation failed: ${error.message}`)
       })
     }
   }
