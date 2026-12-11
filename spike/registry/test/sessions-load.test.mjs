@@ -43,3 +43,28 @@ test('session discovery exposes active task counts', async t => {
   const idle = await (await fetch(`${base}/v1/sessions`)).json()
   assert.equal(idle.sessions.find(session => session.sessionId === 's-load').activeTasks, 0)
 })
+
+test('cancelling a task marks it cancelled and clears active counts', async t => {
+  const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' } })
+  const base = await listen(server)
+  t.after(() => server.close())
+
+  await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's-cancel', namespace: 'org-quant', proof: { type: 'token', value: 'dev-quant' }, card }),
+  })
+  const dispatched = await (await fetch(`${base}/v1/sessions/s-cancel/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ task: { instruction: 'ok' } }),
+  })).json()
+
+  const cancelled = await fetch(`${base}/v1/tasks/${dispatched.taskId}/cancel`, { method: 'POST' })
+  assert.equal(cancelled.status, 200)
+
+  const sessions = await (await fetch(`${base}/v1/sessions`)).json()
+  assert.equal(sessions.sessions.find(session => session.sessionId === 's-cancel').activeTasks, 0)
+  const overview = await (await fetch(`${base}/v1/admin/overview`)).json()
+  assert.equal(overview.tasks.find(task => task.taskId === dispatched.taskId).status, 'cancelled')
+})

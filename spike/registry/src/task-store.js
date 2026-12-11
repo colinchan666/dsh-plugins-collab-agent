@@ -23,6 +23,10 @@ export class MemoryTaskStore {
     if (task !== undefined) task.status = 'completed'
   }
   async getResult(taskId) { return this.results.get(taskId) }
+  async setStatus(taskId, status) {
+    const task = this.tasks.get(taskId)
+    if (task !== undefined) task.status = status
+  }
   async activeCounts() {
     const counts = {}
     for (const task of this.tasks.values()) {
@@ -70,6 +74,7 @@ export class SqliteTaskStore {
     this.listTasks = db.prepare('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT ?')
     this.activeTasks = db.prepare("SELECT session_id, COUNT(*) AS count FROM tasks WHERE status = 'dispatched' GROUP BY session_id")
     this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
+    this.updateStatus = db.prepare('UPDATE tasks SET status = ? WHERE task_id = ?')
     this.deleteOldTasks = db.prepare('DELETE FROM tasks WHERE created_at < ?')
     this.deleteOldResults = db.prepare('DELETE FROM task_results WHERE created_at < ?')
   }
@@ -84,6 +89,7 @@ export class SqliteTaskStore {
     )
     this.markCompleted.run(taskId)
   }
+  async setStatus(taskId, status) { this.updateStatus.run(status, taskId) }
   async getResult(taskId) {
     const row = this.selectResult.get(taskId)
     return row === undefined ? undefined : {
@@ -141,6 +147,10 @@ export class PostgresTaskStore {
     `, [taskId, result.ok === true, result.at ?? this.now(), result.summary ?? null,
         result.artifacts === undefined ? null : JSON.stringify(result.artifacts)])
     await this.pool.query("UPDATE tasks SET status = 'completed' WHERE task_id = $1", [taskId])
+  }
+
+  async setStatus(taskId, status) {
+    await this.pool.query('UPDATE tasks SET status = $2 WHERE task_id = $1', [taskId, status])
   }
 
   async getResult(taskId) {

@@ -252,6 +252,16 @@ export function createRegistryServer({
         await queue.enqueue(sessionId, task)
         return send(response, 202, { taskId: task.taskId, queued: true })
       }
+      const taskCancelMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/cancel$/)
+      if (taskCancelMatch !== null && request.method === 'POST') {
+        requireRegistryToken(request, registryToken)
+        const taskId = decodeURIComponent(taskCancelMatch[1])
+        const sessionId = await taskStore.getTaskOwner(taskId)
+        if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
+        await taskStore.setStatus(taskId, 'cancelled')
+        await hub.cancel(sessionId, taskId)
+        return send(response, 200, { ok: true, taskId })
+      }
       const taskResultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
       if (taskResultMatch !== null && request.method === 'POST') {
         const taskId = decodeURIComponent(taskResultMatch[1])

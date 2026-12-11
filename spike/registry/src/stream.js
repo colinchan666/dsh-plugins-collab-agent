@@ -35,5 +35,8 @@ export function attachStream(server, { store, queue, presence, results }) {
       if (sessionId !== undefined) presence.detach(sessionId, connection)
     })
   })
-  return { dispatch: (sessionId, task) => presence.dispatch(sessionId, task) }
+  return {
+    dispatch: (sessionId, task) => presence.dispatch(sessionId, task),
+    cancel: (sessionId, taskId) => presence.cancel(sessionId, taskId),
+  }
 }
