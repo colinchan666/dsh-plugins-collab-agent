@@ -1044,28 +1044,43 @@ export function apply(ctx, config = {}) {
       warn(`remote task ${taskId} could not be delivered: session ${sessionId} is not live`)
       return false
     }
+    let local
+    try {
+      local = tasks.createRemoteSubtask({
+        worker: sessionId,
+        remoteTaskId: taskId,
+        title: typeof task?.title === 'string' ? task.title : `Remote ${taskId}`,
+        instruction,
+        origin: 'remote',
+      })
+    } catch (error) {
+      warn(`could not create a local subtask for remote task ${taskId}: ${describeError(error)}`)
+    }
+    const hint = local === undefined
+      ? `\n\nWhen finished, call collab_registry_task_report({ taskId: ${JSON.stringify(taskId)}, ok: true }) (or ok: false on failure).`
+      : `\n\nLocal subtask: ${local.subtask.id}. When finished, call collab_task_complete({ subtaskId: ${JSON.stringify(local.subtask.id)}, summary: "..." }).`
     const message = {
       id: crypto.randomUUID(),
       role: 'user',
       content: [{
         type: 'text',
-        text: `[remote task ${taskId}]\n${instruction}\n\nWhen finished, call collab_registry_task_report({ taskId: ${JSON.stringify(taskId)}, ok: true }) (or ok: false on failure).`,
+        text: `[remote task ${taskId}]\n${instruction}${hint}`,
       }],
       source: { kind: 'remote-registry', taskId },
     }
     if (target.status === 'running' && typeof target.steer === 'function') {
       target.steer(message)
-      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered', subtaskId: local?.subtask.id })
       return true
     }
     if (typeof target.followup === 'function') {
       target.followup(message)
-      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered', subtaskId: local?.subtask.id })
       return true
     }
     if (typeof target.inject === 'function') {
       target.inject(message)
-      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered', subtaskId: local?.subtask.id })
       return true
     }
     recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'failed' })
@@ -1271,6 +1286,7 @@ export function apply(ctx, config = {}) {
     effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
     requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
+    reportRemoteTask: (remoteTaskId, ok, worker) => remoteRegistry?.reportTask(remoteTaskId, ok, worker),
   })
 
   const messageTools = createMessageTools({

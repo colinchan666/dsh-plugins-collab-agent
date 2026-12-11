@@ -32,6 +32,7 @@ function subtaskSummary(subtask) {
     ...(Number.isInteger(subtask.createdTurn) ? { createdTurn: subtask.createdTurn } : {}),
     ...(Number.isInteger(subtask.assignedTurn) ? { assignedTurn: subtask.assignedTurn } : {}),
     ...(typeof subtask.capabilityVersion === 'string' ? { capabilityVersion: subtask.capabilityVersion } : {}),
+    ...(typeof subtask.remoteTaskId === 'string' ? { remoteTaskId: subtask.remoteTaskId } : {}),
     ...(subtask.result === null ? {} : { result: subtask.result }),
     ...(subtask.failure === null ? {} : { failure: subtask.failure }),
   }
@@ -227,6 +228,54 @@ export class TaskStore {
       .filter(task => task.taskId === taskId && ACTIVE_STATUSES.has(task.status)).length
   }
 
+  createRemoteSubtask({ worker, remoteTaskId, title, instruction, origin = 'remote' }, now = Date.now()) {
+    if (!isSessionId(worker)) throw new Error('remote subtask requires a valid worker session')
+    if (typeof remoteTaskId !== 'string' || remoteTaskId.length === 0) throw new Error('remote subtask requires a remote task id')
+    return withFileLock(this.file, () => {
+      this.state = undefined
+      const state = this.read()
+      const parentId = `remote-task-${crypto.randomUUID()}`
+      const subtaskId = `subtask-${crypto.randomUUID()}`
+      state.tasks[parentId] = {
+        id: parentId,
+        supervisor: worker,
+        title: `Remote ${remoteTaskId}`,
+        status: 'open',
+        requestId: null,
+        remote: true,
+        origin,
+        createdAt: now,
+        closedAt: null,
+      }
+      state.subtasks[subtaskId] = {
+        id: subtaskId,
+        subtaskId,
+        taskId: parentId,
+        supervisor: worker,
+        kind: 'execute',
+        worker,
+        title: String(title ?? '').trim() || `Remote ${remoteTaskId}`,
+        instruction: String(instruction ?? ''),
+        inputs: {},
+        acceptance: '',
+        status: 'assigned',
+        attempts: 1,
+        createdAt: now,
+        updatedAt: now,
+        createdTurn: null,
+        assignedTurn: null,
+        capabilityVersion: null,
+        result: null,
+        failure: null,
+        remoteTaskId,
+        origin,
+        history: [{ at: nowIso(now), status: 'assigned', note: `remote task ${remoteTaskId}` }],
+      }
+      this.write(state)
+      return { task: state.tasks[parentId], subtask: state.subtasks[subtaskId] }
+    })
+  }
+
   createSubtask({
     supervisor, worker, taskId, title, instruction, inputs = {}, acceptance = '', createdTurn = null, kind = 'execute', auditOf = undefined,
   }, now = Date.now()) {
@@ -284,7 +333,7 @@ export class TaskStore {
       const state = this.read()
       const subtask = state.subtasks[subtaskId]
       if (subtask === undefined) throw new Error(`unknown subtask: ${String(subtaskId)}`)
-      mutate(subtask, now)
+      mutate(subtask, now, state)
       subtask.updatedAt = now
       this.write(state)
       return subtask
@@ -324,7 +373,7 @@ export class TaskStore {
   }
 
   complete(subtaskId, worker, result, now = Date.now()) {
-    return this.update(subtaskId, (subtask) => {
+    return this.update(subtaskId, (subtask, _now, state) => {
       if (subtask.worker !== worker) throw new Error('subtask is assigned to a different worker')
       if (!ACTIVE_STATUSES.has(subtask.status)) throw new Error(`subtask cannot be completed from ${subtask.status}`)
       subtask.status = 'done'
@@ -337,6 +386,13 @@ export class TaskStore {
         completedAt: nowIso(now),
       }
       subtask.history.push({ at: nowIso(now), status: 'done', note: 'completed by worker' })
+      if (typeof subtask.remoteTaskId === 'string') {
+        const parent = state.tasks[subtask.taskId]
+        if (parent !== undefined) {
+          parent.status = 'closed'
+          parent.closedAt = now
+        }
+      }
     }, now)
   }
 

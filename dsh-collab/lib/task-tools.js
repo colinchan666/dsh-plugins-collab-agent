@@ -12,7 +12,7 @@ export function createTaskTools({
   sendTaskNotice, releaseDeliverySandbox, bindDeliverySandbox, isFunctionalWorker,
   effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
   requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
-  clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
+  clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases, reportRemoteTask,
 }) {
   const taskTools = [
     {
@@ -228,12 +228,17 @@ export function createTaskTools({
           artifacts: args?.artifacts,
         })
         audit.append('task.completed', { taskId: completed.id, worker: self.sessionId })
-        const delivery = await sendTaskNotice(self, completed.supervisor, {
-          type: 'collab-task/result',
-          version: 1,
-          taskId: completed.id,
-          status: 'done',
-        })
+        if (typeof completed.remoteTaskId === 'string' && typeof reportRemoteTask === 'function') {
+          try { await reportRemoteTask(completed.remoteTaskId, true, self.sessionId) } catch { /* registry result is best effort */ }
+        }
+        const delivery = completed.remoteTaskId !== undefined
+          ? 'remote'
+          : await sendTaskNotice(self, completed.supervisor, {
+              type: 'collab-task/result',
+              version: 1,
+              taskId: completed.id,
+              status: 'done',
+            })
         return [
           `completed: ${completed.id}`,
           `status: ${completed.status}`,
@@ -252,12 +257,17 @@ export function createTaskTools({
         const task = tasks.get(String(args?.taskId ?? ''))
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const failed = tasks.fail(task.id, self.sessionId, String(args?.reason ?? ''))
-        const delivery = await sendTaskNotice(self, failed.supervisor, {
-          type: 'collab-task/result',
-          version: 1,
-          taskId: failed.id,
-          status: 'failed',
-        })
+        if (typeof failed.remoteTaskId === 'string' && typeof reportRemoteTask === 'function') {
+          try { await reportRemoteTask(failed.remoteTaskId, false, self.sessionId) } catch { /* registry result is best effort */ }
+        }
+        const delivery = failed.remoteTaskId !== undefined
+          ? 'remote'
+          : await sendTaskNotice(self, failed.supervisor, {
+              type: 'collab-task/result',
+              version: 1,
+              taskId: failed.id,
+              status: 'failed',
+            })
         return [
           `failed: ${failed.id}`,
           `status: ${failed.status}`,

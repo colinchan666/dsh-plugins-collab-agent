@@ -19,6 +19,7 @@ export function taskDetail(task) {
     createdTurn: task.createdTurn,
     assignedTurn: task.assignedTurn,
     capabilityVersion: task.capabilityVersion,
+    ...(typeof task.remoteTaskId === 'string' ? { remoteTaskId: task.remoteTaskId } : {}),
     result: task.result,
     failure: task.failure,
     history: task.history,
