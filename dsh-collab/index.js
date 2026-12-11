@@ -2485,6 +2485,7 @@ export function apply(ctx, config = {}) {
       try { registry.remove(sessionId) } catch { /* best effort */ }
     }
     collabSessions.delete(sessionId)
+    void remoteRegistry?.unregister(sessionId)
     try { audit.append(eventName, { sessionId }) } catch { /* best effort */ }
   }
 
@@ -2496,6 +2497,11 @@ export function apply(ctx, config = {}) {
     const sessionId = request?.sessionId
     if (!isSessionId(sessionId)) return
     restoreCollabRegistry(sessionId)
+    // A live Agent keeps running across archive/unarchive (archive only
+    // cancels its turn), so re-register explicitly instead of waiting for an
+    // agent/created event that will not fire for this instance.
+    const agent = ctx.agents.get(sessionId)
+    if (agent !== undefined && remoteRegistry !== undefined) void setupAgent(agent)
   })
 
   ctx.on('api-session/added', (summary) => {

@@ -2059,3 +2059,81 @@ test('local registry mode does not expose remote registry tools', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+async function waitForRemote(check, timeout = 2_000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    if (await check()) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error('timed out waiting for remote registry state')
+}
+
+test('archiving unregisters and unarchiving a live session re-registers', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-remote-archive-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  const stub = createStubRegistry()
+  await new Promise(resolve => stub.server.listen(0, '127.0.0.1', resolve))
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      registryMode: 'remote',
+      registryUrl: `http://127.0.0.1:${stub.server.address().port}`,
+      registryOrgId: 'org-quant',
+      registryNamespace: 'org-quant',
+      registryProof: { type: 'token', value: 'dev-quant' },
+      registryHeartbeatSeconds: 60,
+    })
+    const agent = harness.makeAgent(A, PRESET)
+    await harness.emit('agent/created', { agent, source: 'startup' })
+    assert.equal(stub.state.sessions.has(A), true)
+
+    await harness.emit('workspace/session-archived', { sessionId: A })
+    await waitForRemote(() => stub.state.sessions.has(A) === false)
+
+    await harness.emit('workspace/session-unarchiving', { sessionId: A })
+    await waitForRemote(() => stub.state.sessions.has(A) === true)
+    assert.equal(stub.state.sessions.has(A), true)
+  } finally {
+    stub.server.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('unarchiving without a live agent does not register', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-remote-unarchive-'))
+  const workspace = path.join(root, 'workspace')
+  fs.mkdirSync(workspace, { recursive: true })
+  const stub = createStubRegistry()
+  await new Promise(resolve => stub.server.listen(0, '127.0.0.1', resolve))
+  try {
+    const harness = fakeHarness(workspace)
+    apply(harness.ctx, {
+      advancedCommands: true,
+      registryPath: path.join(root, 'registry.json'),
+      registryMode: 'remote',
+      registryUrl: `http://127.0.0.1:${stub.server.address().port}`,
+      registryOrgId: 'org-quant',
+      registryNamespace: 'org-quant',
+      registryProof: { type: 'token', value: 'dev-quant' },
+      registryHeartbeatSeconds: 60,
+    })
+    const agent = harness.makeAgent(A, PRESET)
+    await harness.emit('agent/created', { agent, source: 'startup' })
+    await harness.emit('workspace/session-archived', { sessionId: A })
+    await waitForRemote(() => stub.state.sessions.has(A) === false)
+    const posts = stub.state.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions').length
+
+    harness.live.delete(A)
+    await harness.emit('workspace/session-unarchiving', { sessionId: A })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const after = stub.state.requests.filter(request => request.method === 'POST' && request.path === '/v1/sessions').length
+    assert.equal(after, posts)
+  } finally {
+    stub.server.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

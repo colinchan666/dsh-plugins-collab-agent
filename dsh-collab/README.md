@@ -302,6 +302,8 @@ registry:
 
 - on session setup the plugin registers the session with an A2A Agent Card,
   starts a heartbeat, and unregisters on dispose;
+- archiving a session unregisters it immediately; unarchiving re-registers only
+  when its Agent is still live — otherwise it registers on the next resume;
 - registration failure is logged and never blocks local collaboration;
 - `registryMode: local` (default) exposes no `collab_registry_*` tools;
 - remote mode adds:
