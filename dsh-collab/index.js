@@ -1210,7 +1210,7 @@ export function apply(ctx, config = {}) {
       if (Number.isFinite(deadline) && deadline > Date.now()) {
         const timer = setTimeout(() => {
           void cancelRemoteTask(sessionId, taskId)
-          void remoteRegistry?.reportTask(taskId, false, sessionId, { summary: 'deadline exceeded' })
+          void remoteRegistry?.reportTask(taskId, false, sessionId, { summary: 'deadline exceeded', failureKind: 'timeout' })
             .catch(error => warn(`could not report remote task timeout ${taskId}: ${describeError(error)}`))
         }, deadline - Date.now())
         timer.unref?.()
@@ -2199,6 +2199,14 @@ export function apply(ctx, config = {}) {
         let tasks = [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
         if (status !== undefined) tasks = tasks.filter(task => task.status === status)
         if (sessionFilter !== undefined) tasks = tasks.filter(task => task.sessionId === sessionFilter)
+        const sla = { total: remoteTasks.size, completed: 0, failed: 0, cancelled: 0, successRate: 0 }
+        for (const task of remoteTasks.values()) {
+          if (task.status === 'completed') sla.completed += 1
+          else if (task.status === 'failed' || task.status === 'timeout') sla.failed += 1
+          else if (task.status === 'cancelled') sla.cancelled += 1
+        }
+        const finished = sla.completed + sla.failed + sla.cancelled
+        sla.successRate = finished === 0 ? 0 : Math.round((sla.completed / finished) * 1000) / 10
         return {
           remote: true,
           sessions: listed.sessions ?? [],
@@ -2207,6 +2215,7 @@ export function apply(ctx, config = {}) {
           offset,
           limit,
           metrics: { ...remotePollMetrics },
+          sla,
         }
       })
     }
@@ -2773,6 +2782,7 @@ export function apply(ctx, config = {}) {
           taskId: { type: 'string' },
           ok: { type: 'boolean' },
           summary: { type: 'string' },
+          failureKind: { type: 'string' },
           artifacts: { type: 'array', items: { type: 'string' } },
         },
         required: ['taskId', 'ok'],
@@ -2785,6 +2795,7 @@ export function apply(ctx, config = {}) {
         const result = await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id, {
           summary: args.summary,
           artifacts: args.artifacts,
+          failureKind: args.failureKind,
         })
         recordRemoteTask(String(args.taskId), { status: args.ok === true ? 'completed' : 'failed' })
         return JSON.stringify(result)

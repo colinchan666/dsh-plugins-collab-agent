@@ -264,7 +264,10 @@ export function createTaskTools({
         const failed = tasks.fail(task.id, self.sessionId, String(args?.reason ?? ''))
         if (typeof failed.remoteTaskId === 'string' && typeof reportRemoteTask === 'function') {
           try {
-            await reportRemoteTask(failed.remoteTaskId, false, self.sessionId, { summary: failed.failure })
+            await reportRemoteTask(failed.remoteTaskId, false, self.sessionId, {
+              summary: failed.failure,
+              failureKind: 'execution',
+            })
           } catch { /* registry result is best effort */ }
         }
         const delivery = failed.remoteTaskId !== undefined

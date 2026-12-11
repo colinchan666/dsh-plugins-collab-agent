@@ -340,6 +340,7 @@ export class RemoteRegistry {
         ok: ok === true,
         ...(typeof result.summary === 'string' ? { summary: result.summary } : {}),
         ...(Array.isArray(result.artifacts) ? { artifacts: result.artifacts } : {}),
+        ...(typeof result.failureKind === 'string' ? { failureKind: result.failureKind } : {}),
       },
       token: state?.token,
     })
