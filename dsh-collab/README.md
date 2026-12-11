@@ -304,6 +304,9 @@ registry:
   starts a heartbeat, and unregisters on dispose;
 - archiving a session unregisters it immediately; unarchiving re-registers only
   when its Agent is still live — otherwise it registers on the next resume;
+- registration also opens the reverse `/v1/stream` WebSocket: it reconnects with
+  backoff, receives `task.assign`, and wakes the target session with the task
+  instruction (task result reporting is not wired yet);
 - registration failure is logged and never blocks local collaboration;
 - `registryMode: local` (default) exposes no `collab_registry_*` tools;
 - remote mode adds:

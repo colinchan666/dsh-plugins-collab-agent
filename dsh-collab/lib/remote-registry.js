@@ -1,3 +1,5 @@
+import { RemoteStream } from './remote-stream.js'
+
 /**
  * Remote registry client used when the plugin runs with `registryMode: 'remote'`.
  * The local file registry stays the default and is untouched by this module.
@@ -31,7 +33,7 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl }) {
 }
 
 export class RemoteRegistry {
-  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {} }) {
+  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.orgId = orgId
     this.namespace = namespace ?? orgId
@@ -41,7 +43,10 @@ export class RemoteRegistry {
     this.heartbeatSeconds = heartbeatSeconds
     this.fetchImpl = fetchImpl
     this.warn = warn
+    this.onTask = onTask
+    this.WebSocketImpl = WebSocketImpl
     this.sessions = new Map()
+    this.streams = new Map()
   }
 
   card(sessionId, preset) {
@@ -72,6 +77,7 @@ export class RemoteRegistry {
   async register({ sessionId, preset }) {
     const existing = this.sessions.get(sessionId)
     if (existing !== undefined) {
+      this.openStream(sessionId, existing.token)
       await this.heartbeat(sessionId)
       return existing
     }
@@ -93,6 +99,7 @@ export class RemoteRegistry {
     const state = { token: registered.sessionToken, card, timer: undefined }
     this.sessions.set(sessionId, state)
     this.startHeartbeat(sessionId)
+    this.openStream(sessionId, state.token)
     return registered
   }
 
@@ -122,10 +129,28 @@ export class RemoteRegistry {
     }
   }
 
+  openStream(sessionId, token) {
+    if (this.streams.has(sessionId)) return
+    const stream = new RemoteStream({
+      url: `${this.url.replace(/^http/u, 'ws')}/v1/stream`,
+      sessionId,
+      token,
+      WebSocketImpl: this.WebSocketImpl,
+      warn: this.warn,
+      onTask: task => this.onTask?.(sessionId, task),
+      onClosed: () => {
+        if (this.streams.get(sessionId) === stream) this.streams.delete(sessionId)
+      },
+    })
+    this.streams.set(sessionId, stream)
+    stream.start()
+  }
+
   stop(sessionId) {
     const state = this.sessions.get(sessionId)
     if (state?.timer !== undefined) clearInterval(state.timer)
     if (state !== undefined) state.timer = undefined
+    this.streams.get(sessionId)?.close()
   }
 
   async unregister(sessionId) {
@@ -161,9 +186,18 @@ export class RemoteRegistry {
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}`)
   }
 
+  async reportTask(taskId, ok) {
+    return this.request(`/v1/tasks/${encodeURIComponent(taskId)}/result`, {
+      method: 'POST',
+      body: { ok: ok === true },
+    })
+  }
+
   async close() {
     for (const sessionId of [...this.sessions.keys()]) {
       await this.unregister(sessionId)
     }
+    for (const stream of [...this.streams.values()]) stream.close()
+    this.streams.clear()
   }
 }

@@ -269,6 +269,7 @@ export function apply(ctx, config = {}) {
           ? Number(config.registryHeartbeatSeconds)
           : 30,
         warn,
+        onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
       })
     : undefined
 
@@ -899,6 +900,55 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       return `queued (live delivery failed: ${describeError(error)})`
     }
+  }
+
+  async function deliverRemoteTask(sessionId, task) {
+    const taskId = typeof task?.taskId === 'string' ? task.taskId : 'unknown'
+    const instruction = typeof task?.instruction === 'string'
+      ? task.instruction
+      : typeof task?.input === 'string'
+        ? task.input
+        : JSON.stringify(task?.input ?? task)
+    let target = ctx.agents.get(sessionId)
+    if (target === undefined) {
+      try {
+        const controller = ctx.get('sessionController')
+        if (controller !== undefined) {
+          const resolved = await controller.resolveAgent(sessionId)
+          target = resolved?.agent ?? ctx.agents.get(sessionId)
+        } else {
+          const handle = await ctx.agents.resume({ resumeSessionId: sessionId })
+          target = handle?.agent
+        }
+      } catch (error) {
+        warn(`remote task ${taskId} resume failed for ${sessionId}: ${describeError(error)}`)
+        return false
+      }
+    }
+    if (target === undefined) {
+      warn(`remote task ${taskId} could not be delivered: session ${sessionId} is not live`)
+      return false
+    }
+    const message = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: `[remote task ${taskId}]\n${instruction}` }],
+      source: { kind: 'remote-registry', taskId },
+    }
+    if (target.status === 'running' && typeof target.steer === 'function') {
+      target.steer(message)
+      return true
+    }
+    if (typeof target.followup === 'function') {
+      target.followup(message)
+      return true
+    }
+    if (typeof target.inject === 'function') {
+      target.inject(message)
+      return true
+    }
+    warn(`remote task ${taskId} could not be delivered: session ${sessionId} does not accept messages`)
+    return false
   }
 
   const inboxText = (self, peer, markReadEnabled) => {
