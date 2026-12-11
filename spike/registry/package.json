@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node src/main.js",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
-    "load": "node scripts/load.mjs"
+    "load": "node scripts/load.mjs",
+    "replicas": "node scripts/replicas.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1",
