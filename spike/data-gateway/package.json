@@ -2,5 +2,8 @@
   "name": "@xmodelin/collab-data-gateway-spike",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.mjs"
+  }
 }
