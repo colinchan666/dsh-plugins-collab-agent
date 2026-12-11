@@ -103,22 +103,22 @@ export class SqliteTaskStore {
     `)
     this.selectTask = db.prepare('SELECT session_id, requester_session_id FROM tasks WHERE task_id = ?')
     this.upsertResult = db.prepare(`
-      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged)
-      VALUES (?, ?, ?, ?, ?, 0)
+      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged, failure_kind)
+      VALUES (?, ?, ?, ?, ?, 0, ?)
       ON CONFLICT (task_id) DO UPDATE SET
         ok = excluded.ok, created_at = excluded.created_at,
         summary = excluded.summary, artifacts = excluded.artifacts,
-        acknowledged = 0
+        acknowledged = 0, failure_kind = excluded.failure_kind
     `)
-    this.selectResult = db.prepare('SELECT ok, created_at, summary, artifacts FROM task_results WHERE task_id = ?')
+    this.selectResult = db.prepare('SELECT ok, created_at, summary, artifacts, failure_kind FROM task_results WHERE task_id = ?')
     this.ackResultStatement = db.prepare('UPDATE task_results SET acknowledged = 1 WHERE task_id = ?')
     this.pendingResultsStatement = db.prepare(`
-      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts, r.failure_kind
       FROM task_results r JOIN tasks t ON t.task_id = r.task_id
       WHERE t.requester_session_id = ? AND r.acknowledged = 0
     `)
     this.pendingNotificationsStatement = db.prepare(`
-      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts, t.requester_session_id
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts, r.failure_kind, t.requester_session_id
       FROM task_results r JOIN tasks t ON t.task_id = r.task_id
       WHERE r.acknowledged = 0 AND t.requester_session_id IS NOT NULL
     `)
@@ -141,6 +141,7 @@ export class SqliteTaskStore {
       taskId, result.ok === true ? 1 : 0, result.at ?? this.now(),
       result.summary ?? null,
       result.artifacts === undefined ? null : JSON.stringify(result.artifacts),
+      result.failureKind ?? null,
     )
     this.markCompleted.run(taskId)
   }
@@ -154,6 +155,7 @@ export class SqliteTaskStore {
         at: Number(row.created_at),
         summary: row.summary ?? undefined,
         artifacts: row.artifacts === null ? undefined : JSON.parse(row.artifacts),
+        ...(row.failure_kind === null ? {} : { failureKind: row.failure_kind }),
       },
     }))
   }
@@ -177,6 +179,7 @@ export class SqliteTaskStore {
       at: Number(row.created_at),
       summary: row.summary ?? undefined,
       artifacts: row.artifacts === null ? undefined : JSON.parse(row.artifacts),
+      ...(row.failure_kind === null ? {} : { failureKind: row.failure_kind }),
     }
   }
   async activeCounts() {
@@ -233,14 +236,14 @@ export class PostgresTaskStore {
 
   async setResult(taskId, result) {
     await this.pool.query(`
-      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged)
-      VALUES ($1, $2, $3, $4, $5, FALSE)
+      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged, failure_kind)
+      VALUES ($1, $2, $3, $4, $5, FALSE, $6)
       ON CONFLICT (task_id) DO UPDATE SET
         ok = EXCLUDED.ok, created_at = EXCLUDED.created_at,
         summary = EXCLUDED.summary, artifacts = EXCLUDED.artifacts,
-        acknowledged = FALSE
+        acknowledged = FALSE, failure_kind = EXCLUDED.failure_kind
     `, [taskId, result.ok === true, result.at ?? this.now(), result.summary ?? null,
-        result.artifacts === undefined ? null : JSON.stringify(result.artifacts)])
+        result.artifacts === undefined ? null : JSON.stringify(result.artifacts), result.failureKind ?? null])
     await this.pool.query("UPDATE tasks SET status = 'completed' WHERE task_id = $1", [taskId])
   }
 
@@ -265,6 +268,7 @@ export class PostgresTaskStore {
         at: Number(row.created_at),
         summary: row.summary ?? undefined,
         artifacts: row.artifacts ?? undefined,
+        ...(row.failure_kind === null ? {} : { failureKind: row.failure_kind }),
       },
     }))
   }
@@ -295,6 +299,7 @@ export class PostgresTaskStore {
       at: Number(row.created_at),
       summary: row.summary ?? undefined,
       artifacts: row.artifacts === null ? undefined : row.artifacts,
+      ...(row.failure_kind === null ? {} : { failureKind: row.failure_kind }),
     }
   }
   async activeCounts() {

@@ -272,15 +272,32 @@ test('admin metrics count result notifications and acknowledgements', async t =>
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   socket.send(JSON.stringify({ type: 'task.result.ack', taskId: dispatched.taskId }))
-  await new Promise(resolve => setTimeout(resolve, 50))
 
+  const failed = await (await fetch(`${base}/v1/sessions/s-metrics-worker/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-metrics-requester',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
+    body: JSON.stringify({ task: { instruction: 'fail' } }),
+  })).json()
+  await fetch(`${base}/v1/tasks/${failed.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: false, summary: 'timed out', failureKind: 'timeout' }),
+  })
+
+  await new Promise(resolve => setTimeout(resolve, 50))
   const metrics = await (await fetch(`${base}/v1/admin/metrics`)).json()
   assert.ok(metrics.resultNotifyAttempts >= 1)
   assert.ok(metrics.resultNotifyDelivered >= 1)
   assert.equal(metrics.resultAck, 1)
   assert.ok(metrics.resultLatencyCount >= 1)
+  assert.equal(metrics.failureKinds.timeout, 1)
   const prometheus = await (await fetch(`${base}/metrics`)).text()
   assert.match(prometheus, /collab_result_acked 1/u)
-  assert.match(prometheus, /collab_task_result_latency_ms_count 1/u)
-  assert.match(prometheus, /collab_task_result_latency_ms_bucket\{le="\+Inf"\} 1/u)
+  assert.match(prometheus, /collab_task_result_latency_ms_count 2/u)
+  assert.match(prometheus, /collab_task_result_latency_ms_bucket\{le="\+Inf"\} 2/u)
+  assert.match(prometheus, /collab_task_failures_total\{kind="timeout"\} 1/u)
 })

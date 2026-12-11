@@ -29,7 +29,8 @@ export function openDatabase(file = ':memory:') {
       created_at INTEGER NOT NULL,
       summary TEXT,
       artifacts TEXT,
-      acknowledged INTEGER NOT NULL DEFAULT 0
+      acknowledged INTEGER NOT NULL DEFAULT 0,
+      failure_kind TEXT
     );
     CREATE TABLE IF NOT EXISTS datasets (
       dataset_name TEXT PRIMARY KEY,
@@ -62,6 +63,7 @@ export function openDatabase(file = ':memory:') {
   `)
   try { db.exec('ALTER TABLE tasks ADD COLUMN requester_session_id TEXT') } catch { /* already present */ }
   try { db.exec('ALTER TABLE task_results ADD COLUMN acknowledged INTEGER NOT NULL DEFAULT 0') } catch { /* already present */ }
+  try { db.exec('ALTER TABLE task_results ADD COLUMN failure_kind TEXT') } catch { /* already present */ }
   for (const [name, type] of [['summary', 'TEXT'], ['artifacts', 'TEXT']]) {
     try { db.exec(`ALTER TABLE task_results ADD COLUMN ${name} ${type}`) } catch { /* already present */ }
   }

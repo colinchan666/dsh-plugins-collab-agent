@@ -30,12 +30,14 @@ CREATE TABLE IF NOT EXISTS task_results (
   created_at BIGINT NOT NULL,
   summary TEXT,
   artifacts JSONB,
-  acknowledged BOOLEAN NOT NULL DEFAULT FALSE
+  acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+  failure_kind TEXT
 );
 
 ALTER TABLE task_results ADD COLUMN IF NOT EXISTS summary TEXT;
 ALTER TABLE task_results ADD COLUMN IF NOT EXISTS artifacts JSONB;
 ALTER TABLE task_results ADD COLUMN IF NOT EXISTS acknowledged BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE task_results ADD COLUMN IF NOT EXISTS failure_kind TEXT;
 
 CREATE TABLE IF NOT EXISTS presence_owners (
   session_id TEXT PRIMARY KEY,

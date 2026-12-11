@@ -56,6 +56,7 @@ export function createRegistryServer({
     resultLatencyCount: 0,
     resultLatencyBuckets: [10, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
       .map(le => ({ le, count: 0 })),
+    failureKinds: {},
   }
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
@@ -110,6 +111,8 @@ export function createRegistryServer({
           ...metrics.resultLatencyBuckets.map(bucket =>
             `collab_task_result_latency_ms_bucket{le="${bucket.le}"} ${bucket.count}`),
           `collab_task_result_latency_ms_bucket{le="+Inf"} ${metrics.resultLatencyCount}`,
+          ...Object.entries(metrics.failureKinds).map(([kind, count]) =>
+            `collab_task_failures_total{kind="${kind}"} ${count}`),
           '',
         ].join('\n')
         response.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' })
@@ -303,8 +306,9 @@ export function createRegistryServer({
         const sessionId = await taskStore.getTaskOwner(taskId)
         if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
         const requester = await taskStore.getRequester(taskId)
-        await taskStore.setResult(taskId, { ok: false, at: Date.now(), summary: 'cancelled' })
+        await taskStore.setResult(taskId, { ok: false, at: Date.now(), summary: 'cancelled', failureKind: 'cancelled' })
         await taskStore.setStatus(taskId, 'cancelled')
+        metrics.failureKinds.cancelled = (metrics.failureKinds.cancelled ?? 0) + 1
         await hub.cancel(sessionId, taskId)
         if (requester !== undefined) {
           metrics.resultNotifyAttempts += 1
@@ -326,6 +330,9 @@ export function createRegistryServer({
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const body = await readJson(request)
+        const failureKind = body.ok === true
+          ? undefined
+          : (typeof body.failureKind === 'string' && body.failureKind.length > 0 ? body.failureKind : 'failed')
         await taskStore.setResult(taskId, {
           ok: body.ok === true,
           at: Date.now(),
@@ -333,7 +340,11 @@ export function createRegistryServer({
           artifacts: Array.isArray(body.artifacts)
             ? body.artifacts.filter(item => typeof item === 'string').slice(0, 100)
             : undefined,
+          failureKind,
         })
+        if (failureKind !== undefined) {
+          metrics.failureKinds[failureKind] = (metrics.failureKinds[failureKind] ?? 0) + 1
+        }
         const createdAt = await taskStore.getTaskCreatedAt(taskId)
         if (createdAt !== undefined) {
           const latency = Math.max(0, Date.now() - createdAt)
