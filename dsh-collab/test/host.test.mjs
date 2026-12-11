@@ -1991,6 +1991,10 @@ function createStubRegistry() {
     if (request.method === 'POST' && taskResult !== null) {
       return send(200, { ok: true, taskId: decodeURIComponent(taskResult[1]) })
     }
+    const taskMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/tasks$/)
+    if (request.method === 'POST' && taskMatch !== null) {
+      return send(202, { taskId: body.task?.taskId ?? 'task-1', queued: false })
+    }
     send(404, { error: { code: 'NOT_FOUND', message: 'unknown route' } })
   })
   return { server, state }
@@ -2046,6 +2050,13 @@ test('remote registry mode registers a session and exposes the registry tools', 
 
     const heartbeat = JSON.parse(await tool('collab_registry_heartbeat').execute({}, { agent }))
     assert.equal(heartbeat.retryAfter, 60)
+
+    await tool('collab_registry_task').execute({ sessionId: A, task: { taskId: 'task-1', instruction: 'ok' } }, { agent })
+    const admin = harness.ctx.get('collabAdmin')
+    const overview = await admin.panel(A, 'registry', {})
+    assert.equal(overview.remote, true)
+    assert.ok(overview.sessions.some(session => session.sessionId === A))
+    assert.ok(overview.tasks.some(task => task.taskId === 'task-1' && task.direction === 'outbound'))
 
     const report = JSON.parse(await tool('collab_registry_task_report').execute({ taskId: 'task-x', ok: true }, { agent }))
     assert.equal(report.ok, true)

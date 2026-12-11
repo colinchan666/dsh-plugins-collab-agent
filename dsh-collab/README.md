@@ -324,12 +324,17 @@ fresh `POST /v1/sessions`.
   starts a heartbeat, and unregisters on dispose;
 - archiving a session unregisters it immediately; unarchiving re-registers only
   when its Agent is still live — otherwise it registers on the next resume;
+- the sidebar gains a **Remote registry** tab listing registered sessions and
+  recent inbound/outbound task status;
 - registration also opens the reverse `/v1/stream` WebSocket: it reconnects with
   backoff, receives `task.assign`, and wakes the target session with the task
   instruction; the target reports completion with `collab_registry_task_report`,
   which posts `task.result` back to the registry;
 - registry task payloads are capped at 64 KiB (`registryTaskMaxBytes`) per
   ADR-0009; larger payloads belong in the data plane;
+- the data gateway can require a token (`DATA_GATEWAY_TOKEN` /
+  `registryDataToken`) and a dataset ACL callback; the plugin sends
+  `Authorization: Bearer <token>`;
 - registration failure is logged and never blocks local collaboration;
 - `registryMode: local` (default) exposes no `collab_registry_*` tools;
 - remote mode adds:

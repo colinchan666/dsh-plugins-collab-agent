@@ -280,6 +280,12 @@ export function apply(ctx, config = {}) {
           await credentials.deleteRecord(remoteTokenKey(sessionId))
         },
       }
+  const remoteTasks = new Map()
+  const recordRemoteTask = (taskId, fields) => {
+    if (typeof taskId !== 'string' || taskId.length === 0) return
+    const existing = remoteTasks.get(taskId) ?? {}
+    remoteTasks.set(taskId, { ...existing, taskId, ...fields, at: Date.now() })
+  }
   const remoteRegistry = registryMode === 'remote'
     ? new RemoteRegistry({
         url: typeof config.registryUrl === 'string' && config.registryUrl.length > 0
@@ -941,6 +947,7 @@ export function apply(ctx, config = {}) {
     const taskId = typeof task?.taskId === 'string' ? task.taskId : 'unknown'
     const size = Buffer.byteLength(JSON.stringify(task), 'utf8')
     if (remoteRegistry !== undefined && size > remoteRegistry.maxTaskBytes) {
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'rejected' })
       warn(`remote task ${taskId} rejected: ${size} bytes exceeds the control-plane limit ${remoteRegistry.maxTaskBytes}`)
       if (typeof task?.taskId === 'string') {
         try { await remoteRegistry.reportTask(task.taskId, false, sessionId) } catch { /* best effort */ }
@@ -969,6 +976,7 @@ export function apply(ctx, config = {}) {
       }
     }
     if (target === undefined) {
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'failed' })
       warn(`remote task ${taskId} could not be delivered: session ${sessionId} is not live`)
       return false
     }
@@ -983,16 +991,20 @@ export function apply(ctx, config = {}) {
     }
     if (target.status === 'running' && typeof target.steer === 'function') {
       target.steer(message)
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
       return true
     }
     if (typeof target.followup === 'function') {
       target.followup(message)
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
       return true
     }
     if (typeof target.inject === 'function') {
       target.inject(message)
+      recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'delivered' })
       return true
     }
+    recordRemoteTask(taskId, { sessionId, direction: 'inbound', status: 'failed' })
     warn(`remote task ${taskId} could not be delivered: session ${sessionId} does not accept messages`)
     return false
   }
@@ -1923,6 +1935,14 @@ export function apply(ctx, config = {}) {
     const op = String(operation ?? '')
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
+    if (op === 'registry') {
+      if (remoteRegistry === undefined) return { remote: false, sessions: [], tasks: [] }
+      return remoteRegistry.list().then(listed => ({
+        remote: true,
+        sessions: listed.sessions ?? [],
+        tasks: [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 50),
+      }))
+    }
     if (op === 'dataList') {
       if (!supervisor) throw new Error('not a supervisor session')
       const dataConfig = dataStore.supervisorConfig(sessionId)
@@ -2459,7 +2479,15 @@ export function apply(ctx, config = {}) {
       },
       output: TEXT_OUTPUT,
       when: registryWhen,
-      execute: async args => JSON.stringify(await remoteRegistry.task(String(args.sessionId), args.task)),
+      execute: async args => {
+        const result = await remoteRegistry.task(String(args.sessionId), args.task)
+        recordRemoteTask(result.taskId, {
+          sessionId: String(args.sessionId),
+          direction: 'outbound',
+          status: result.queued === true ? 'queued' : 'dispatched',
+        })
+        return JSON.stringify(result)
+      },
     })
     ctx.tools.register({
       name: 'collab_registry_task_report',
@@ -2477,7 +2505,9 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async (args, exec) => {
         requireSelf(exec)
-        return JSON.stringify(await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id))
+        const result = await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id)
+        recordRemoteTask(String(args.taskId), { status: args.ok === true ? 'completed' : 'failed' })
+        return JSON.stringify(result)
       },
     })
     ctx.tools.register({

@@ -66,6 +66,17 @@ window.__ModuleLoader__.load({
       'entry.menuCollab': '协同会话',
       'entry.menuSupervisor': '超级会话',
       'panel.label': '协同授权',
+      'registry.tab': '远程注册',
+      'registry.title': '远程注册中心',
+      'registry.sessions': '远程会话',
+      'registry.tasks': '最近任务',
+      'registry.empty': '还没有远程会话。',
+      'registry.off': '当前不是 remote 模式，或注册中心不可用。',
+      'registry.refresh': '刷新',
+      'registry.target': '目标',
+      'registry.direction': '方向',
+      'registry.status': '状态',
+
       'panel.title': '协同授权',
       'panel.description': '只有协同会话支持相互通信；授权是双向的，必须双方都授权后才能通信。在“已授权会话对”查看现有关系，在“协同会话”勾选两个会话完成授权。',
       'panel.pairs': '已授权的会话对（双方）',
@@ -259,6 +270,17 @@ window.__ModuleLoader__.load({
       'entry.menuCollab': 'Collab session',
       'entry.menuSupervisor': 'Supervisor session',
       'panel.label': 'Collab access',
+      'registry.tab': 'Remote registry',
+      'registry.title': 'Remote registry',
+      'registry.sessions': 'Remote sessions',
+      'registry.tasks': 'Recent tasks',
+      'registry.empty': 'No remote sessions yet.',
+      'registry.off': 'Remote mode is off, or the registry is unavailable.',
+      'registry.refresh': 'Refresh',
+      'registry.target': 'Target',
+      'registry.direction': 'Direction',
+      'registry.status': 'Status',
+
       'panel.title': 'Collab access',
       'panel.description': 'Only collab sessions can message each other, and authorization is bilateral: both sides must authorize before communication works. The upper section lists fully authorized pairs (and one-sided grants still waiting for the other side); the lower section lists collab sessions. Select two collab sessions to authorize both sides.',
       'panel.pairs': 'Authorized pairs (both sides)',
@@ -1738,6 +1760,85 @@ window.__ModuleLoader__.load({
           }, props.t('base.menu'))
     }
 
+
+    function CollabRegistryTabTitle(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      return h('span', { className: 'dsh-collab-board-tab-title' }, t('registry.tab'))
+    }
+
+    function CollabRegistryPanel(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
+      const [remote, setRemote] = React.useState(false)
+      const [sessions, setSessions] = React.useState([])
+      const [tasks, setTasks] = React.useState([])
+      const [error, setError] = React.useState(null)
+      const [loading, setLoading] = React.useState(false)
+
+      const invoke = async () => {
+        let value = await props.panel(sessionId, 'registry', {})
+        for (let step = 0; step < 4; step += 1) {
+          if (typeof value === 'string') { value = JSON.parse(value); continue }
+          if (value !== null && typeof value === 'object' && value.ok === false) {
+            throw new Error(value.error?.message ?? 'operation failed')
+          }
+          if (value !== null && typeof value === 'object' && 'value' in value && value.value !== undefined) {
+            value = value.value
+            continue
+          }
+          break
+        }
+        return value
+      }
+
+      const load = async () => {
+        if (sessionId === undefined) return
+        setLoading(true)
+        setError(null)
+        try {
+          const value = await invoke()
+          setRemote(value.remote === true)
+          setSessions(value.sessions ?? [])
+          setTasks(value.tasks ?? [])
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        } finally {
+          setLoading(false)
+        }
+      }
+
+      React.useEffect(() => { void load() }, [sessionId])
+
+      if (sessionId === undefined) return null
+      const sessionRows = sessions.length === 0
+        ? h('p', { className: 'dsh-collab-board-muted' }, t('registry.empty'))
+        : sessions.map(session => h('div', { key: session.sessionId, className: 'dsh-collab-board-row' },
+            h('span', { className: 'dsh-collab-board-row-main' }, session.sessionId),
+            h('span', { className: 'dsh-collab-board-status' }, session.card?.extensions?.preset ?? '-'),
+            h('span', { className: 'dsh-collab-board-status' }, session.namespace ?? '-'),
+            h('span', { className: 'dsh-collab-board-muted' }, new Date(session.lastHeartbeat).toLocaleTimeString())))
+      const taskRows = tasks.length === 0
+        ? h('p', { className: 'dsh-collab-board-muted' }, '-')
+        : tasks.map(task => h('div', { key: task.taskId, className: 'dsh-collab-board-row' },
+            h('span', { className: 'dsh-collab-board-row-main' }, task.taskId),
+            h('span', { className: 'dsh-collab-board-id' }, task.sessionId ?? '-'),
+            h('span', { className: 'dsh-collab-board-status' }, task.direction ?? '-'),
+            h('span', { className: 'dsh-collab-board-status' }, task.status ?? '-')))
+      return h('div', { className: 'dsh-collab-board' },
+        h('style', null, BOARD_CSS),
+        h('div', { className: 'dsh-collab-board-head' },
+          h('h2', { className: 'dsh-collab-board-title' }, t('registry.title')),
+          h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: loading, onClick: () => { void load() } }, t('registry.refresh'))),
+        error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
+        remote ? null : h('p', { className: 'dsh-collab-board-muted' }, t('registry.off')),
+        remote ? h('section', { className: 'dsh-collab-board-section' },
+          h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
+          sessionRows) : null,
+        remote ? h('section', { className: 'dsh-collab-board-section' },
+          h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
+          taskRows) : null)
+    }
+
     const BOARD_CSS = [
       '.dsh-collab-board{display:flex;flex-direction:column;gap:12px;height:100%;min-height:0;overflow-y:auto;padding:12px;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px}',
       '.dsh-collab-board-head{display:flex;align-items:center;justify-content:flex-start;gap:10px}',
@@ -2937,6 +3038,13 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
+          key: 'collab-registry',
+          locale: NS,
+          inject: () => ({ panel: callPanel }),
+        }, CollabRegistryPanel))
+
+        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
           key: WORKERS_TAB_ID,
           locale: NS,
           inject: () => ({
@@ -2953,6 +3061,12 @@ window.__ModuleLoader__.load({
             locale: NS,
           }, CollabBoardTabTitle))
         }
+
+        ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab.title',
+          key: 'collab-registry',
+          locale: NS,
+        }, CollabRegistryTabTitle))
 
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
