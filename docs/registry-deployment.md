@@ -252,3 +252,53 @@ REGISTRY_URL=http://127.0.0.1:8787 LOAD_SESSIONS=20 LOAD_TASKS=200 npm run load
 
 输出注册会话数、投递数、p50/p95/max 延迟。多副本时可分别对两个 replica
 运行，或用反向代理轮询。
+
+## 12. 双 replica + 反向代理压测（开发/验证）
+
+仓库提供一个无 Docker 的双 replica 启动器：
+
+```bash
+cd spike/registry
+DATABASE_URL=postgres://user:pass@db:5432/collab \
+REDIS_URL=redis://redis:6379 \
+PORT_A=8891 PORT_B=8892 PROXY_PORT=8893 \
+NAMESPACE_TOKENS='org-quant=dev-quant' \
+REGISTRY_TOKEN='dev-registry' \
+node scripts/replicas.mjs
+```
+
+启动后：
+
+```text
+replica A: http://127.0.0.1:8891
+replica B: http://127.0.0.1:8892
+proxy:     http://127.0.0.1:8893   (HTTP 轮询 + WebSocket upgrade)
+```
+
+压测：
+
+```bash
+cd spike/registry
+REGISTRY_URL=http://127.0.0.1:8893 \
+LOAD_SESSIONS=10 LOAD_TASKS=60 \
+REGISTRY_TOKEN='dev-registry' \
+npm run load
+```
+
+示例结果：
+
+```text
+registered 10 sessions
+delivered 60/60
+p50=1ms p95=2ms max=6ms
+```
+
+该链路验证：
+
+- 注册/会话可能落在 A，流可能落在 B；
+- Redis presence/owner 负责跨 replica 路由；
+- PostgreSQL 共享 task owner/result；
+- 代理同时转发 HTTP 和 WSS。
+
+注意：`scripts/replicas.mjs` 是开发验证器，不是生产网关；生产应使用
+Caddy/Nginx 并加健康检查、限流和 TLS。
