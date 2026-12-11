@@ -1,6 +1,6 @@
 import { acceptWebSocket } from './websocket.js'
 
-export function attachStream(server, { store, queue, presence, results }) {
+export function attachStream(server, { store, queue, presence, results, onAck = () => {} }) {
   server.on('upgrade', (request, socket) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (url.pathname !== '/v1/stream') {
@@ -36,6 +36,7 @@ export function attachStream(server, { store, queue, presence, results }) {
       }
       if (message?.type === 'task.result.ack') {
         await results.ackResult(message.taskId)
+        onAck(message.taskId)
         return
       }
     })

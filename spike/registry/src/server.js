@@ -47,6 +47,12 @@ export function createRegistryServer({
     if (session === undefined) throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
     return session
   }
+  const metrics = {
+    resultNotifyAttempts: 0,
+    resultNotifyDelivered: 0,
+    resultRetryAttempts: 0,
+    resultAck: 0,
+  }
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
   const ready = presence.start()
@@ -80,6 +86,26 @@ export function createRegistryServer({
           datasets: await datasetStore.listAll(),
           audit: await auditStore.list({ limit: 50 }),
         })
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/admin/metrics') {
+        requireRegistryToken(request, registryToken)
+        return send(response, 200, {
+          ...metrics,
+          sessions: await store.list(),
+          uptimeSeconds: Math.floor(process.uptime()),
+        })
+      }
+      if (request.method === 'GET' && url.pathname === '/metrics') {
+        const text = [
+          `collab_result_notify_attempts ${metrics.resultNotifyAttempts}`,
+          `collab_result_notify_delivered ${metrics.resultNotifyDelivered}`,
+          `collab_result_retry_attempts ${metrics.resultRetryAttempts}`,
+          `collab_result_acked ${metrics.resultAck}`,
+          '',
+        ].join('\n')
+        response.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' })
+        response.end(text)
+        return
       }
       if (request.method === 'GET' && url.pathname === '/v1/admin/audit') {
         requireRegistryToken(request, registryToken)
@@ -272,11 +298,13 @@ export function createRegistryServer({
         await taskStore.setStatus(taskId, 'cancelled')
         await hub.cancel(sessionId, taskId)
         if (requester !== undefined) {
-          await hub.notify(requester, {
+          metrics.resultNotifyAttempts += 1
+          const delivered = await hub.notify(requester, {
             type: 'task.result',
             taskId,
             result: { ok: false, at: Date.now(), summary: 'cancelled', cancelled: true },
           })
+          if (delivered) metrics.resultNotifyDelivered += 1
         }
         return send(response, 200, { ok: true, taskId })
       }
@@ -299,11 +327,13 @@ export function createRegistryServer({
         })
         const requester = await taskStore.getRequester(taskId)
         if (requester !== undefined) {
-          await hub.notify(requester, {
+          metrics.resultNotifyAttempts += 1
+          const delivered = await hub.notify(requester, {
             type: 'task.result',
             taskId,
             result: await taskStore.getResult(taskId),
           })
+          if (delivered) metrics.resultNotifyDelivered += 1
         }
         return send(response, 200, { ok: true })
       }
@@ -375,7 +405,7 @@ export function createRegistryServer({
     } catch { /* audit must not break the operation */ }
   }
   const queue = injectedQueue ?? new MemoryQueue()
-  const hub = attachStream(server, { store, results: taskStore, queue, presence })
+  const hub = attachStream(server, { store, results: taskStore, queue, presence, onAck: () => { metrics.resultAck += 1 } })
   const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs); void auditStore.sweep(auditTtlMs) }, 10_000)
   sweeper.unref?.()
   const notifyAttempts = new Map()
@@ -387,6 +417,7 @@ export function createRegistryServer({
         active.add(entry.taskId)
         const attempts = notifyAttempts.get(entry.taskId) ?? 0
         if (attempts >= maxResultNotifications) continue
+        metrics.resultRetryAttempts += 1
         const delivered = await hub.notify(entry.requesterSessionId, {
           type: 'task.result',
           taskId: entry.taskId,

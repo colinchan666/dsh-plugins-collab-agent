@@ -229,3 +229,55 @@ test('unacknowledged results are retried until acknowledged', async t => {
   const after = messages.filter(message => message.type === 'task.result').length
   assert.equal(after, before)
 })
+
+test('admin metrics count result notifications and acknowledgements', async t => {
+  const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' }, resultRetryMs: 60_000 })
+  const base = await listen(server)
+  t.after(() => server.close())
+  const register = async sessionId => (await (await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, namespace: 'org-quant', proof: { type: 'token', value: 'dev-quant' }, card }),
+  })).json())
+  const requester = await register('s-metrics-requester')
+  const worker = await register('s-metrics-worker')
+
+  const socket = new WebSocket(`${base.replace('http', 'ws')}/v1/stream`)
+  t.after(() => { try { socket.close() } catch { /* closed */ } })
+  const messages = []
+  socket.onmessage = event => { messages.push(JSON.parse(event.data)) }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  socket.send(JSON.stringify({ type: 'hello', sessionId: 's-metrics-requester', token: requester.sessionToken }))
+  await new Promise(resolve => setTimeout(resolve, 30))
+
+  const dispatched = await (await fetch(`${base}/v1/sessions/s-metrics-worker/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-metrics-requester',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
+    body: JSON.stringify({ task: { instruction: 'ok' } }),
+  })).json()
+  await fetch(`${base}/v1/tasks/${dispatched.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: true }),
+  })
+  const deadline = Date.now() + 1_000
+  while (!messages.some(message => message.type === 'task.result') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  socket.send(JSON.stringify({ type: 'task.result.ack', taskId: dispatched.taskId }))
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  const metrics = await (await fetch(`${base}/v1/admin/metrics`)).json()
+  assert.ok(metrics.resultNotifyAttempts >= 1)
+  assert.ok(metrics.resultNotifyDelivered >= 1)
+  assert.equal(metrics.resultAck, 1)
+  const prometheus = await (await fetch(`${base}/metrics`)).text()
+  assert.match(prometheus, /collab_result_acked 1/u)
+})
