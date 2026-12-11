@@ -23,6 +23,12 @@ export class MemoryTaskStore {
     if (task !== undefined) task.status = 'completed'
   }
   async getResult(taskId) { return this.results.get(taskId) }
+  async list(limit = 50) {
+    return [...this.tasks.entries()]
+      .map(([taskId, task]) => ({ taskId, sessionId: task.sessionId, status: task.status, createdAt: task.createdAt }))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit)
+  }
   async sweep(ttlMs, now = this.now()) {
     const cutoff = now - ttlMs
     for (const [taskId, task] of this.tasks) {
@@ -50,6 +56,7 @@ export class SqliteTaskStore {
       ON CONFLICT (task_id) DO UPDATE SET ok = excluded.ok, created_at = excluded.created_at
     `)
     this.selectResult = db.prepare('SELECT ok, created_at FROM task_results WHERE task_id = ?')
+    this.listTasks = db.prepare('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT ?')
     this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
     this.deleteOldTasks = db.prepare('DELETE FROM tasks WHERE created_at < ?')
     this.deleteOldResults = db.prepare('DELETE FROM task_results WHERE created_at < ?')
@@ -64,6 +71,14 @@ export class SqliteTaskStore {
   async getResult(taskId) {
     const row = this.selectResult.get(taskId)
     return row === undefined ? undefined : { ok: row.ok === 1, at: Number(row.created_at) }
+  }
+  async list(limit = 50) {
+    return this.listTasks.all(limit).map(row => ({
+      taskId: row.task_id,
+      sessionId: row.session_id,
+      status: row.status,
+      createdAt: Number(row.created_at),
+    }))
   }
   async sweep(ttlMs, now = this.now()) {
     const cutoff = now - ttlMs
@@ -104,6 +119,15 @@ export class PostgresTaskStore {
     const result = await this.pool.query('SELECT ok, created_at FROM task_results WHERE task_id = $1', [taskId])
     const row = result.rows[0]
     return row === undefined ? undefined : { ok: row.ok === true, at: Number(row.created_at) }
+  }
+  async list(limit = 50) {
+    const result = await this.pool.query('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT $1', [limit])
+    return result.rows.map(row => ({
+      taskId: row.task_id,
+      sessionId: row.session_id,
+      status: row.status,
+      createdAt: Number(row.created_at),
+    }))
   }
 
   async sweep(ttlMs, now = this.now()) {

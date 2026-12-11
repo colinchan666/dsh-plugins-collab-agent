@@ -54,6 +54,22 @@ export function createRegistryServer({
           }),
         })
       }
+      if (request.method === 'GET' && url.pathname === '/v1/admin/overview') {
+        requireRegistryToken(request, registryToken)
+        return send(response, 200, {
+          sessions: await store.list(),
+          tasks: await taskStore.list(50),
+        })
+      }
+      if (request.method === 'GET' && url.pathname === '/admin') {
+        const html = adminHtml()
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-length': Buffer.byteLength(html),
+        })
+        response.end(html)
+        return
+      }
       if (request.method === 'POST' && url.pathname === '/v1/sessions') {
         requireRegistryToken(request, registryToken)
         const body = await readJson(request)
@@ -220,4 +236,73 @@ async function verifyCard(cardUrl, card, fetchImpl) {
   if (fetched === null || typeof fetched !== 'object' || fetched.name !== card.name) {
     throw httpError(422, 'CARD_MISMATCH', 'fetched card does not match the registered card')
   }
+}
+
+
+function adminHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collab Registry</title>
+<style>
+body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; margin: 2rem; max-width: 70rem; color: #111; }
+h1 { font-size: 1.4rem; }
+label { display: inline-flex; gap: .5rem; align-items: center; margin-right: 1rem; }
+input { padding: .35rem .5rem; }
+button { padding: .4rem .8rem; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+th, td { border-bottom: 1px solid #ddd; padding: .4rem .5rem; text-align: left; vertical-align: top; }
+th { background: #f6f6f6; }
+code { font-size: 12px; }
+#status { color: #666; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1>Collab Registry</h1>
+<p>Read-only overview of registered sessions and recent tasks. The registry token is sent as <code>x-registry-token</code>.</p>
+<div>
+<label>Token <input id="token" type="password" autocomplete="off" placeholder="registry token"></label>
+<button id="refresh">Refresh</button>
+</div>
+<div id="status"></div>
+<h2>Sessions</h2>
+<table><thead><tr><th>Session</th><th>Namespace</th><th>Preset</th><th>Last heartbeat</th></tr></thead><tbody id="sessions"></tbody></table>
+<h2>Tasks</h2>
+<table><thead><tr><th>Task</th><th>Target</th><th>Status</th><th>Created</th></tr></thead><tbody id="tasks"></tbody></table>
+<script>
+const $ = id => document.getElementById(id)
+const cell = (text) => { const td = document.createElement('td'); td.textContent = text ?? ''; return td }
+function row(values) { const tr = document.createElement('tr'); for (const value of values) tr.append(cell(value)); return tr }
+async function refresh() {
+  const token = $('token').value.trim()
+  $('status').textContent = 'Loading...'
+  try {
+    const response = await fetch('/v1/admin/overview', { headers: token ? { 'x-registry-token': token } : {} })
+    if (response.status === 401) { $('status').textContent = 'Registry token is required.'; return }
+    if (!response.ok) { $('status').textContent = 'Request failed: HTTP ' + response.status; return }
+    const data = await response.json()
+    $('sessions').replaceChildren(...data.sessions.map(session => row([
+      session.sessionId,
+      session.namespace,
+      session.card?.extensions?.preset ?? '',
+      new Date(session.lastHeartbeat).toLocaleString(),
+    ])))
+    $('tasks').replaceChildren(...data.tasks.map(task => row([
+      task.taskId,
+      task.sessionId,
+      task.status,
+      new Date(task.createdAt).toLocaleString(),
+    ])))
+    $('status').textContent = data.sessions.length + ' session(s), ' + data.tasks.length + ' recent task(s)'
+  } catch (error) {
+    $('status').textContent = 'Request failed: ' + error.message
+  }
+}
+$('refresh').addEventListener('click', refresh)
+refresh()
+</script>
+</body>
+</html>`
 }
