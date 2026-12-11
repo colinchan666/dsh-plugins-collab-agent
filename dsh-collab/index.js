@@ -350,6 +350,30 @@ export function apply(ctx, config = {}) {
       })
     : undefined
 
+  const syncRemoteDataset = async (datasetName) => {
+    if (remoteRegistry === undefined) return
+    const metadata = dataStore.read(datasetName)
+    if (metadata === undefined || typeof metadata.currentVersion !== 'string') return
+    try {
+      await remoteRegistry.registerDataset(metadata.owner, {
+        datasetName,
+        version: metadata.currentVersion,
+        visibility: 'namespace',
+      })
+    } catch (error) {
+      warn(`could not register dataset ${datasetName} with the remote registry: ${describeError(error)}`)
+    }
+  }
+
+  const removeRemoteDataset = async (owner, datasetName) => {
+    if (remoteRegistry === undefined) return
+    try {
+      await remoteRegistry.removeDataset(owner, datasetName)
+    } catch (error) {
+      warn(`could not remove dataset ${datasetName} from the remote registry: ${describeError(error)}`)
+    }
+  }
+
   const workspacePaths = () => {
     const workspaces = ctx.get('workspaceRegistry')
     if (workspaces === undefined) return []
@@ -1627,8 +1651,12 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
-      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.rename(datasetName, String(args?.newName ?? '')) })
+      const metadata = dataStore.read(datasetName)
+      if (metadata?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      const result = dataStore.rename(datasetName, String(args?.newName ?? ''))
+      void removeRemoteDataset(metadata.owner, datasetName)
+      void syncRemoteDataset(String(args?.newName ?? ''))
+      return JSON.stringify({ dataset: result })
     },
   })
   ctx.tools.register({
@@ -1639,8 +1667,11 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => {
       const datasetName = String(args?.datasetName ?? '')
-      if (dataStore.read(datasetName)?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.delete(datasetName) })
+      const metadata = dataStore.read(datasetName)
+      if (metadata?.owner !== exec.agent.id) throw new Error('dataset is not owned by this supervisor')
+      const result = dataStore.delete(datasetName)
+      void removeRemoteDataset(metadata.owner, datasetName)
+      return JSON.stringify({ dataset: result })
     },
   })
   ctx.tools.register({
@@ -1653,7 +1684,9 @@ export function apply(ctx, config = {}) {
       const datasetName = String(args?.datasetName ?? '')
       const deleted = dataStore.listDeleted().find(item => item.datasetName === datasetName)
       if (deleted === undefined || deleted.owner !== exec.agent.id) throw new Error('deleted dataset is not owned by this supervisor')
-      return JSON.stringify({ dataset: dataStore.restore(datasetName) })
+      const result = dataStore.restore(datasetName)
+      void syncRemoteDataset(datasetName)
+      return JSON.stringify({ dataset: result })
     },
   })
   ctx.tools.register({
@@ -1851,6 +1884,7 @@ export function apply(ctx, config = {}) {
       const draft = metadata.versions.find(item => item.kind === 'round' && item.status === 'draft')
       const result = dataStore.submitWrite(metadata.owner, datasetName, exec.agent.id)
       if (draft !== undefined) releaseDeliverySandbox(exec.agent.id, dataStore.versionPath(datasetName, draft.id))
+      void syncRemoteDataset(datasetName)
       return JSON.stringify({ dataset: result })
     },
   })
@@ -1889,8 +1923,11 @@ export function apply(ctx, config = {}) {
         summary: args?.summary,
         evidence: args?.evidence,
       })
-      if (decision === 'approve' && config.writerSessionId !== null) {
-        releaseDeliverySandbox(config.writerSessionId, dataStore.versionPath(datasetName, String(args?.version)))
+      if (decision === 'approve') {
+        if (config.writerSessionId !== null) {
+          releaseDeliverySandbox(config.writerSessionId, dataStore.versionPath(datasetName, String(args?.version)))
+        }
+        void syncRemoteDataset(datasetName)
       }
       releaseDeliverySandbox(
         exec.agent.id,

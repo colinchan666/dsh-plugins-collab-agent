@@ -77,10 +77,11 @@ export class RemoteRegistry {
     return buildAgentCard({ sessionId, preset, orgId: this.orgId, registryUrl: this.url })
   }
 
-  async request(path, { method = 'GET', token, body } = {}) {
+  async request(path, { method = 'GET', token, body, sessionId } = {}) {
     const headers = { 'content-type': 'application/json' }
     if (this.token !== undefined) headers['x-registry-token'] = this.token
     if (token !== undefined) headers.authorization = `Bearer ${token}`
+    if (sessionId !== undefined) headers['x-collab-session-id'] = sessionId
     const response = await this.fetchImpl(`${this.url}${path}`, {
       method,
       headers,
@@ -282,6 +283,30 @@ export class RemoteRegistry {
 
   async taskResult(taskId) {
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}`)
+  }
+
+  async registerDataset(sessionId, { datasetName, version, manifestSha256, visibility = 'namespace' }) {
+    const state = this.sessions.get(sessionId)
+    if (state === undefined) {
+      this.warn(`remote dataset registration skipped: session ${sessionId} is not registered`)
+      return undefined
+    }
+    return this.request(`/v1/datasets/${encodeURIComponent(datasetName)}`, {
+      method: 'PUT',
+      token: state.token,
+      sessionId,
+      body: { version, manifestSha256, visibility },
+    })
+  }
+
+  async removeDataset(sessionId, datasetName) {
+    const state = this.sessions.get(sessionId)
+    if (state === undefined) return undefined
+    return this.request(`/v1/datasets/${encodeURIComponent(datasetName)}`, {
+      method: 'DELETE',
+      token: state.token,
+      sessionId,
+    })
   }
 
   async reportTask(taskId, ok, sessionId) {
