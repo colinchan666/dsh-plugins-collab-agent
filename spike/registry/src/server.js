@@ -330,9 +330,10 @@ export function createRegistryServer({
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const body = await readJson(request)
+        const allowedFailureKinds = new Set(['execution', 'timeout', 'cancelled', 'failed', 'rejected'])
         const failureKind = body.ok === true
           ? undefined
-          : (typeof body.failureKind === 'string' && body.failureKind.length > 0 ? body.failureKind : 'failed')
+          : (typeof body.failureKind === 'string' && allowedFailureKinds.has(body.failureKind) ? body.failureKind : 'failed')
         await taskStore.setResult(taskId, {
           ok: body.ok === true,
           at: Date.now(),

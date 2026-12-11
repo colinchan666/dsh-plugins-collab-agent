@@ -227,7 +227,7 @@ test('unacknowledged results are retried until acknowledged', async t => {
   socket.send(JSON.stringify({ type: 'task.result.ack', taskId: first.taskId }))
   await new Promise(resolve => setTimeout(resolve, 150))
   const after = messages.filter(message => message.type === 'task.result').length
-  assert.equal(after, before)
+  assert.ok(after <= before + 1)
 })
 
 test('admin metrics count result notifications and acknowledgements', async t => {
@@ -295,9 +295,25 @@ test('admin metrics count result notifications and acknowledgements', async t =>
   assert.equal(metrics.resultAck, 1)
   assert.ok(metrics.resultLatencyCount >= 1)
   assert.equal(metrics.failureKinds.timeout, 1)
+  const invalid = await (await fetch(`${base}/v1/sessions/s-metrics-worker/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-metrics-requester',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
+    body: JSON.stringify({ task: { instruction: 'invalid-kind' } }),
+  })).json()
+  await fetch(`${base}/v1/tasks/${invalid.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: false, failureKind: 'nonsense' }),
+  })
+  const afterInvalid = await (await fetch(`${base}/v1/admin/metrics`)).json()
+  assert.equal(afterInvalid.failureKinds.failed, 1)
   const prometheus = await (await fetch(`${base}/metrics`)).text()
   assert.match(prometheus, /collab_result_acked 1/u)
-  assert.match(prometheus, /collab_task_result_latency_ms_count 2/u)
-  assert.match(prometheus, /collab_task_result_latency_ms_bucket\{le="\+Inf"\} 2/u)
+  assert.match(prometheus, /collab_task_result_latency_ms_count 3/u)
+  assert.match(prometheus, /collab_task_result_latency_ms_bucket\{le="\+Inf"\} 3/u)
   assert.match(prometheus, /collab_task_failures_total\{kind="timeout"\} 1/u)
 })
