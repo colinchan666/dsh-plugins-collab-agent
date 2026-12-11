@@ -25,7 +25,7 @@ export async function githubOidcToken({ audience, env = process.env, fetchImpl =
  * Remote registry client used when the plugin runs with `registryMode: 'remote'`.
  * The local file registry stays the default and is untouched by this module.
  */
-export function buildAgentCard({ sessionId, preset, orgId, registryUrl, datasets = [] }) {
+export function buildAgentCard({ sessionId, preset, orgId, registryUrl, datasets = [], capacity = 1 }) {
   const supervisor = preset === 'supervisor'
   const wsUrl = `${registryUrl.replace(/^http/u, 'ws').replace(/\/+$/u, '')}/v1/stream`
   return {
@@ -50,12 +50,12 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl, datasets
         openIdConnectUrl: `${registryUrl.replace(/\/+$/u, '')}/.well-known/openid-configuration`,
       },
     },
-    extensions: { org: orgId, labels: { preset, sessionId }, preset },
+    extensions: { org: orgId, labels: { preset, sessionId }, preset, capacity },
   }
 }
 
 export class RemoteRegistry {
-  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024, tokenStore = undefined, oidcTokenProvider = undefined }) {
+  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024, tokenStore = undefined, oidcTokenProvider = undefined, capacity = 1 }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.orgId = orgId
     this.namespace = namespace ?? orgId
@@ -70,12 +70,13 @@ export class RemoteRegistry {
     this.maxTaskBytes = maxTaskBytes
     this.tokenStore = tokenStore
     this.oidcTokenProvider = oidcTokenProvider
+    this.capacity = capacity
     this.sessions = new Map()
     this.streams = new Map()
   }
 
   card(sessionId, preset, datasets = []) {
-    return buildAgentCard({ sessionId, preset, orgId: this.orgId, registryUrl: this.url, datasets })
+    return buildAgentCard({ sessionId, preset, orgId: this.orgId, registryUrl: this.url, datasets, capacity: this.capacity })
   }
 
   async request(path, { method = 'GET', token, body, sessionId } = {}) {

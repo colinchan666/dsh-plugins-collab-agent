@@ -1973,6 +1973,7 @@ function createStubRegistry() {
             sessionId,
             namespace: value.body.namespace,
             card: value.body.card,
+            activeTasks: value.body.activeTasks ?? 0,
           })),
       })
     }
@@ -2061,14 +2062,16 @@ test('remote registry mode registers a session and exposes the registry tools', 
       token: 'worker-token',
       body: {
         namespace: 'org-quant',
-        card: { name: 'worker-dataset', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 1 } },
+        activeTasks: 2,
+        card: { name: 'worker-dataset', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 2 } },
       },
     })
     stub.state.sessions.set('worker-preferred', {
       token: 'preferred-token',
       body: {
         namespace: 'org-quant',
-        card: { name: 'worker-preferred', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 5 } },
+        activeTasks: 0,
+        card: { name: 'worker-preferred', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 1 } },
       },
     })
     const scheduled = JSON.parse(await tool('collab_registry_schedule').execute({ dataset: 'demo', task: { taskId: 'sched-1', instruction: 'ok' } }, { agent }))

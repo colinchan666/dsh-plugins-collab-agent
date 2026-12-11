@@ -344,6 +344,9 @@ export function apply(ctx, config = {}) {
         maxTaskBytes: Number.isFinite(Number(config.registryTaskMaxBytes)) && Number(config.registryTaskMaxBytes) >= 1024
           ? Number(config.registryTaskMaxBytes)
           : 64 * 1024,
+        capacity: Number.isFinite(Number(config.registryCapacity)) && Number(config.registryCapacity) >= 1
+          ? Number(config.registryCapacity)
+          : 1,
         warn,
         tokenStore: remoteTokenStore,
         onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
@@ -2628,8 +2631,9 @@ export function apply(ctx, config = {}) {
           .filter(session =>
             (typeof args.namespace !== 'string' || args.namespace.length === 0 || session.namespace === args.namespace))
           .sort((left, right) => {
-            const capacity = capacityOf(right) - capacityOf(left)
-            if (capacity !== 0) return capacity
+            const remaining = (capacityOf(right) - Number(right.activeTasks ?? 0))
+              - (capacityOf(left) - Number(left.activeTasks ?? 0))
+            if (remaining !== 0) return remaining
             const heartbeat = (right.lastHeartbeat ?? 0) - (left.lastHeartbeat ?? 0)
             if (heartbeat !== 0) return heartbeat
             return String(left.sessionId).localeCompare(String(right.sessionId))
