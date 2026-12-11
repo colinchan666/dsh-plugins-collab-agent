@@ -298,6 +298,8 @@ registry:
     # registryToken: <registry service token>
     registryAutoRegister: true
     registryHeartbeatSeconds: 30
+    registryDataUrl: http://127.0.0.1:8790
+    # remoteDataRoot: <state>/remote-data
 ```
 
 GitHub Actions OIDC:
@@ -341,6 +343,8 @@ fresh `POST /v1/sessions`.
 | `collab_registry_task` | Dispatch a structured task |
 | `collab_registry_task_report` | Report a remote task result |
 | `collab_registry_task_result` | Read a task result |
+| `collab_data_remote_manifest` | Read a published dataset manifest |
+| `collab_data_remote_pull` | Pull and sha256-verify a dataset version |
 
 The registry service is not bundled; run the P0 spike (`spike/registry` on the
 spike branch) or an organization deployment. Data-plane pull

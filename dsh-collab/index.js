@@ -39,6 +39,7 @@ import { createSessionDirectory } from './lib/session-directory.js'
 import { RemoteRegistry } from './lib/remote-registry.js'
 import { collectHealth } from './lib/health.js'
 import { inspectSandboxRoots } from './lib/sandbox-health.js'
+import { RemoteData } from './lib/remote-data.js'
 import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
 import { DataStore } from './lib/data-store.js'
 import { createAccessPolicy } from './lib/access-policy.js'
@@ -249,6 +250,20 @@ export function apply(ctx, config = {}) {
   }
 
   const registryMode = config.registryMode === 'remote' ? 'remote' : 'local'
+  const remoteDataUrl = registryMode === 'remote' && typeof config.registryDataUrl === 'string' && config.registryDataUrl.length > 0
+    ? config.registryDataUrl
+    : undefined
+  const remoteData = remoteDataUrl === undefined
+    ? undefined
+    : new RemoteData({
+        url: remoteDataUrl,
+        token: typeof config.registryDataToken === 'string' && config.registryDataToken.length > 0
+          ? config.registryDataToken
+          : (typeof config.registryToken === 'string' && config.registryToken.length > 0 ? config.registryToken : undefined),
+      })
+  const remoteDataRoot = typeof config.remoteDataRoot === 'string' && config.remoteDataRoot.length > 0
+    ? path.resolve(config.remoteDataRoot)
+    : path.join(path.dirname(registryPath), 'remote-data')
   const credentials = registryMode === 'remote' ? ctx.get('credentials') : undefined
   const remoteTokenKey = sessionId => `dsh-collab-sessions:remote:${sessionId}`
   const remoteTokenStore = credentials === undefined
@@ -2477,6 +2492,52 @@ export function apply(ctx, config = {}) {
       output: TEXT_OUTPUT,
       when: registryWhen,
       execute: async args => JSON.stringify(await remoteRegistry.taskResult(String(args.taskId))),
+    })
+  }
+
+  if (remoteData !== undefined) {
+    const dataWhen = ({ agent }) => collabSessions.has(agent.id)
+    ctx.tools.register({
+      name: 'collab_data_remote_manifest',
+      description: 'Read a published dataset manifest from the remote data gateway.',
+      parameters: {
+        type: 'object',
+        properties: { datasetName: { type: 'string' }, version: { type: 'string' } },
+        required: ['datasetName'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: dataWhen,
+      execute: async args => JSON.stringify(await remoteData.manifest(String(args.datasetName), args?.version)),
+    })
+    ctx.tools.register({
+      name: 'collab_data_remote_pull',
+      description: 'Pull a published dataset version from the remote data gateway and verify its sha256.',
+      parameters: {
+        type: 'object',
+        properties: {
+          datasetName: { type: 'string' },
+          version: { type: 'string' },
+          dest: { type: 'string', description: 'Destination under the configured remote data root.' },
+        },
+        required: ['datasetName'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: dataWhen,
+      execute: async args => {
+        const root = remoteDataRoot
+        const requested = typeof args?.dest === 'string' && args.dest.length > 0
+          ? path.resolve(root, args.dest)
+          : path.join(root, String(args.datasetName))
+        if (requested !== root && !requested.startsWith(`${root}${path.sep}`)) {
+          throw new Error('remote data destination must stay under the configured remote data root')
+        }
+        return JSON.stringify(await remoteData.pull(String(args.datasetName), {
+          version: args?.version,
+          dest: requested,
+        }))
+      },
     })
   }
 

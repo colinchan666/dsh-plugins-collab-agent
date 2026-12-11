@@ -2013,6 +2013,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
       registryNamespace: 'org-quant',
       registryProof: { type: 'token', value: 'dev-quant' },
       registryHeartbeatSeconds: 60,
+      registryDataUrl: 'http://127.0.0.1:1',
     })
     const agent = harness.makeAgent(A, PRESET)
     await harness.emit('agent/created', { agent, source: 'startup' })
@@ -2033,6 +2034,8 @@ test('remote registry mode registers a session and exposes the registry tools', 
       'collab_registry_task',
       'collab_registry_task_report',
       'collab_registry_task_result',
+      'collab_data_remote_manifest',
+      'collab_data_remote_pull',
     ]) {
       assert.ok(names.includes(name), `missing tool ${name}`)
     }
