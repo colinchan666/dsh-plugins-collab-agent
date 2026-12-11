@@ -21,3 +21,4 @@
 | [0006](0006-data-consistency.md) | 数据一致性：关系库指针 + 内容寻址 + 乐观锁 | proposed |
 | [0007](0007-governance-and-audit.md) | 治理：命名空间验证 + 自助注册 + 审计 | proposed |
 | [0008](0008-encryption.md) | 加密：传输 + 静态，E2E 后置 | proposed |
+| [0009](0009-registry-control-plane-boundary.md) | 边界：registry 只做控制面，不转发聊天/内容 | accepted |
