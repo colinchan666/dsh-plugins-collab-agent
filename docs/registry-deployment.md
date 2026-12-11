@@ -325,7 +325,9 @@ GET /metrics               (Prometheus text)
 | `resultAck` | 插件确认次数 |
 | `resultLatencyCount` / `resultLatencySum` | 任务派发到结果回传的延迟 |
 | `resultLatencyBuckets` | 10/50/100/250/500/1000/2500/5000/10000ms 桶 |
-| `failureKinds` | 失败分类计数：`execution` / `timeout` / `cancelled` / `failed` |
+| `failureKinds` | 失败分类计数：`execution` / `timeout` / `cancelled` / `failed` / `rejected` |
+
+`failureKind` 由 registry 做白名单校验，非白名单值归为 `failed`。
 
 Prometheus：
 
@@ -356,5 +358,8 @@ collab_task_failures_total{kind="timeout"}
 attempts / hits / 404 / errors
 completed / failed / cancelled / success rate
 ```
+
+SLA 统计窗口可在面板选择 1 小时 / 24 小时 / 7 天；默认窗口由插件
+`remoteSlaWindowMs` 配置。
 
 指标是进程内存计数，registry 重启后归零；多副本需要各自抓取后聚合。
