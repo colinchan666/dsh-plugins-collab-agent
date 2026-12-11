@@ -178,3 +178,39 @@ SQLite 升级前备份 `DB_FILE`。
 - 公网部署必须 TLS；
 - OIDC 生产环境固定 issuer 和 JWKS；
 - 管理页只暴露在内网或经反向代理鉴权。
+
+## 10. 数据网关（独立进程，无 Docker）
+
+数据网关与 registry 分开部署，只负责 manifest 和文件读取。它读取同一个
+`COLLAB_SHARED_ROOT` 下的 `data/` 目录。
+
+```bash
+cd spike/data-gateway
+COLLAB_SHARED_ROOT=/srv/dsh-collab/shared \
+DATA_GATEWAY_TOKEN='change-me' \
+DATA_GATEWAY_DATASETS='quant-sales,quant-orders' \
+PORT=8790 \
+node src/main.js
+```
+
+| 变量 | 说明 |
+|---|---|
+| `COLLAB_SHARED_ROOT` | 必填，包含 `data/` 的共享根 |
+| `PORT` | 默认 8790 |
+| `DATA_GATEWAY_TOKEN` | Bearer token；未设置时回退 `REGISTRY_TOKEN` |
+| `DATA_GATEWAY_DATASETS` | 逗号分隔的数据集白名单；为空表示允许所有已发布数据集 |
+
+插件侧：
+
+```yaml
+    registryDataUrl: http://127.0.0.1:8790
+    registryDataToken: change-me
+```
+
+- 网关只暴露已发布版本的 manifest 和文件；
+- 未带 token → 401；
+- 不在白名单 → 403；
+- 路径逃逸 → 400/404。
+
+systemd 单元与 registry 类似，`WorkingDirectory` 指向 `spike/data-gateway`，
+`EnvironmentFile` 放 token 和白名单。
