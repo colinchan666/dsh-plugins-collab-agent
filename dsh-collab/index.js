@@ -289,6 +289,19 @@ export function apply(ctx, config = {}) {
   const remoteTaskTtlMs = Number.isFinite(Number(config.remoteTaskTtlMs)) && Number(config.remoteTaskTtlMs) >= 60_000
     ? Number(config.remoteTaskTtlMs)
     : 7 * 24 * 60 * 60 * 1000
+  const remoteTaskRetries = Number.isFinite(Number(config.remoteTaskRetries)) && Number(config.remoteTaskRetries) >= 0
+    ? Math.min(10, Number(config.remoteTaskRetries))
+    : 1
+  const remoteTaskPollMs = Number.isFinite(Number(config.remoteTaskPollMs)) && Number(config.remoteTaskPollMs) >= 100
+    ? Number(config.remoteTaskPollMs)
+    : 5_000
+  const remoteTaskTimeoutMs = Number.isFinite(Number(config.remoteTaskTimeoutMs)) && Number(config.remoteTaskTimeoutMs) >= 1_000
+    ? Number(config.remoteTaskTimeoutMs)
+    : 10 * 60 * 1000
+  const remoteTaskRetryDelayMs = Number.isFinite(Number(config.remoteTaskRetryDelayMs)) && Number(config.remoteTaskRetryDelayMs) >= 100
+    ? Number(config.remoteTaskRetryDelayMs)
+    : 1_000
+  const remoteTaskPollers = new Map()
   const freshRemoteTasks = (tasks, now = Date.now()) => tasks.filter(task => (task.at ?? 0) >= now - remoteTaskTtlMs)
   try {
     const stored = JSON.parse(fs.readFileSync(remoteTasksPath, 'utf8'))
@@ -317,6 +330,9 @@ export function apply(ctx, config = {}) {
       const timer = remoteTaskTimers.get(taskId)
       if (timer !== undefined) clearTimeout(timer)
       remoteTaskTimers.delete(taskId)
+      stopRemoteTaskPoller(taskId)
+    } else if (fields.direction === 'outbound' && (fields.status === 'dispatched' || fields.status === 'queued')) {
+      startRemoteTaskPoller(taskId)
     }
     const cutoff = Date.now() - remoteTaskTtlMs
     for (const [id, task] of remoteTasks) {
@@ -328,6 +344,92 @@ export function apply(ctx, config = {}) {
     }
     persistRemoteTasks()
   }
+  function stopRemoteTaskPoller(taskId) {
+    const timer = remoteTaskPollers.get(taskId)
+    if (timer !== undefined) clearInterval(timer)
+    remoteTaskPollers.delete(taskId)
+  }
+
+  function startRemoteTaskPoller(taskId) {
+    if (remoteRegistry === undefined || remoteTaskPollers.has(taskId)) return
+    const timer = setInterval(() => { void pollRemoteTask(taskId) }, remoteTaskPollMs)
+    timer.unref?.()
+    remoteTaskPollers.set(taskId, timer)
+  }
+
+  async function pollRemoteTask(taskId) {
+    const record = remoteTasks.get(taskId)
+    if (record === undefined || record.direction !== 'outbound'
+      || ['completed', 'failed', 'cancelled', 'timeout', 'retrying'].includes(record.status)) {
+      stopRemoteTaskPoller(taskId)
+      return
+    }
+    if (Date.now() - (record.at ?? 0) > remoteTaskTimeoutMs) {
+      stopRemoteTaskPoller(taskId)
+      await handleRemoteTaskFailure(taskId, 'timeout')
+      return
+    }
+    try {
+      const payload = await remoteRegistry.taskResult(taskId)
+      const result = payload?.result
+      if (result?.ok === true) {
+        recordRemoteTask(taskId, { status: 'completed' })
+      } else if (result?.ok === false) {
+        stopRemoteTaskPoller(taskId)
+        await handleRemoteTaskFailure(taskId, 'failed')
+      }
+    } catch { /* 404 while running; keep polling until timeout */ }
+  }
+
+  async function handleRemoteTaskFailure(taskId, reason) {
+    const record = remoteTasks.get(taskId)
+    if (record === undefined) return
+    const attempt = Number(record.attempt ?? 0)
+    if (attempt >= remoteTaskRetries) {
+      recordRemoteTask(taskId, { status: 'failed' })
+      return
+    }
+    recordRemoteTask(taskId, { status: 'retrying', failure: reason })
+    const delay = remoteTaskRetryDelayMs * 2 ** attempt
+    const timer = setTimeout(() => {
+      void retryRemoteTask(taskId, { force: true }).catch(error => {
+        warn(`automatic retry failed for remote task ${taskId}: ${describeError(error)}`)
+        recordRemoteTask(taskId, { status: 'failed' })
+      })
+    }, delay)
+    timer.unref?.()
+    remoteTaskTimers.set(taskId, timer)
+  }
+
+  async function retryRemoteTask(taskId, { force = false } = {}) {
+    const original = remoteTasks.get(taskId)
+    if (original === undefined || typeof original.instruction !== 'string' || typeof original.sessionId !== 'string') {
+      throw new Error('remote task has no stored instruction to retry')
+    }
+    const attempt = Number(original.attempt ?? 0)
+    if (!force && attempt >= remoteTaskRetries) return undefined
+    stopRemoteTaskPoller(taskId)
+    const nextTaskId = `${taskId}-retry-${crypto.randomUUID().slice(0, 8)}`
+    const task = {
+      taskId: nextTaskId,
+      instruction: original.instruction,
+      ...(typeof original.title === 'string' ? { title: original.title } : {}),
+      ...(original.deadline === undefined ? {} : { deadline: original.deadline }),
+    }
+    const result = await remoteRegistry.task(original.sessionId, task)
+    recordRemoteTask(nextTaskId, {
+      sessionId: original.sessionId,
+      direction: 'outbound',
+      status: result.queued === true ? 'queued' : 'dispatched',
+      instruction: original.instruction,
+      title: original.title,
+      deadline: original.deadline,
+      attempt: attempt + 1,
+    })
+    recordRemoteTask(taskId, { status: 'retried' })
+    return { ...result, sessionId: original.sessionId }
+  }
+
   const remoteRegistry = registryMode === 'remote'
     ? new RemoteRegistry({
         url: typeof config.registryUrl === 'string' && config.registryUrl.length > 0
@@ -2732,28 +2834,9 @@ export function apply(ctx, config = {}) {
       output: TEXT_OUTPUT,
       when: registryWhen,
       execute: async args => {
-        const original = remoteTasks.get(String(args.taskId))
-        if (original === undefined || typeof original.instruction !== 'string' || typeof original.sessionId !== 'string') {
-          throw new Error('remote task has no stored instruction to retry')
-        }
-        const taskId = `${String(args.taskId)}-retry-${crypto.randomUUID().slice(0, 8)}`
-        const task = {
-          taskId,
-          instruction: original.instruction,
-          ...(typeof original.title === 'string' ? { title: original.title } : {}),
-          ...(original.deadline === undefined ? {} : { deadline: original.deadline }),
-        }
-        const result = await remoteRegistry.task(original.sessionId, task)
-        recordRemoteTask(taskId, {
-          sessionId: original.sessionId,
-          direction: 'outbound',
-          status: result.queued === true ? 'queued' : 'dispatched',
-          instruction: original.instruction,
-          title: original.title,
-          deadline: original.deadline,
-          attempt: (Number(original.attempt) || 0) + 1,
-        })
-        return JSON.stringify({ ...result, sessionId: original.sessionId })
+        const result = await retryRemoteTask(String(args.taskId), { force: true })
+        if (result === undefined) throw new Error('remote task has no stored instruction to retry')
+        return JSON.stringify(result)
       },
     })
     ctx.tools.register({
@@ -2818,6 +2901,10 @@ export function apply(ctx, config = {}) {
   }
 
   ctx.effect(() => () => {
+    for (const timer of remoteTaskPollers.values()) clearInterval(timer)
+    remoteTaskPollers.clear()
+    for (const timer of remoteTaskTimers.values()) clearTimeout(timer)
+    remoteTaskTimers.clear()
     for (const timer of requestTimers.values()) clearTimeout(timer)
     requestTimers.clear()
     for (const timer of executionTimers.values()) clearTimeout(timer)
