@@ -2043,6 +2043,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
       'collab_registry_task_report',
       'collab_registry_task_result',
       'collab_registry_task_cancel',
+      'collab_registry_task_retry',
       'collab_registry_schedule',
       'collab_data_remote_manifest',
       'collab_data_remote_pull',
@@ -2059,6 +2060,9 @@ test('remote registry mode registers a session and exposes the registry tools', 
 
     await tool('collab_registry_task').execute({ sessionId: A, task: { taskId: 'task-1', instruction: 'ok' } }, { agent })
     await tool('collab_registry_task').execute({ sessionId: 'session-other', task: { taskId: 'task-other', instruction: 'ok' } }, { agent })
+    const retried = JSON.parse(await tool('collab_registry_task_retry').execute({ taskId: 'task-other' }, { agent }))
+    assert.match(retried.taskId, /^task-other-retry-/u)
+    assert.equal(retried.sessionId, 'session-other')
     stub.state.sessions.set('worker-dataset', {
       token: 'worker-token',
       body: {

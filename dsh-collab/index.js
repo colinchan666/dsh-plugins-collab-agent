@@ -2621,6 +2621,9 @@ export function apply(ctx, config = {}) {
           sessionId: String(args.sessionId),
           direction: 'outbound',
           status: result.queued === true ? 'queued' : 'dispatched',
+          instruction: typeof args.task?.instruction === 'string' ? args.task.instruction : undefined,
+          title: typeof args.task?.title === 'string' ? args.task.title : undefined,
+          deadline: args.task?.deadline,
         })
         return JSON.stringify(result)
       },
@@ -2693,6 +2696,9 @@ export function apply(ctx, config = {}) {
           sessionId: target.sessionId,
           direction: 'outbound',
           status: result.queued === true ? 'queued' : 'dispatched',
+          instruction: typeof args.task?.instruction === 'string' ? args.task.instruction : undefined,
+          title: typeof args.task?.title === 'string' ? args.task.title : undefined,
+          deadline: args.task?.deadline,
         })
         return JSON.stringify({ ...result, sessionId: target.sessionId })
       },
@@ -2712,6 +2718,42 @@ export function apply(ctx, config = {}) {
         const result = await remoteRegistry.cancelTask(String(args.taskId))
         recordRemoteTask(String(args.taskId), { status: 'cancelled' })
         return JSON.stringify(result)
+      },
+    })
+    ctx.tools.register({
+      name: 'collab_registry_task_retry',
+      description: 'Retry a failed or cancelled remote task as a new registry task.',
+      parameters: {
+        type: 'object',
+        properties: { taskId: { type: 'string' } },
+        required: ['taskId'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => {
+        const original = remoteTasks.get(String(args.taskId))
+        if (original === undefined || typeof original.instruction !== 'string' || typeof original.sessionId !== 'string') {
+          throw new Error('remote task has no stored instruction to retry')
+        }
+        const taskId = `${String(args.taskId)}-retry-${crypto.randomUUID().slice(0, 8)}`
+        const task = {
+          taskId,
+          instruction: original.instruction,
+          ...(typeof original.title === 'string' ? { title: original.title } : {}),
+          ...(original.deadline === undefined ? {} : { deadline: original.deadline }),
+        }
+        const result = await remoteRegistry.task(original.sessionId, task)
+        recordRemoteTask(taskId, {
+          sessionId: original.sessionId,
+          direction: 'outbound',
+          status: result.queued === true ? 'queued' : 'dispatched',
+          instruction: original.instruction,
+          title: original.title,
+          deadline: original.deadline,
+          attempt: (Number(original.attempt) || 0) + 1,
+        })
+        return JSON.stringify({ ...result, sessionId: original.sessionId })
       },
     })
     ctx.tools.register({
