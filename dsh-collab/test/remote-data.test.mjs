@@ -75,3 +75,20 @@ test('remote data pull rejects a manifest path escape', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('remote data sends the namespace header', async () => {
+  let headers
+  const client = new RemoteData({
+    url: 'http://gateway.test',
+    token: 'data-token',
+    namespace: 'org-quant',
+    fetchImpl: async (_url, init) => {
+      headers = init.headers
+      return { ok: true, json: async () => ({ datasetName: 'demo', version: 'v1', files: [] }) }
+    },
+  })
+  await client.manifest('demo')
+  assert.equal(headers.authorization, 'Bearer data-token')
+  assert.equal(headers['x-collab-namespace'], 'org-quant')
+})
