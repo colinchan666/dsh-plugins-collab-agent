@@ -9,8 +9,8 @@ test('memory task store tracks ownership, completion, and TTL', async () => {
   await store.setTask('t1', 's1')
   assert.equal(await store.getTaskOwner('t1'), 's1')
   assert.deepEqual(await store.activeCounts(), { s1: 1 })
-  await store.setResult('t1', { ok: true, at: now })
-  assert.deepEqual(await store.getResult('t1'), { ok: true, at: now })
+  await store.setResult('t1', { ok: true, at: now, summary: 'done', artifacts: ['out/a.txt'] })
+  assert.deepEqual(await store.getResult('t1'), { ok: true, at: now, summary: 'done', artifacts: ['out/a.txt'] })
   assert.equal(store.tasks.get('t1').status, 'completed')
   assert.deepEqual(await store.activeCounts(), {})
 

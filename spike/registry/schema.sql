@@ -25,8 +25,13 @@ CREATE INDEX IF NOT EXISTS tasks_session_idx ON tasks (session_id, status);
 CREATE TABLE IF NOT EXISTS task_results (
   task_id TEXT PRIMARY KEY,
   ok BOOLEAN NOT NULL,
-  created_at BIGINT NOT NULL
+  created_at BIGINT NOT NULL,
+  summary TEXT,
+  artifacts JSONB
 );
+
+ALTER TABLE task_results ADD COLUMN IF NOT EXISTS summary TEXT;
+ALTER TABLE task_results ADD COLUMN IF NOT EXISTS artifacts JSONB;
 
 CREATE TABLE IF NOT EXISTS presence_owners (
   session_id TEXT PRIMARY KEY,

@@ -33,9 +33,12 @@ test('session discovery exposes active task counts', async t => {
   const reported = await fetch(`${base}/v1/tasks/${dispatched.taskId}/result`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${registered.sessionToken}` },
-    body: JSON.stringify({ ok: true }),
+    body: JSON.stringify({ ok: true, summary: 'done', artifacts: ['out/a.txt'] }),
   })
   assert.equal(reported.status, 200)
+  const taskResult = await (await fetch(`${base}/v1/tasks/${dispatched.taskId}`)).json()
+  assert.equal(taskResult.result.summary, 'done')
+  assert.deepEqual(taskResult.result.artifacts, ['out/a.txt'])
 
   const idle = await (await fetch(`${base}/v1/sessions`)).json()
   assert.equal(idle.sessions.find(session => session.sessionId === 's-load').activeTasks, 0)

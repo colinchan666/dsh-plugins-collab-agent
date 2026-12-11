@@ -261,7 +261,14 @@ export function createRegistryServer({
           throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
         }
         const body = await readJson(request)
-        await taskStore.setResult(taskId, { ok: body.ok === true, at: Date.now() })
+        await taskStore.setResult(taskId, {
+          ok: body.ok === true,
+          at: Date.now(),
+          summary: typeof body.summary === 'string' ? body.summary.slice(0, 2000) : undefined,
+          artifacts: Array.isArray(body.artifacts)
+            ? body.artifacts.filter(item => typeof item === 'string').slice(0, 100)
+            : undefined,
+        })
         return send(response, 200, { ok: true })
       }
       const resultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/)
