@@ -7,15 +7,31 @@
  * the multi-host backend.
  */
 export class MemoryTaskStore {
-  constructor() {
+  constructor({ now = () => Date.now() } = {}) {
+    this.now = now
     this.tasks = new Map()
     this.results = new Map()
   }
 
-  async setTask(taskId, sessionId) { this.tasks.set(taskId, sessionId) }
-  async getTaskOwner(taskId) { return this.tasks.get(taskId) }
-  async setResult(taskId, result) { this.results.set(taskId, result) }
+  async setTask(taskId, sessionId) {
+    this.tasks.set(taskId, { sessionId, createdAt: this.now(), status: 'dispatched' })
+  }
+  async getTaskOwner(taskId) { return this.tasks.get(taskId)?.sessionId }
+  async setResult(taskId, result) {
+    this.results.set(taskId, result)
+    const task = this.tasks.get(taskId)
+    if (task !== undefined) task.status = 'completed'
+  }
   async getResult(taskId) { return this.results.get(taskId) }
+  async sweep(ttlMs, now = this.now()) {
+    const cutoff = now - ttlMs
+    for (const [taskId, task] of this.tasks) {
+      if (task.createdAt < cutoff) this.tasks.delete(taskId)
+    }
+    for (const [taskId, result] of this.results) {
+      if ((result.at ?? 0) < cutoff) this.results.delete(taskId)
+    }
+  }
   async close() {}
 }
 
@@ -34,14 +50,25 @@ export class SqliteTaskStore {
       ON CONFLICT (task_id) DO UPDATE SET ok = excluded.ok, created_at = excluded.created_at
     `)
     this.selectResult = db.prepare('SELECT ok, created_at FROM task_results WHERE task_id = ?')
+    this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
+    this.deleteOldTasks = db.prepare('DELETE FROM tasks WHERE created_at < ?')
+    this.deleteOldResults = db.prepare('DELETE FROM task_results WHERE created_at < ?')
   }
 
   async setTask(taskId, sessionId) { this.insertTask.run(taskId, sessionId, this.now()) }
   async getTaskOwner(taskId) { return this.selectTask.get(taskId)?.session_id }
-  async setResult(taskId, result) { this.upsertResult.run(taskId, result.ok === true ? 1 : 0, result.at ?? this.now()) }
+  async setResult(taskId, result) {
+    this.upsertResult.run(taskId, result.ok === true ? 1 : 0, result.at ?? this.now())
+    this.markCompleted.run(taskId)
+  }
   async getResult(taskId) {
     const row = this.selectResult.get(taskId)
     return row === undefined ? undefined : { ok: row.ok === 1, at: Number(row.created_at) }
+  }
+  async sweep(ttlMs, now = this.now()) {
+    const cutoff = now - ttlMs
+    this.deleteOldTasks.run(cutoff)
+    this.deleteOldResults.run(cutoff)
   }
   async close() {}
 }
@@ -70,12 +97,19 @@ export class PostgresTaskStore {
       INSERT INTO task_results (task_id, ok, created_at) VALUES ($1, $2, $3)
       ON CONFLICT (task_id) DO UPDATE SET ok = EXCLUDED.ok, created_at = EXCLUDED.created_at
     `, [taskId, result.ok === true, result.at ?? this.now()])
+    await this.pool.query("UPDATE tasks SET status = 'completed' WHERE task_id = $1", [taskId])
   }
 
   async getResult(taskId) {
     const result = await this.pool.query('SELECT ok, created_at FROM task_results WHERE task_id = $1', [taskId])
     const row = result.rows[0]
     return row === undefined ? undefined : { ok: row.ok === true, at: Number(row.created_at) }
+  }
+
+  async sweep(ttlMs, now = this.now()) {
+    const cutoff = now - ttlMs
+    await this.pool.query('DELETE FROM tasks WHERE created_at < $1', [cutoff])
+    await this.pool.query('DELETE FROM task_results WHERE created_at < $1', [cutoff])
   }
 
   async close() {}

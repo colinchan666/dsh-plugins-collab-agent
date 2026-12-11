@@ -27,6 +27,7 @@ export function createRegistryServer({
   queue: injectedQueue,
   ownerTtlSeconds,
   taskStore: injectedTaskStore,
+  taskTtlMs = 24 * 60 * 60 * 1000,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -159,7 +160,7 @@ export function createRegistryServer({
   })
   const queue = injectedQueue ?? new MemoryQueue()
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
-  const sweeper = setInterval(() => { void store.sweep() }, 10_000)
+  const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs) }, 10_000)
   sweeper.unref?.()
   server.on('close', () => {
     clearInterval(sweeper)

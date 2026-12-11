@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { MemoryTaskStore } from '../src/task-store.js'
+
+test('memory task store tracks ownership, completion, and TTL', async () => {
+  let now = 1_000
+  const store = new MemoryTaskStore({ now: () => now })
+  await store.setTask('t1', 's1')
+  assert.equal(await store.getTaskOwner('t1'), 's1')
+  await store.setResult('t1', { ok: true, at: now })
+  assert.deepEqual(await store.getResult('t1'), { ok: true, at: now })
+  assert.equal(store.tasks.get('t1').status, 'completed')
+
+  now = 2_000
+  await store.sweep(500)
+  assert.equal(await store.getTaskOwner('t1'), undefined)
+  assert.equal(await store.getResult('t1'), undefined)
+})
