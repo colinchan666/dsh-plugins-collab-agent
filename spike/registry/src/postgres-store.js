@@ -104,6 +104,19 @@ export class PostgresStore {
     return { session: this.publicView(session), token: session.token, epoch: session.epoch }
   }
 
+  async updateCard(sessionId, token, card) {
+    const session = await this.get(sessionId)
+    if (session === undefined) return undefined
+    if (token !== session.token) {
+      const error = new Error('invalid session token')
+      error.status = 401
+      error.code = 'INVALID_SESSION_TOKEN'
+      throw error
+    }
+    await this.pool.query('UPDATE sessions SET card = $2 WHERE session_id = $1', [sessionId, JSON.stringify(card)])
+    return this.publicView({ ...session, card })
+  }
+
   async heartbeat(sessionId, token) {
     const session = await this.get(sessionId)
     if (session === undefined) return undefined

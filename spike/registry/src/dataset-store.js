@@ -39,6 +39,10 @@ export class MemoryDatasetStore {
     return this.acl.get(datasetName)?.has(`${subjectType}:${subjectId}:${role}`) === true
   }
 
+  async listAll() {
+    return [...this.datasets.values()]
+  }
+
   async list({ namespace, sessionId } = {}) {
     return [...this.datasets.values()].filter(dataset =>
       dataset.deletedAt === undefined
@@ -117,6 +121,10 @@ export class SqliteDatasetStore {
   hasAcl(datasetName, subjectType, subjectId) {
     return this.aclCheck.get(datasetName, subjectType, subjectId) !== undefined
   }
+  async listAll() {
+    return this.listStatement.all().map(row => this.row(row))
+  }
+
   async list({ namespace, sessionId } = {}) {
     return this.listStatement.all()
       .map(row => this.row(row))
@@ -195,6 +203,11 @@ export class PostgresDatasetStore {
       SELECT 1 FROM dataset_acl WHERE dataset_name = $1 AND subject_type = $2 AND subject_id = $3 AND role = 'read'
     `, [datasetName, subjectType, subjectId])
     return result.rowCount > 0
+  }
+
+  async listAll() {
+    const result = await this.pool.query('SELECT * FROM datasets')
+    return result.rows.map(row => this.row(row))
   }
 
   async list({ namespace, sessionId } = {}) {

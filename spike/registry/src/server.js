@@ -9,6 +9,7 @@ import { LocalBus, ReplicaPresence } from './presence.js'
 import { MemoryQueue } from './queue.js'
 import { createTaskStore } from './task-store.js'
 import { createDatasetStore } from './dataset-store.js'
+import { createAuditStore } from './audit-store.js'
 
 const MAX_BODY = 1_000_000
 const MAX_TASK_BYTES = 64 * 1024
@@ -30,6 +31,7 @@ export function createRegistryServer({
   taskStore: injectedTaskStore,
   taskTtlMs = 24 * 60 * 60 * 1000,
   datasetStore: injectedDatasetStore,
+  auditStore: injectedAuditStore,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -70,6 +72,8 @@ export function createRegistryServer({
         return send(response, 200, {
           sessions: await store.list(),
           tasks: await taskStore.list(50),
+          datasets: await datasetStore.listAll(),
+          audit: await auditStore.list(50),
         })
       }
       if (request.method === 'GET' && url.pathname === '/v1/datasets') {
@@ -93,6 +97,11 @@ export function createRegistryServer({
           currentVersion: String(body.version ?? 'v1'),
           manifestSha256: typeof body.manifestSha256 === 'string' ? body.manifestSha256 : undefined,
           visibility: ['namespace', 'private', 'explicit'].includes(body.visibility) ? body.visibility : 'namespace',
+        })
+        await recordAudit('dataset.publish', {
+          sessionId: session.sessionId,
+          datasetName,
+          detail: { version: String(body.version ?? 'v1') },
         })
         return send(response, 200, { dataset: await datasetStore.get(datasetName) })
       }
@@ -120,16 +129,25 @@ export function createRegistryServer({
           requireRegistryToken(request, registryToken)
         }
         await datasetStore.remove(decodeURIComponent(datasetPath[1]))
+        await recordAudit('dataset.delete', {
+          sessionId: typeof request.headers['x-collab-session-id'] === 'string' ? request.headers['x-collab-session-id'] : undefined,
+          datasetName: decodeURIComponent(datasetPath[1]),
+        })
         return send(response, 200, { ok: true })
       }
       const authorizePath = url.pathname.match(/^\/v1\/datasets\/([^/]+)\/authorize$/)
       if (authorizePath !== null && request.method === 'POST') {
         requireRegistryToken(request, registryToken)
         const body = await readJson(request)
+        const datasetName = decodeURIComponent(authorizePath[1])
         const decision = await datasetStore.authorize({
-          datasetName: decodeURIComponent(authorizePath[1]),
+          datasetName,
           namespace: typeof body.namespace === 'string' ? body.namespace : undefined,
           sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+        })
+        await recordAudit('dataset.authorize', {
+          datasetName,
+          detail: { namespace: body.namespace, allow: decision.allow, reason: decision.reason },
         })
         return send(response, 200, decision)
       }
@@ -147,6 +165,11 @@ export function createRegistryServer({
           throw httpError(400, 'INVALID_ACL', 'subjectId is required')
         }
         await datasetStore.setAcl(datasetName, subjectType, body.subjectId, 'read')
+        await recordAudit('dataset.acl', {
+          sessionId: session.sessionId,
+          datasetName,
+          detail: { subjectType, subjectId: body.subjectId },
+        })
         return send(response, 200, { ok: true })
       }
       if (request.method === 'GET' && url.pathname === '/admin') {
@@ -231,6 +254,19 @@ export function createRegistryServer({
         if (result === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
         return send(response, 200, { taskId, result })
       }
+      const cardMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/card$/)
+      if (cardMatch !== null && request.method === 'PATCH') {
+        const session = await requireSession(request)
+        const target = decodeURIComponent(cardMatch[1])
+        if (session.sessionId !== target) throw httpError(403, 'SESSION_FORBIDDEN', 'session token does not match the target')
+        const body = await readJson(request)
+        if (body.card === null || typeof body.card !== 'object' || typeof body.card.name !== 'string') {
+          throw httpError(400, 'INVALID_CARD', 'card.name is required')
+        }
+        const updated = await store.updateCard(target, bearerToken(request) ?? '', body.card)
+        if (updated === undefined) throw httpError(404, 'SESSION_NOT_FOUND', `unknown session: ${target}`)
+        return send(response, 200, { session: updated })
+      }
       const match = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/heartbeat)?$/)
       if (match !== null) {
         requireRegistryToken(request, registryToken)
@@ -267,6 +303,16 @@ export function createRegistryServer({
     db: db ?? store.db,
     pool: store.pool,
   })
+  const auditStore = createAuditStore({
+    auditStore: injectedAuditStore,
+    db: db ?? store.db,
+    pool: store.pool,
+  })
+  const recordAudit = async (kind, fields) => {
+    try {
+      await auditStore.append({ kind, ...fields })
+    } catch { /* audit must not break the operation */ }
+  }
   const queue = injectedQueue ?? new MemoryQueue()
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
   const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs) }, 10_000)
@@ -372,6 +418,10 @@ code { font-size: 12px; }
 <table><thead><tr><th>Session</th><th>Namespace</th><th>Preset</th><th>Last heartbeat</th></tr></thead><tbody id="sessions"></tbody></table>
 <h2>Tasks</h2>
 <table><thead><tr><th>Task</th><th>Target</th><th>Status</th><th>Created</th></tr></thead><tbody id="tasks"></tbody></table>
+<h2>Datasets</h2>
+<table><thead><tr><th>Dataset</th><th>Namespace</th><th>Owner</th><th>Version</th><th>Visibility</th></tr></thead><tbody id="datasets"></tbody></table>
+<h2>Audit</h2>
+<table><thead><tr><th>Kind</th><th>Dataset / Session</th><th>Detail</th><th>Created</th></tr></thead><tbody id="audit"></tbody></table>
 <script>
 const $ = id => document.getElementById(id)
 const cell = (text) => { const td = document.createElement('td'); td.textContent = text ?? ''; return td }
@@ -396,7 +446,21 @@ async function refresh() {
       task.status,
       new Date(task.createdAt).toLocaleString(),
     ])))
-    $('status').textContent = data.sessions.length + ' session(s), ' + data.tasks.length + ' recent task(s)'
+    $('datasets').replaceChildren(...data.datasets.map(dataset => row([
+      dataset.datasetName,
+      dataset.namespace,
+      dataset.ownerSessionId,
+      dataset.currentVersion,
+      dataset.deletedAt === undefined ? dataset.visibility : 'deleted',
+    ])))
+    $('audit').replaceChildren(...data.audit.map(event => row([
+      event.kind,
+      event.datasetName ?? event.sessionId ?? '',
+      event.detail === undefined ? '' : JSON.stringify(event.detail),
+      new Date(event.createdAt).toLocaleString(),
+    ])))
+    $('status').textContent = data.sessions.length + ' session(s), ' + data.tasks.length + ' recent task(s), '
+      + data.datasets.length + ' dataset(s), ' + data.audit.length + ' audit event(s)'
   } catch (error) {
     $('status').textContent = 'Request failed: ' + error.message
   }

@@ -85,4 +85,11 @@ test('the registry catalogs datasets by the publishing session namespace', async
 
   const unauthenticated = await fetch(`${base}/v1/datasets`, { headers: {} })
   assert.equal(unauthenticated.status, 401)
+
+  const overview = await fetch(`${base}/v1/admin/overview`)
+  assert.equal(overview.status, 200)
+  const admin = await overview.json()
+  assert.ok(admin.datasets.some(dataset => dataset.datasetName === 'quant-sales'))
+  assert.ok(admin.audit.some(event => event.kind === 'dataset.publish' && event.datasetName === 'quant-sales'))
+  assert.ok(admin.audit.some(event => event.kind === 'dataset.authorize'))
 })

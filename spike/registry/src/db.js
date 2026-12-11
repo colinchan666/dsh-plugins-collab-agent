@@ -44,6 +44,14 @@ export function openDatabase(file = ':memory:') {
       role TEXT NOT NULL,
       PRIMARY KEY (dataset_name, subject_type, subject_id, role)
     );
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      session_id TEXT,
+      dataset_name TEXT,
+      detail TEXT,
+      created_at INTEGER NOT NULL
+    );
   `)
   return db
 }

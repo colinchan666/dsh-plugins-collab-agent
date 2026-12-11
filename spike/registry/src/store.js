@@ -116,6 +116,20 @@ export class RegistryStore {
     return { session: this.publicView(session), token: session.token, epoch: session.epoch }
   }
 
+  updateCard(sessionId, token, card) {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) return undefined
+    if (token !== session.token) {
+      const error = new Error('invalid session token')
+      error.status = 401
+      error.code = 'INVALID_SESSION_TOKEN'
+      throw error
+    }
+    session.card = card
+    this.persist(session)
+    return this.publicView(session)
+  }
+
   heartbeat(sessionId, token) {
     const session = this.sessions.get(sessionId)
     if (session === undefined) return undefined

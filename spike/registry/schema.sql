@@ -55,3 +55,15 @@ CREATE TABLE IF NOT EXISTS dataset_acl (
   role TEXT NOT NULL,
   PRIMARY KEY (dataset_name, subject_type, subject_id, role)
 );
+
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id BIGSERIAL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  session_id TEXT,
+  dataset_name TEXT,
+  detail JSONB,
+  created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events (created_at);
