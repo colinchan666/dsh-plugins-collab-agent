@@ -305,3 +305,32 @@ p50=1ms p95=2ms max=6ms
 
 注意：`scripts/replicas.mjs` 是开发验证器，不是生产网关；生产应使用
 Caddy/Nginx 并加健康检查、限流和 TLS。
+
+## 13. 指标
+
+Registry 暴露推送/确认指标：
+
+```text
+GET /v1/admin/metrics      (x-registry-token)
+GET /metrics               (Prometheus text)
+```
+
+字段：
+
+| 指标 | 说明 |
+|---|---|
+| `resultNotifyAttempts` | 结果推送尝试次数 |
+| `resultNotifyDelivered` | 成功送达 requester 的次数 |
+| `resultRetryAttempts` | 未 ack 结果的周期重发次数 |
+| `resultAck` | 插件确认次数 |
+
+Prometheus：
+
+```text
+collab_result_notify_attempts
+collab_result_notify_delivered
+collab_result_retry_attempts
+collab_result_acked
+```
+
+指标是进程内存计数，registry 重启后归零；多副本需要各自抓取后聚合。
