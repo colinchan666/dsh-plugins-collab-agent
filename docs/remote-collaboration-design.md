@@ -327,6 +327,9 @@ interface MetadataStore {
 2. **Serverless**：API Gateway + Lambda + DynamoDB + S3（适合小团队）。
 3. **内网/离线**：Registry + NAS/WebDAV；无公网依赖。
 4. **GitOps 注册（可选）**：用 Git 仓库做“注册清单”，PR 审批即注册；简单但非实时，适合低频协作。
+5. **原生 Node（当前推荐先落地）**：Registry 进程 + SQLite（单机）或
+   PostgreSQL + Redis（多机），systemd/launchd 守护，Caddy/Nginx 提供 TLS；
+   不依赖容器。见 [registry-deployment.md](registry-deployment.md)。
 
 ## 8. 分阶段落地
 

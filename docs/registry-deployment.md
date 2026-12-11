@@ -1,0 +1,180 @@
+# Registry 原生部署（无 Docker）
+
+本部署方式直接运行 Node 进程，不依赖 Docker、Kubernetes 或 Helm。适用于
+单机小团队和已有 Postgres/Redis 的组织。
+
+## 1. 依赖
+
+- Node.js 22+；
+- 单机：SQLite（Node 内置 `node:sqlite`）；
+- 多机：PostgreSQL 14+、Redis 6+；
+- 可选：Caddy/Nginx 提供 TLS 和反向代理。
+
+```bash
+cd spike/registry
+npm install          # 多机部署时安装 pg / redis
+```
+
+## 2. 单机（SQLite）
+
+```bash
+cd spike/registry
+NAMESPACE_TOKENS='org-quant=dev-quant' \
+REGISTRY_TOKEN='change-me' \
+DB_FILE="$HOME/.dsh/collab-registry.db" \
+PORT=8787 \
+node src/main.js
+```
+
+- SQLite 文件自动建表；
+- 适合同机多进程（WAL）；
+- 不适合多机共享。
+
+## 3. 多机（PostgreSQL + Redis）
+
+```bash
+psql "$DATABASE_URL" -f spike/registry/schema.sql
+
+cd spike/registry
+DATABASE_URL='postgres://user:pass@db:5432/collab' \
+REDIS_URL='redis://redis:6379' \
+NAMESPACE_TOKENS='org-quant=dev-quant' \
+REGISTRY_TOKEN='change-me' \
+TASK_TTL_MS=86400000 \
+PORT=8787 \
+node src/main.js
+```
+
+- `DATABASE_URL` 启用 `PostgresStore` 和 `PostgresTaskStore`；
+- `REDIS_URL` 启用 presence/owner 与离线队列；
+- 多副本共享 task owner 和 result；
+- 反向 WSS 按会话固定在某个 replica，owner 映射在 Redis。
+
+## 4. 环境变量
+
+| 变量 | 说明 |
+|---|---|
+| `PORT` | 监听端口，默认 8787 |
+| `NAMESPACE_TOKENS` | `namespace=token` 逗号分隔 |
+| `REGISTRY_TOKEN` | 管理 API 的 `x-registry-token` |
+| `DB_FILE` | SQLite 文件路径（单机） |
+| `DATABASE_URL` | PostgreSQL 连接串（多机） |
+| `REDIS_URL` | Redis 连接串（多机） |
+| `TASK_TTL_MS` | task owner/result 保留时间，默认 24h |
+| `OIDC_ISSUER` | OIDC issuer |
+| `OIDC_AUDIENCE` | OIDC audience，默认 `collab-registry` |
+| `OIDC_JWKS_URL` | JWKS 地址 |
+
+## 5. 进程守护
+
+### systemd
+
+```ini
+[Unit]
+Description=DSH Collab Registry
+After=network.target
+
+[Service]
+Type=simple
+User=dsh-collab
+WorkingDirectory=/opt/dsh-collab/spike/registry
+EnvironmentFile=/etc/dsh-collab/registry.env
+ExecStart=/usr/bin/node src/main.js
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`/etc/dsh-collab/registry.env` 权限 0600：
+
+```text
+DATABASE_URL=postgres://...
+REDIS_URL=redis://...
+NAMESPACE_TOKENS=org-quant=...
+REGISTRY_TOKEN=...
+```
+
+### launchd（macOS）
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.dsh.collab-registry</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>src/main.js</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/opt/dsh-collab/spike/registry</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key><string>8787</string>
+    <key>NAMESPACE_TOKENS</key><string>org-quant=...</string>
+    <key>REGISTRY_TOKEN</key><string>...</string>
+    <key>DATABASE_URL</key><string>postgres://...</string>
+    <key>REDIS_URL</key><string>redis://...</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>
+```
+
+保存为 `~/Library/LaunchAgents/dev.dsh.collab-registry.plist`，然后：
+
+```bash
+launchctl load ~/Library/LaunchAgents/dev.dsh.collab-registry.plist
+```
+
+## 6. TLS 与反向代理
+
+Caddy 示例：
+
+```caddyfile
+registry.example.com {
+  reverse_proxy 127.0.0.1:8787
+}
+```
+
+Caddy 会自动处理 TLS 和 WebSocket 升级；Nginx 需要显式配置
+`proxy_set_header Upgrade $http_upgrade;` 与 `proxy_set_header Connection "upgrade";`。
+
+## 7. 管理页
+
+```text
+http://127.0.0.1:8787/admin
+```
+
+- 输入 `REGISTRY_TOKEN` 后查看会话和最近任务；
+- 数据接口：`GET /v1/admin/overview`，带 `x-registry-token`；
+- 只读，不提供删除/重派操作。
+
+## 8. 健康检查与升级
+
+```bash
+curl -fsS http://127.0.0.1:8787/health
+```
+
+升级：
+
+1. 停进程；
+2. 更新代码；
+3. 执行 `schema.sql`（PostgreSQL）；
+4. 启动；
+5. 验证 `/health`、`/admin`、`/v1/sessions`。
+
+SQLite 升级前备份 `DB_FILE`。
+
+## 9. 安全注意
+
+- `REGISTRY_TOKEN`、`NAMESPACE_TOKENS` 不要写入仓库；
+- 进程运行账户只读代码目录，写权限限于数据库/SQLite 文件；
+- 公网部署必须 TLS；
+- OIDC 生产环境固定 issuer 和 JWKS；
+- 管理页只暴露在内网或经反向代理鉴权。
