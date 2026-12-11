@@ -2059,10 +2059,20 @@ test('remote registry mode registers a session and exposes the registry tools', 
     await tool('collab_registry_task').execute({ sessionId: 'session-other', task: { taskId: 'task-other', instruction: 'ok' } }, { agent })
     stub.state.sessions.set('worker-dataset', {
       token: 'worker-token',
-      body: { namespace: 'org-quant', card: { name: 'worker-dataset', skills: [{ id: 'dataset:demo' }] } },
+      body: {
+        namespace: 'org-quant',
+        card: { name: 'worker-dataset', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 1 } },
+      },
+    })
+    stub.state.sessions.set('worker-preferred', {
+      token: 'preferred-token',
+      body: {
+        namespace: 'org-quant',
+        card: { name: 'worker-preferred', skills: [{ id: 'dataset:demo' }], extensions: { capacity: 5 } },
+      },
     })
     const scheduled = JSON.parse(await tool('collab_registry_schedule').execute({ dataset: 'demo', task: { taskId: 'sched-1', instruction: 'ok' } }, { agent }))
-    assert.equal(scheduled.sessionId, 'worker-dataset')
+    assert.equal(scheduled.sessionId, 'worker-preferred')
     const admin = harness.ctx.get('collabAdmin')
     const overview = await admin.panel(A, 'registry', {})
     assert.equal(overview.remote, true)
@@ -2079,6 +2089,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(reported.headers.authorization, 'Bearer token-1')
 
     stub.state.sessions.delete('worker-dataset')
+    stub.state.sessions.delete('worker-preferred')
     await tool('collab_registry_unregister').execute({}, { agent })
     assert.equal(stub.state.sessions.size, 0)
   } finally {

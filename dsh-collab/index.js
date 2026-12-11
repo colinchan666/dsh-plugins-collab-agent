@@ -2619,8 +2619,21 @@ export function apply(ctx, config = {}) {
       execute: async args => {
         const skill = typeof args.dataset === 'string' && args.dataset.length > 0 ? `dataset:${args.dataset}` : args.skill
         const listed = await remoteRegistry.list({ skill })
-        const candidates = (listed.sessions ?? []).filter(session =>
-          (typeof args.namespace !== 'string' || args.namespace.length === 0 || session.namespace === args.namespace))
+        const capacityOf = session => {
+          const labels = session.card?.extensions?.labels ?? {}
+          const value = Number(session.card?.extensions?.capacity ?? labels.capacity ?? 0)
+          return Number.isFinite(value) ? value : 0
+        }
+        const candidates = (listed.sessions ?? [])
+          .filter(session =>
+            (typeof args.namespace !== 'string' || args.namespace.length === 0 || session.namespace === args.namespace))
+          .sort((left, right) => {
+            const capacity = capacityOf(right) - capacityOf(left)
+            if (capacity !== 0) return capacity
+            const heartbeat = (right.lastHeartbeat ?? 0) - (left.lastHeartbeat ?? 0)
+            if (heartbeat !== 0) return heartbeat
+            return String(left.sessionId).localeCompare(String(right.sessionId))
+          })
         if (candidates.length === 0) throw new Error('no registered session matches the selector')
         const target = candidates[0]
         const result = await remoteRegistry.task(target.sessionId, args.task)
