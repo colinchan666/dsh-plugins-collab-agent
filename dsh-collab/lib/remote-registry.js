@@ -322,11 +322,15 @@ export class RemoteRegistry {
     })
   }
 
-  async reportTask(taskId, ok, sessionId) {
+  async reportTask(taskId, ok, sessionId, result = {}) {
     const state = sessionId === undefined ? undefined : this.sessions.get(sessionId)
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}/result`, {
       method: 'POST',
-      body: { ok: ok === true },
+      body: {
+        ok: ok === true,
+        ...(typeof result.summary === 'string' ? { summary: result.summary } : {}),
+        ...(Array.isArray(result.artifacts) ? { artifacts: result.artifacts } : {}),
+      },
       token: state?.token,
     })
   }

@@ -2085,11 +2085,13 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.ok(filtered.tasks.every(task => task.sessionId === A))
     assert.equal(filtered.total, 1)
 
-    const report = JSON.parse(await tool('collab_registry_task_report').execute({ taskId: 'task-x', ok: true }, { agent }))
+    const report = JSON.parse(await tool('collab_registry_task_report').execute({ taskId: 'task-x', ok: true, summary: 'done', artifacts: ['out/a.txt'] }, { agent }))
     assert.equal(report.ok, true)
     const reported = stub.state.requests.find(request => request.path === '/v1/tasks/task-x/result')
     assert.equal(reported.body.ok, true)
     assert.equal(reported.headers.authorization, 'Bearer token-1')
+    assert.equal(reported.body.summary, 'done')
+    assert.deepEqual(reported.body.artifacts, ['out/a.txt'])
 
     stub.state.sessions.delete('worker-dataset')
     stub.state.sessions.delete('worker-preferred')

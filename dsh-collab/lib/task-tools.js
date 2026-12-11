@@ -229,7 +229,12 @@ export function createTaskTools({
         })
         audit.append('task.completed', { taskId: completed.id, worker: self.sessionId })
         if (typeof completed.remoteTaskId === 'string' && typeof reportRemoteTask === 'function') {
-          try { await reportRemoteTask(completed.remoteTaskId, true, self.sessionId) } catch { /* registry result is best effort */ }
+          try {
+            await reportRemoteTask(completed.remoteTaskId, true, self.sessionId, {
+              summary: completed.result?.summary,
+              artifacts: completed.result?.artifacts,
+            })
+          } catch { /* registry result is best effort */ }
         }
         const delivery = completed.remoteTaskId !== undefined
           ? 'remote'
@@ -258,7 +263,9 @@ export function createTaskTools({
         if (task === undefined || task.worker !== self.sessionId) throw new Error('unknown task for this worker')
         const failed = tasks.fail(task.id, self.sessionId, String(args?.reason ?? ''))
         if (typeof failed.remoteTaskId === 'string' && typeof reportRemoteTask === 'function') {
-          try { await reportRemoteTask(failed.remoteTaskId, false, self.sessionId) } catch { /* registry result is best effort */ }
+          try {
+            await reportRemoteTask(failed.remoteTaskId, false, self.sessionId, { summary: failed.failure })
+          } catch { /* registry result is best effort */ }
         }
         const delivery = failed.remoteTaskId !== undefined
           ? 'remote'

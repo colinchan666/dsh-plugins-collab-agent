@@ -1286,7 +1286,7 @@ export function apply(ctx, config = {}) {
     effectiveCapability, isSupervisorSession, isManagedWorker, isManagedExecutor, requireSupervisor, requireWorker, requireExecutor,
     requireSelf, turnForCall, collabSessions, sessionDirectory, sharedRoot, mkdirp, cancelBoundTask, conflicts, clearExecutionTimer,
     clearRequestTimer, scheduleRequestTimeout, requestTimeoutMs, subtaskAliases,
-    reportRemoteTask: (remoteTaskId, ok, worker) => remoteRegistry?.reportTask(remoteTaskId, ok, worker),
+    reportRemoteTask: (remoteTaskId, ok, worker, result) => remoteRegistry?.reportTask(remoteTaskId, ok, worker, result),
   })
 
   const messageTools = createMessageTools({
@@ -2606,6 +2606,8 @@ export function apply(ctx, config = {}) {
         properties: {
           taskId: { type: 'string' },
           ok: { type: 'boolean' },
+          summary: { type: 'string' },
+          artifacts: { type: 'array', items: { type: 'string' } },
         },
         required: ['taskId', 'ok'],
         additionalProperties: false,
@@ -2614,7 +2616,10 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async (args, exec) => {
         requireSelf(exec)
-        const result = await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id)
+        const result = await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id, {
+          summary: args.summary,
+          artifacts: args.artifacts,
+        })
         recordRemoteTask(String(args.taskId), { status: args.ok === true ? 'completed' : 'failed' })
         return JSON.stringify(result)
       },
