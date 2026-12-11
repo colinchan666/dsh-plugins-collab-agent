@@ -33,6 +33,7 @@ export function createRegistryServer({
   datasetStore: injectedDatasetStore,
   auditStore: injectedAuditStore,
   auditTtlMs = 30 * 24 * 60 * 60 * 1000,
+  resultRetryMs = 10_000,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -376,8 +377,22 @@ export function createRegistryServer({
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
   const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs); void auditStore.sweep(auditTtlMs) }, 10_000)
   sweeper.unref?.()
+  const resultRetry = setInterval(async () => {
+    try {
+      const pending = await taskStore.pendingNotifications()
+      for (const entry of pending) {
+        await hub.notify(entry.requesterSessionId, {
+          type: 'task.result',
+          taskId: entry.taskId,
+          result: entry.result,
+        })
+      }
+    } catch { /* best-effort retry */ }
+  }, resultRetryMs)
+  resultRetry.unref?.()
   server.on('close', () => {
     clearInterval(sweeper)
+    clearInterval(resultRetry)
     presence.stop()
     if (db !== undefined) db.close()
   })

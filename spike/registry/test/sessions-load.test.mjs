@@ -176,3 +176,56 @@ test('pending results replay when the requester reconnects', async t => {
   assert.equal(result.result.summary, 'pending')
   socket.send(JSON.stringify({ type: 'task.result.ack', taskId: dispatched.taskId }))
 })
+
+test('unacknowledged results are retried until acknowledged', async t => {
+  const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' }, resultRetryMs: 50 })
+  const base = await listen(server)
+  t.after(() => server.close())
+  const register = async sessionId => (await (await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, namespace: 'org-quant', proof: { type: 'token', value: 'dev-quant' }, card }),
+  })).json())
+  const requester = await register('s-requester-retry')
+  const worker = await register('s-worker-retry')
+
+  const socket = new WebSocket(`${base.replace('http', 'ws')}/v1/stream`)
+  t.after(() => { try { socket.close() } catch { /* closed */ } })
+  const messages = []
+  socket.onmessage = event => { messages.push(JSON.parse(event.data)) }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  socket.send(JSON.stringify({ type: 'hello', sessionId: 's-requester-retry', token: requester.sessionToken }))
+  await new Promise(resolve => setTimeout(resolve, 30))
+
+  const dispatched = await (await fetch(`${base}/v1/sessions/s-worker-retry/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-requester-retry',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
+    body: JSON.stringify({ task: { instruction: 'ok' } }),
+  })).json()
+  await fetch(`${base}/v1/tasks/${dispatched.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: true, summary: 'retry-me' }),
+  })
+
+  const firstDeadline = Date.now() + 1_000
+  while (!messages.some(message => message.type === 'task.result') && Date.now() < firstDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const first = messages.find(message => message.type === 'task.result')
+  assert.ok(first)
+  await new Promise(resolve => setTimeout(resolve, 120))
+  const before = messages.filter(message => message.type === 'task.result').length
+  assert.ok(before >= 2)
+  socket.send(JSON.stringify({ type: 'task.result.ack', taskId: first.taskId }))
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const after = messages.filter(message => message.type === 'task.result').length
+  assert.equal(after, before)
+})

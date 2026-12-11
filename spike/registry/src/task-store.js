@@ -46,6 +46,17 @@ export class MemoryTaskStore {
     }
     return pending
   }
+
+  async pendingNotifications() {
+    const pending = []
+    for (const [taskId, result] of this.results) {
+      const task = this.tasks.get(taskId)
+      if (task?.requesterSessionId !== undefined && result.acknowledged !== true) {
+        pending.push({ taskId, requesterSessionId: task.requesterSessionId, result })
+      }
+    }
+    return pending
+  }
   async setStatus(taskId, status) {
     const task = this.tasks.get(taskId)
     if (task !== undefined) task.status = status
@@ -105,6 +116,11 @@ export class SqliteTaskStore {
       FROM task_results r JOIN tasks t ON t.task_id = r.task_id
       WHERE t.requester_session_id = ? AND r.acknowledged = 0
     `)
+    this.pendingNotificationsStatement = db.prepare(`
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts, t.requester_session_id
+      FROM task_results r JOIN tasks t ON t.task_id = r.task_id
+      WHERE r.acknowledged = 0 AND t.requester_session_id IS NOT NULL
+    `)
     this.listTasks = db.prepare('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT ?')
     this.activeTasks = db.prepare("SELECT session_id, COUNT(*) AS count FROM tasks WHERE status = 'dispatched' GROUP BY session_id")
     this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
@@ -131,6 +147,19 @@ export class SqliteTaskStore {
   async pendingResults(requesterSessionId) {
     return this.pendingResultsStatement.all(requesterSessionId).map(row => ({
       taskId: row.task_id,
+      result: {
+        ok: row.ok === 1,
+        at: Number(row.created_at),
+        summary: row.summary ?? undefined,
+        artifacts: row.artifacts === null ? undefined : JSON.parse(row.artifacts),
+      },
+    }))
+  }
+
+  async pendingNotifications() {
+    return this.pendingNotificationsStatement.all().map(row => ({
+      taskId: row.task_id,
+      requesterSessionId: row.requester_session_id,
       result: {
         ok: row.ok === 1,
         at: Number(row.created_at),
@@ -224,6 +253,24 @@ export class PostgresTaskStore {
     `, [requesterSessionId])
     return result.rows.map(row => ({
       taskId: row.task_id,
+      result: {
+        ok: row.ok === true,
+        at: Number(row.created_at),
+        summary: row.summary ?? undefined,
+        artifacts: row.artifacts ?? undefined,
+      },
+    }))
+  }
+
+  async pendingNotifications() {
+    const result = await this.pool.query(`
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts, t.requester_session_id
+      FROM task_results r JOIN tasks t ON t.task_id = r.task_id
+      WHERE r.acknowledged = FALSE AND t.requester_session_id IS NOT NULL
+    `)
+    return result.rows.map(row => ({
+      taskId: row.task_id,
+      requesterSessionId: row.requester_session_id,
       result: {
         ok: row.ok === true,
         at: Number(row.created_at),
