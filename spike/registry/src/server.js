@@ -9,6 +9,7 @@ import { LocalBus, ReplicaPresence } from './presence.js'
 import { MemoryQueue } from './queue.js'
 
 const MAX_BODY = 1_000_000
+const MAX_TASK_BYTES = 64 * 1024
 
 export function createRegistryServer({
   now = () => Date.now(),
@@ -92,6 +93,9 @@ export function createRegistryServer({
         requireRegistryToken(request, registryToken)
         const sessionId = decodeURIComponent(taskMatch[1])
         const body = await readJson(request)
+        if (Buffer.byteLength(JSON.stringify(body.task ?? {}), 'utf8') > MAX_TASK_BYTES) {
+          throw httpError(413, 'TASK_TOO_LARGE', `task payload exceeds ${MAX_TASK_BYTES} bytes`)
+        }
         const task = { ...(body.task ?? {}), taskId: body.task?.taskId ?? crypto.randomUUID() }
         taskOwners.set(task.taskId, sessionId)
         if (await hub.dispatch(sessionId, task)) {
