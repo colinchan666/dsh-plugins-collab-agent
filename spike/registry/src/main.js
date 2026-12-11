@@ -30,6 +30,8 @@ const { server } = createRegistryServer({
   queue,
   taskTtlMs: Number(process.env.TASK_TTL_MS ?? 86_400_000),
   auditTtlMs: Number(process.env.AUDIT_TTL_MS ?? 30 * 86_400_000),
+  resultRetryMs: Number(process.env.RESULT_RETRY_MS ?? 10_000),
+  maxResultNotifications: Number(process.env.MAX_RESULT_NOTIFICATIONS ?? 5),
 })
 server.listen(port, () => {
   console.log(`collab registry spike listening on http://127.0.0.1:${port}`)
