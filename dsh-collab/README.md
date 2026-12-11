@@ -325,7 +325,8 @@ fresh `POST /v1/sessions`.
 - archiving a session unregisters it immediately; unarchiving re-registers only
   when its Agent is still live — otherwise it registers on the next resume;
 - the sidebar gains a **Remote registry** tab listing registered sessions and
-  recent inbound/outbound task status;
+  recent inbound/outbound task status (20 per page, status filter); task metadata
+  is cached in `remote-tasks.json` and survives a plugin restart;
 - registration also opens the reverse `/v1/stream` WebSocket: it reconnects with
   backoff, receives `task.assign`, and wakes the target session with the task
   instruction; the target reports completion with `collab_registry_task_report`,
