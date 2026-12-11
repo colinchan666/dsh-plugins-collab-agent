@@ -18,6 +18,7 @@ export class MemoryTaskStore {
   }
   async getTaskOwner(taskId) { return this.tasks.get(taskId)?.sessionId }
   async getRequester(taskId) { return this.tasks.get(taskId)?.requesterSessionId }
+  async getTaskCreatedAt(taskId) { return this.tasks.get(taskId)?.createdAt }
   async setResult(taskId, result) {
     this.results.set(taskId, { ...result, acknowledged: false })
     const task = this.tasks.get(taskId)
@@ -134,6 +135,7 @@ export class SqliteTaskStore {
   }
   async getTaskOwner(taskId) { return this.selectTask.get(taskId)?.session_id }
   async getRequester(taskId) { return this.selectTask.get(taskId)?.requester_session_id ?? undefined }
+  async getTaskCreatedAt(taskId) { return Number(this.selectTask.get(taskId)?.created_at ?? 0) || undefined }
   async setResult(taskId, result) {
     this.upsertResult.run(
       taskId, result.ok === true ? 1 : 0, result.at ?? this.now(),
@@ -222,6 +224,11 @@ export class PostgresTaskStore {
   async getRequester(taskId) {
     const result = await this.pool.query('SELECT requester_session_id FROM tasks WHERE task_id = $1', [taskId])
     return result.rows[0]?.requester_session_id ?? undefined
+  }
+
+  async getTaskCreatedAt(taskId) {
+    const result = await this.pool.query('SELECT created_at FROM tasks WHERE task_id = $1', [taskId])
+    return result.rows[0]?.created_at === undefined ? undefined : Number(result.rows[0].created_at)
   }
 
   async setResult(taskId, result) {

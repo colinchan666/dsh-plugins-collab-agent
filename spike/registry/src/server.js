@@ -52,6 +52,10 @@ export function createRegistryServer({
     resultNotifyDelivered: 0,
     resultRetryAttempts: 0,
     resultAck: 0,
+    resultLatencySum: 0,
+    resultLatencyCount: 0,
+    resultLatencyBuckets: [10, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
+      .map(le => ({ le, count: 0 })),
   }
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
@@ -101,6 +105,11 @@ export function createRegistryServer({
           `collab_result_notify_delivered ${metrics.resultNotifyDelivered}`,
           `collab_result_retry_attempts ${metrics.resultRetryAttempts}`,
           `collab_result_acked ${metrics.resultAck}`,
+          `collab_task_result_latency_ms_sum ${metrics.resultLatencySum}`,
+          `collab_task_result_latency_ms_count ${metrics.resultLatencyCount}`,
+          ...metrics.resultLatencyBuckets.map(bucket =>
+            `collab_task_result_latency_ms_bucket{le="${bucket.le}"} ${bucket.count}`),
+          `collab_task_result_latency_ms_bucket{le="+Inf"} ${metrics.resultLatencyCount}`,
           '',
         ].join('\n')
         response.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' })
@@ -325,6 +334,15 @@ export function createRegistryServer({
             ? body.artifacts.filter(item => typeof item === 'string').slice(0, 100)
             : undefined,
         })
+        const createdAt = await taskStore.getTaskCreatedAt(taskId)
+        if (createdAt !== undefined) {
+          const latency = Math.max(0, Date.now() - createdAt)
+          metrics.resultLatencySum += latency
+          metrics.resultLatencyCount += 1
+          for (const bucket of metrics.resultLatencyBuckets) {
+            if (latency <= bucket.le) bucket.count += 1
+          }
+        }
         const requester = await taskStore.getRequester(taskId)
         if (requester !== undefined) {
           metrics.resultNotifyAttempts += 1
