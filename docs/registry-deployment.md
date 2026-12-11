@@ -197,8 +197,9 @@ node src/main.js
 |---|---|
 | `COLLAB_SHARED_ROOT` | 必填，包含 `data/` 的共享根 |
 | `PORT` | 默认 8790 |
-| `DATA_GATEWAY_TOKEN` | Bearer token；未设置时回退 `REGISTRY_TOKEN` |
-| `DATA_GATEWAY_DATASETS` | 逗号分隔的数据集白名单；为空表示允许所有已发布数据集 |
+| `DATA_GATEWAY_TOKEN` | 单 token 模式的 Bearer token；回退 `REGISTRY_TOKEN` |
+| `DATA_GATEWAY_NAMESPACE_TOKENS` | `namespace=token` 逗号分隔；启用后按 namespace 绑定 token |
+| `DATA_GATEWAY_DATASETS` | 逗号分隔白名单；支持 `dataset` 或 `namespace:dataset`；为空表示允许所有已发布数据集 |
 
 插件侧：
 
@@ -207,8 +208,9 @@ node src/main.js
     registryDataToken: change-me
 ```
 
-- 网关只暴露已发布版本的 manifest 和文件；
-- 未带 token → 401；
+- 插件发送 `x-collab-namespace: <namespace>`；
+- 启用 `DATA_GATEWAY_NAMESPACE_TOKENS` 时，token 必须与该 namespace 绑定；
+- 未带 namespace/token → 401；
 - 不在白名单 → 403；
 - 路径逃逸 → 400/404。
 
