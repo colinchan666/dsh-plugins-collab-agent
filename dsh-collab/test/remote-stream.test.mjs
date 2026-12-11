@@ -31,6 +31,7 @@ test('remote stream sends hello, reports readiness, and receives tasks', async (
   FakeWebSocket.instances = []
   const tasks = []
   const cancelled = []
+  const results = []
   const statuses = []
   const stream = new RemoteStream({
     url: 'ws://registry.test/v1/stream',
@@ -39,6 +40,7 @@ test('remote stream sends hello, reports readiness, and receives tasks', async (
     WebSocketImpl: FakeWebSocket,
     onTask: task => { tasks.push(task) },
     onCancel: taskId => { cancelled.push(taskId) },
+    onResult: message => { results.push(message) },
     onStatus: status => { statuses.push(status) },
   })
   stream.start()
@@ -57,6 +59,10 @@ test('remote stream sends hello, reports readiness, and receives tasks', async (
   socket.emit('message', { data: JSON.stringify({ type: 'task.cancel', taskId: 'task-1' }) })
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(cancelled, ['task-1'])
+
+  socket.emit('message', { data: JSON.stringify({ type: 'task.result', taskId: 'task-1', result: { ok: true } }) })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(results, [{ type: 'task.result', taskId: 'task-1', result: { ok: true } }])
 
   assert.equal(stream.sendResult('task-1', true), true)
   assert.deepEqual(socket.sent.at(-1), { type: 'task.result', taskId: 'task-1', ok: true })

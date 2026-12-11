@@ -416,9 +416,10 @@ export function apply(ctx, config = {}) {
       ...(typeof original.title === 'string' ? { title: original.title } : {}),
       ...(original.deadline === undefined ? {} : { deadline: original.deadline }),
     }
-    const result = await remoteRegistry.task(original.sessionId, task)
+    const result = await remoteRegistry.task(original.sessionId, task, original.requesterSessionId)
     recordRemoteTask(nextTaskId, {
       sessionId: original.sessionId,
+      requesterSessionId: original.requesterSessionId,
       direction: 'outbound',
       status: result.queued === true ? 'queued' : 'dispatched',
       instruction: original.instruction,
@@ -459,6 +460,7 @@ export function apply(ctx, config = {}) {
         tokenStore: remoteTokenStore,
         onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
         onCancel: (sessionId, taskId) => cancelRemoteTask(sessionId, taskId),
+        onResult: (sessionId, message) => handleRemoteTaskResult(sessionId, message),
       })
     : undefined
 
@@ -1113,6 +1115,19 @@ export function apply(ctx, config = {}) {
       return 'queued (target agent does not accept inbox messages)'
     } catch (error) {
       return `queued (live delivery failed: ${describeError(error)})`
+    }
+  }
+
+  async function handleRemoteTaskResult(_sessionId, message) {
+    const remoteTaskId = typeof message?.taskId === 'string' ? message.taskId : undefined
+    if (remoteTaskId === undefined) return
+    if (message.result?.ok === true) {
+      recordRemoteTask(remoteTaskId, { status: 'completed' })
+      return
+    }
+    if (message.result?.ok === false) {
+      stopRemoteTaskPoller(remoteTaskId)
+      await handleRemoteTaskFailure(remoteTaskId, 'failed')
     }
   }
 
@@ -2717,10 +2732,11 @@ export function apply(ctx, config = {}) {
       },
       output: TEXT_OUTPUT,
       when: registryWhen,
-      execute: async args => {
-        const result = await remoteRegistry.task(String(args.sessionId), args.task)
+      execute: async (args, exec) => {
+        const result = await remoteRegistry.task(String(args.sessionId), args.task, exec.agent.id)
         recordRemoteTask(result.taskId, {
           sessionId: String(args.sessionId),
+          requesterSessionId: exec.agent.id,
           direction: 'outbound',
           status: result.queued === true ? 'queued' : 'dispatched',
           instruction: typeof args.task?.instruction === 'string' ? args.task.instruction : undefined,
@@ -2772,7 +2788,7 @@ export function apply(ctx, config = {}) {
       },
       output: TEXT_OUTPUT,
       when: registryWhen,
-      execute: async args => {
+      execute: async (args, exec) => {
         const skill = typeof args.dataset === 'string' && args.dataset.length > 0 ? `dataset:${args.dataset}` : args.skill
         const listed = await remoteRegistry.list({ skill })
         const capacityOf = session => {
@@ -2793,9 +2809,10 @@ export function apply(ctx, config = {}) {
           })
         if (candidates.length === 0) throw new Error('no registered session matches the selector')
         const target = candidates[0]
-        const result = await remoteRegistry.task(target.sessionId, args.task)
+        const result = await remoteRegistry.task(target.sessionId, args.task, exec.agent.id)
         recordRemoteTask(result.taskId, {
           sessionId: target.sessionId,
+          requesterSessionId: exec.agent.id,
           direction: 'outbound',
           status: result.queued === true ? 'queued' : 'dispatched',
           instruction: typeof args.task?.instruction === 'string' ? args.task.instruction : undefined,

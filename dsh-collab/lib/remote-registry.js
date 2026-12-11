@@ -55,7 +55,7 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl, datasets
 }
 
 export class RemoteRegistry {
-  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, onCancel = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024, tokenStore = undefined, oidcTokenProvider = undefined, capacity = 1 }) {
+  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, onCancel = undefined, onResult = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024, tokenStore = undefined, oidcTokenProvider = undefined, capacity = 1 }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.orgId = orgId
     this.namespace = namespace ?? orgId
@@ -67,6 +67,7 @@ export class RemoteRegistry {
     this.warn = warn
     this.onTask = onTask
     this.onCancel = onCancel
+    this.onResult = onResult
     this.WebSocketImpl = WebSocketImpl
     this.maxTaskBytes = maxTaskBytes
     this.tokenStore = tokenStore
@@ -233,6 +234,7 @@ export class RemoteRegistry {
       warn: this.warn,
       onTask: task => this.onTask?.(sessionId, task),
       onCancel: taskId => this.onCancel?.(sessionId, taskId),
+      onResult: message => this.onResult?.(sessionId, message),
       onClosed: () => {
         if (this.streams.get(sessionId) === stream) this.streams.delete(sessionId)
       },
@@ -274,7 +276,7 @@ export class RemoteRegistry {
     return this.request(`/v1/sessions${query.size > 0 ? `?${query}` : ''}`)
   }
 
-  async task(sessionId, task) {
+  async task(sessionId, task, requesterSessionId) {
     const size = Buffer.byteLength(JSON.stringify(task), 'utf8')
     if (size > this.maxTaskBytes) {
       throw new Error(`remote task payload is ${size} bytes; the control-plane limit is ${this.maxTaskBytes} bytes`)
@@ -282,6 +284,7 @@ export class RemoteRegistry {
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/tasks`, {
       method: 'POST',
       body: { task },
+      sessionId: requesterSessionId,
     })
   }
 

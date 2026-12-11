@@ -2059,6 +2059,8 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(heartbeat.retryAfter, 60)
 
     await tool('collab_registry_task').execute({ sessionId: A, task: { taskId: 'task-1', instruction: 'ok' } }, { agent })
+    const dispatchedTask = stub.state.requests.find(request => request.path === `/v1/sessions/${A}/tasks` && request.method === 'POST')
+    assert.equal(dispatchedTask.headers['x-collab-session-id'], A)
     await tool('collab_registry_task').execute({ sessionId: 'session-other', task: { taskId: 'task-other', instruction: 'ok' } }, { agent })
     const retried = JSON.parse(await tool('collab_registry_task_retry').execute({ taskId: 'task-other' }, { agent }))
     assert.match(retried.taskId, /^task-other-retry-/u)
