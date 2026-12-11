@@ -83,6 +83,15 @@ test('the registry catalogs datasets by the publishing session namespace', async
   })
   assert.equal((await shared.json()).allow, true)
 
+  const cardUpdate = await fetch(`${base}/v1/sessions/s-sup/card`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ card: { ...card, skills: [{ id: 'dataset:quant-sales' }] } }),
+  })
+  assert.equal(cardUpdate.status, 200)
+  const sessions = await (await fetch(`${base}/v1/sessions`)).json()
+  assert.ok(sessions.sessions.find(session => session.sessionId === 's-sup').card.skills.some(skill => skill.id === 'dataset:quant-sales'))
+
   const unauthenticated = await fetch(`${base}/v1/datasets`, { headers: {} })
   assert.equal(unauthenticated.status, 401)
 
