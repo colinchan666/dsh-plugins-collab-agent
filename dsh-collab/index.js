@@ -294,7 +294,7 @@ export function apply(ctx, config = {}) {
     : 1
   const remoteTaskPollMs = Number.isFinite(Number(config.remoteTaskPollMs)) && Number(config.remoteTaskPollMs) >= 100
     ? Number(config.remoteTaskPollMs)
-    : 5_000
+    : 30_000
   const remoteTaskTimeoutMs = Number.isFinite(Number(config.remoteTaskTimeoutMs)) && Number(config.remoteTaskTimeoutMs) >= 1_000
     ? Number(config.remoteTaskTimeoutMs)
     : 10 * 60 * 1000
@@ -1121,6 +1121,10 @@ export function apply(ctx, config = {}) {
   async function handleRemoteTaskResult(_sessionId, message) {
     const remoteTaskId = typeof message?.taskId === 'string' ? message.taskId : undefined
     if (remoteTaskId === undefined) return
+    if (message.result?.cancelled === true || message.result?.summary === 'cancelled') {
+      recordRemoteTask(remoteTaskId, { status: 'cancelled' })
+      return
+    }
     if (message.result?.ok === true) {
       recordRemoteTask(remoteTaskId, { status: 'completed' })
       return

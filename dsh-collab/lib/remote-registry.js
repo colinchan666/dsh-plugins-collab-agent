@@ -285,6 +285,7 @@ export class RemoteRegistry {
       method: 'POST',
       body: { task },
       sessionId: requesterSessionId,
+      token: requesterSessionId === undefined ? undefined : this.sessions.get(requesterSessionId)?.token,
     })
   }
 

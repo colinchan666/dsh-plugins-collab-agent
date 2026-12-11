@@ -105,6 +105,7 @@ export class RemoteStream {
       return
     }
     if (message?.type === 'task.result') {
+      this.send({ type: 'task.result.ack', taskId: message.taskId })
       Promise.resolve(this.onResult?.(message)).catch(error => {
         this.warn(`remote task result handling failed: ${error.message}`)
       })
