@@ -9,14 +9,20 @@ import path from 'node:path'
  * directly from the gateway and verified by sha256 before it is written.
  */
 export class RemoteData {
-  constructor({ url, token, fetchImpl = fetch }) {
+  constructor({ url, token, namespace, fetchImpl = fetch }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.token = token
+    this.namespace = namespace
     this.fetchImpl = fetchImpl
   }
 
   headers() {
-    return this.token === undefined ? {} : { authorization: `Bearer ${this.token}` }
+    const headers = {}
+    if (this.token !== undefined) headers.authorization = `Bearer ${this.token}`
+    if (typeof this.namespace === 'string' && this.namespace.length > 0) {
+      headers['x-collab-namespace'] = this.namespace
+    }
+    return headers
   }
 
   async manifest(datasetName, version) {

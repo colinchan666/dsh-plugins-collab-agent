@@ -76,6 +76,11 @@ window.__ModuleLoader__.load({
       'registry.target': '目标',
       'registry.direction': '方向',
       'registry.status': '状态',
+      'registry.filter': '筛选',
+      'registry.all': '全部',
+      'registry.prev': '上一页',
+      'registry.next': '下一页',
+
 
       'panel.title': '协同授权',
       'panel.description': '只有协同会话支持相互通信；授权是双向的，必须双方都授权后才能通信。在“已授权会话对”查看现有关系，在“协同会话”勾选两个会话完成授权。',
@@ -280,6 +285,11 @@ window.__ModuleLoader__.load({
       'registry.target': 'Target',
       'registry.direction': 'Direction',
       'registry.status': 'Status',
+      'registry.filter': 'Filter',
+      'registry.all': 'All',
+      'registry.prev': 'Previous',
+      'registry.next': 'Next',
+
 
       'panel.title': 'Collab access',
       'panel.description': 'Only collab sessions can message each other, and authorization is bilateral: both sides must authorize before communication works. The upper section lists fully authorized pairs (and one-sided grants still waiting for the other side); the lower section lists collab sessions. Select two collab sessions to authorize both sides.',
@@ -1772,11 +1782,15 @@ window.__ModuleLoader__.load({
       const [remote, setRemote] = React.useState(false)
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
+      const [total, setTotal] = React.useState(0)
+      const [status, setStatus] = React.useState('')
+      const [offset, setOffset] = React.useState(0)
       const [error, setError] = React.useState(null)
       const [loading, setLoading] = React.useState(false)
+      const limit = 20
 
-      const invoke = async () => {
-        let value = await props.panel(sessionId, 'registry', {})
+      const invoke = async (args) => {
+        let value = await props.panel(sessionId, 'registry', args)
         for (let step = 0; step < 4; step += 1) {
           if (typeof value === 'string') { value = JSON.parse(value); continue }
           if (value !== null && typeof value === 'object' && value.ok === false) {
@@ -1791,15 +1805,20 @@ window.__ModuleLoader__.load({
         return value
       }
 
-      const load = async () => {
+      const load = async (options = {}) => {
         if (sessionId === undefined) return
+        const nextStatus = options.status ?? status
+        const nextOffset = options.offset ?? offset
         setLoading(true)
         setError(null)
         try {
-          const value = await invoke()
+          const value = await invoke({ status: nextStatus || undefined, offset: nextOffset, limit })
           setRemote(value.remote === true)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
+          setTotal(value.total ?? value.tasks?.length ?? 0)
+          setStatus(nextStatus)
+          setOffset(nextOffset)
         } catch (failure) {
           setError(String(failure?.message ?? failure))
         } finally {
@@ -1807,7 +1826,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      React.useEffect(() => { void load() }, [sessionId])
+      React.useEffect(() => { void load({ offset: 0 }) }, [sessionId])
 
       if (sessionId === undefined) return null
       const sessionRows = sessions.length === 0
@@ -1828,14 +1847,25 @@ window.__ModuleLoader__.load({
         h('style', null, BOARD_CSS),
         h('div', { className: 'dsh-collab-board-head' },
           h('h2', { className: 'dsh-collab-board-title' }, t('registry.title')),
-          h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: loading, onClick: () => { void load() } }, t('registry.refresh'))),
+          h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: loading, onClick: () => { void load({ offset }) } }, t('registry.refresh'))),
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
         remote ? null : h('p', { className: 'dsh-collab-board-muted' }, t('registry.off')),
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
           sessionRows) : null,
         remote ? h('section', { className: 'dsh-collab-board-section' },
-          h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
+          h('div', { className: 'dsh-collab-board-head' },
+            h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
+            h('select', {
+              className: 'dsh-collab-board-select',
+              value: status,
+              onChange: event => { const value = event.target.value; setStatus(value); void load({ status: value, offset: 0 }) },
+            },
+              h('option', { value: '' }, t('registry.all')),
+              ...['dispatched', 'queued', 'delivered', 'completed', 'failed', 'rejected'].map(value => h('option', { key: value, value }, value))),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset === 0, onClick: () => { void load({ offset: Math.max(0, offset - limit) }) } }, t('registry.prev')),
+            h('span', { className: 'dsh-collab-board-muted' }, `${total === 0 ? 0 : offset + 1}-${Math.min(offset + limit, total)} / ${total}`),
+            h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset + limit >= total, onClick: () => { void load({ offset: offset + limit }) } }, t('registry.next'))),
           taskRows) : null)
     }
 

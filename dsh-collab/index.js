@@ -260,6 +260,9 @@ export function apply(ctx, config = {}) {
         token: typeof config.registryDataToken === 'string' && config.registryDataToken.length > 0
           ? config.registryDataToken
           : (typeof config.registryToken === 'string' && config.registryToken.length > 0 ? config.registryToken : undefined),
+        namespace: typeof config.registryNamespace === 'string' && config.registryNamespace.length > 0
+          ? config.registryNamespace
+          : (typeof config.registryOrgId === 'string' ? config.registryOrgId : undefined),
       })
   const remoteDataRoot = typeof config.remoteDataRoot === 'string' && config.remoteDataRoot.length > 0
     ? path.resolve(config.remoteDataRoot)
@@ -281,10 +284,34 @@ export function apply(ctx, config = {}) {
         },
       }
   const remoteTasks = new Map()
+  const remoteTasksPath = path.join(path.dirname(registryPath), 'remote-tasks.json')
+  try {
+    const stored = JSON.parse(fs.readFileSync(remoteTasksPath, 'utf8'))
+    if (Array.isArray(stored)) {
+      for (const task of stored.slice(-200)) {
+        if (typeof task?.taskId === 'string' && task.taskId.length > 0) remoteTasks.set(task.taskId, task)
+      }
+    }
+  } catch { /* first run or unreadable cache */ }
+  const persistRemoteTasks = () => {
+    try {
+      fs.mkdirSync(path.dirname(remoteTasksPath), { recursive: true, mode: 0o700 })
+      const temporary = `${remoteTasksPath}.tmp`
+      fs.writeFileSync(temporary, JSON.stringify([...remoteTasks.values()].slice(-200)), { mode: 0o600 })
+      fs.renameSync(temporary, remoteTasksPath)
+    } catch (error) {
+      warn(`could not persist remote task cache: ${describeError(error)}`)
+    }
+  }
   const recordRemoteTask = (taskId, fields) => {
     if (typeof taskId !== 'string' || taskId.length === 0) return
     const existing = remoteTasks.get(taskId) ?? {}
     remoteTasks.set(taskId, { ...existing, taskId, ...fields, at: Date.now() })
+    if (remoteTasks.size > 200) {
+      const oldest = [...remoteTasks.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(0, remoteTasks.size - 200)
+      for (const task of oldest) remoteTasks.delete(task.taskId)
+    }
+    persistRemoteTasks()
   }
   const remoteRegistry = registryMode === 'remote'
     ? new RemoteRegistry({
@@ -1936,12 +1963,24 @@ export function apply(ctx, config = {}) {
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
     if (op === 'registry') {
-      if (remoteRegistry === undefined) return { remote: false, sessions: [], tasks: [] }
-      return remoteRegistry.list().then(listed => ({
-        remote: true,
-        sessions: listed.sessions ?? [],
-        tasks: [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 50),
-      }))
+      if (remoteRegistry === undefined) return { remote: false, sessions: [], tasks: [], total: 0, offset: 0, limit: 20 }
+      const status = typeof args?.status === 'string' && args.status.length > 0 ? args.status : undefined
+      const sessionFilter = typeof args?.sessionId === 'string' && args.sessionId.length > 0 ? args.sessionId : undefined
+      const limit = Math.max(1, Math.min(100, Number.isFinite(Number(args?.limit)) ? Number(args.limit) : 20))
+      const offset = Math.max(0, Number.isFinite(Number(args?.offset)) ? Number(args.offset) : 0)
+      return remoteRegistry.list().then(listed => {
+        let tasks = [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+        if (status !== undefined) tasks = tasks.filter(task => task.status === status)
+        if (sessionFilter !== undefined) tasks = tasks.filter(task => task.sessionId === sessionFilter)
+        return {
+          remote: true,
+          sessions: listed.sessions ?? [],
+          tasks: tasks.slice(offset, offset + limit),
+          total: tasks.length,
+          offset,
+          limit,
+        }
+      })
     }
     if (op === 'dataList') {
       if (!supervisor) throw new Error('not a supervisor session')
