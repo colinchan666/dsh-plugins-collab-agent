@@ -2088,6 +2088,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(overview.remote, true)
     assert.equal(typeof overview.metrics.attempts, 'number')
     assert.equal(typeof overview.sla.successRate, 'number')
+    assert.equal(typeof overview.sla.windowMs, 'number')
     assert.ok(overview.sessions.some(session => session.sessionId === A))
     assert.ok(overview.tasks.some(task => task.taskId === 'task-1' && task.direction === 'outbound'))
     const filtered = await admin.panel(A, 'registry', { sessionId: A })

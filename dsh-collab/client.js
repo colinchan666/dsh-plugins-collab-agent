@@ -84,6 +84,11 @@ window.__ModuleLoader__.load({
       'registry.next': '下一页',
       'registry.metrics': '轮询：尝试 {attempts} · 命中 {results} · 404 {misses} · 错误 {errors}',
       'registry.sla': '完成 {completed} · 失败 {failed} · 取消 {cancelled} · 成功率 {rate}%',
+      'registry.window': '统计窗口',
+      'registry.window1h': '1 小时',
+      'registry.window24h': '24 小时',
+      'registry.window7d': '7 天',
+
 
 
 
@@ -301,6 +306,11 @@ window.__ModuleLoader__.load({
       'registry.next': 'Next',
       'registry.metrics': 'Polling: attempts {attempts} · hits {results} · 404 {misses} · errors {errors}',
       'registry.sla': 'Completed {completed} · failed {failed} · cancelled {cancelled} · success {rate}%',
+      'registry.window': 'Window',
+      'registry.window1h': '1 hour',
+      'registry.window24h': '24 hours',
+      'registry.window7d': '7 days',
+
 
 
 
@@ -1799,7 +1809,8 @@ window.__ModuleLoader__.load({
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
       const [metrics, setMetrics] = React.useState({ attempts: 0, results: 0, misses: 0, errors: 0 })
-      const [sla, setSla] = React.useState({ total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0 })
+      const [sla, setSla] = React.useState({ total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0, windowMs: 7 * 24 * 60 * 60 * 1000 })
+      const [slaWindow, setSlaWindow] = React.useState(7 * 24 * 60 * 60 * 1000)
       const [total, setTotal] = React.useState(0)
       const [status, setStatus] = React.useState('')
       const [sessionFilter, setSessionFilter] = React.useState('')
@@ -1828,16 +1839,18 @@ window.__ModuleLoader__.load({
         if (sessionId === undefined) return
         const nextStatus = options.status ?? status
         const nextSession = options.sessionId ?? sessionFilter
+        const nextWindow = options.windowMs ?? slaWindow
         const nextOffset = options.offset ?? offset
         setLoading(true)
         setError(null)
         try {
-          const value = await invoke({ status: nextStatus || undefined, sessionId: nextSession || undefined, offset: nextOffset, limit })
+          const value = await invoke({ status: nextStatus || undefined, sessionId: nextSession || undefined, offset: nextOffset, limit, windowMs: nextWindow })
           setRemote(value.remote === true)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
           setMetrics(value.metrics ?? { attempts: 0, results: 0, misses: 0, errors: 0 })
-          setSla(value.sla ?? { total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0 })
+          setSla(value.sla ?? { total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0, windowMs: nextWindow })
+          setSlaWindow(value.sla?.windowMs ?? nextWindow)
           setTotal(value.total ?? value.tasks?.length ?? 0)
           setStatus(nextStatus)
           setSessionFilter(nextSession)
@@ -1878,12 +1891,22 @@ window.__ModuleLoader__.load({
             .replace('{results}', String(metrics.results))
             .replace('{misses}', String(metrics.misses))
             .replace('{errors}', String(metrics.errors))) : null,
-        remote ? h('p', { className: 'dsh-collab-board-muted' },
-          t('registry.sla')
-            .replace('{completed}', String(sla.completed))
-            .replace('{failed}', String(sla.failed))
-            .replace('{cancelled}', String(sla.cancelled))
-            .replace('{rate}', String(sla.successRate))) : null,
+        remote ? h('div', { className: 'dsh-collab-board-head' },
+          h('p', { className: 'dsh-collab-board-muted' },
+            t('registry.sla')
+              .replace('{completed}', String(sla.completed))
+              .replace('{failed}', String(sla.failed))
+              .replace('{cancelled}', String(sla.cancelled))
+              .replace('{rate}', String(sla.successRate))),
+          h('span', { className: 'dsh-collab-board-muted' }, t('registry.window')),
+          h('select', {
+            className: 'dsh-collab-board-select',
+            value: String(slaWindow),
+            onChange: event => { const value = Number(event.target.value); setSlaWindow(value); void load({ windowMs: value, offset: 0 }) },
+          },
+            h('option', { value: String(60 * 60 * 1000) }, t('registry.window1h')),
+            h('option', { value: String(24 * 60 * 60 * 1000) }, t('registry.window24h')),
+            h('option', { value: String(7 * 24 * 60 * 60 * 1000) }, t('registry.window7d')))) : null,
         remote ? null : h('p', { className: 'dsh-collab-board-muted' }, t('registry.off')),
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),

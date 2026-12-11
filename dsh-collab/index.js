@@ -289,6 +289,9 @@ export function apply(ctx, config = {}) {
   const remoteTaskTtlMs = Number.isFinite(Number(config.remoteTaskTtlMs)) && Number(config.remoteTaskTtlMs) >= 60_000
     ? Number(config.remoteTaskTtlMs)
     : 7 * 24 * 60 * 60 * 1000
+  const remoteSlaWindowMs = Number.isFinite(Number(config.remoteSlaWindowMs)) && Number(config.remoteSlaWindowMs) >= 60_000
+    ? Number(config.remoteSlaWindowMs)
+    : 7 * 24 * 60 * 60 * 1000
   const remoteTaskRetries = Number.isFinite(Number(config.remoteTaskRetries)) && Number(config.remoteTaskRetries) >= 0
     ? Math.min(10, Number(config.remoteTaskRetries))
     : 1
@@ -2199,8 +2202,14 @@ export function apply(ctx, config = {}) {
         let tasks = [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
         if (status !== undefined) tasks = tasks.filter(task => task.status === status)
         if (sessionFilter !== undefined) tasks = tasks.filter(task => task.sessionId === sessionFilter)
-        const sla = { total: remoteTasks.size, completed: 0, failed: 0, cancelled: 0, successRate: 0 }
+        const windowMs = Number.isFinite(Number(args?.windowMs)) && Number(args.windowMs) >= 60_000
+          ? Number(args.windowMs)
+          : remoteSlaWindowMs
+        const cutoff = Date.now() - windowMs
+        const sla = { total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0, windowMs }
         for (const task of remoteTasks.values()) {
+          if ((task.at ?? 0) < cutoff) continue
+          sla.total += 1
           if (task.status === 'completed') sla.completed += 1
           else if (task.status === 'failed' || task.status === 'timeout') sla.failed += 1
           else if (task.status === 'cancelled') sla.cancelled += 1
