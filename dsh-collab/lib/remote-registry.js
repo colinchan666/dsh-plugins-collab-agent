@@ -25,7 +25,7 @@ export async function githubOidcToken({ audience, env = process.env, fetchImpl =
  * Remote registry client used when the plugin runs with `registryMode: 'remote'`.
  * The local file registry stays the default and is untouched by this module.
  */
-export function buildAgentCard({ sessionId, preset, orgId, registryUrl }) {
+export function buildAgentCard({ sessionId, preset, orgId, registryUrl, datasets = [] }) {
   const supervisor = preset === 'supervisor'
   const wsUrl = `${registryUrl.replace(/^http/u, 'ws').replace(/\/+$/u, '')}/v1/stream`
   return {
@@ -42,6 +42,7 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl }) {
       supervisor
         ? { id: 'collab.coordinate', name: 'Coordinate workers', tags: ['supervisor'] }
         : { id: 'data.produce', name: 'Produce dataset rounds', tags: ['collab'] },
+      ...datasets.map(name => ({ id: `dataset:${name}`, name: `Dataset ${name}`, tags: ['dataset'] })),
     ],
     securitySchemes: {
       oidc: {
@@ -73,8 +74,8 @@ export class RemoteRegistry {
     this.streams = new Map()
   }
 
-  card(sessionId, preset) {
-    return buildAgentCard({ sessionId, preset, orgId: this.orgId, registryUrl: this.url })
+  card(sessionId, preset, datasets = []) {
+    return buildAgentCard({ sessionId, preset, orgId: this.orgId, registryUrl: this.url, datasets })
   }
 
   async request(path, { method = 'GET', token, body, sessionId } = {}) {
@@ -113,7 +114,7 @@ export class RemoteRegistry {
     throw new Error('oidc proof requires a token provider')
   }
 
-  async resume(sessionId, preset) {
+  async resume(sessionId, preset, datasets = []) {
     if (this.tokenStore === undefined) return undefined
     let token
     try {
@@ -128,7 +129,7 @@ export class RemoteRegistry {
         method: 'POST',
         token,
       })
-      const state = { token, card: this.card(sessionId, preset), timer: undefined }
+      const state = { token, card: this.card(sessionId, preset, datasets), timer: undefined }
       this.sessions.set(sessionId, state)
       this.startHeartbeat(sessionId)
       this.openStream(sessionId, token)
@@ -160,21 +161,21 @@ export class RemoteRegistry {
     }
   }
 
-  async register({ sessionId, preset }) {
+  async register({ sessionId, preset, datasets = [] }) {
     const existing = this.sessions.get(sessionId)
     if (existing !== undefined) {
       this.openStream(sessionId, existing.token)
       await this.heartbeat(sessionId)
       return existing
     }
-    const resumed = await this.resume(sessionId, preset)
+    const resumed = await this.resume(sessionId, preset, datasets)
     if (resumed !== undefined) return resumed
     if (this.proof === undefined || this.proof === null) {
       this.warn('remote registry proof is not configured; skipping registration')
       return undefined
     }
     const proof = await this.resolveProof()
-    const card = this.card(sessionId, preset)
+    const card = this.card(sessionId, preset, datasets)
     const registered = await this.request('/v1/sessions', {
       method: 'POST',
       body: {

@@ -41,3 +41,16 @@ test('registering a dataset sends the session token and namespace header', async
   assert.deepEqual(put.body, { version: 'v1', visibility: 'namespace' })
   await registry.close()
 })
+
+
+test('the agent card advertises owned datasets as skills', async () => {
+  const { buildAgentCard } = await import('../lib/remote-registry.js')
+  const card = buildAgentCard({
+    sessionId: 'session-1',
+    preset: 'collab',
+    orgId: 'org-quant',
+    registryUrl: 'http://127.0.0.1:8787',
+    datasets: ['quant-sales'],
+  })
+  assert.ok(card.skills.some(skill => skill.id === 'dataset:quant-sales'))
+})

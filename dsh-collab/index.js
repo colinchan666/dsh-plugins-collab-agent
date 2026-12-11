@@ -598,7 +598,7 @@ export function apply(ctx, config = {}) {
       sessionPresets.set(agent.id, effectivePreset)
       if (remoteRegistry !== undefined && remoteRegistry.autoRegister) {
         try {
-          await remoteRegistry.register({ sessionId: agent.id, preset: effectivePreset })
+          await remoteRegistry.register({ sessionId: agent.id, preset: effectivePreset, datasets: dataStore.listOwned(agent.id).map(dataset => dataset.datasetName) })
         } catch (error) {
           warn(`remote registry registration failed for ${agent.id}: ${describeError(error)}`)
         }
@@ -2514,7 +2514,11 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async (_args, exec) => {
         const preset = sessionPresets.get(exec.agent.id) ?? PRESET
-        const registered = await remoteRegistry.register({ sessionId: exec.agent.id, preset })
+        const registered = await remoteRegistry.register({
+          sessionId: exec.agent.id,
+          preset,
+          datasets: dataStore.listOwned(exec.agent.id).map(dataset => dataset.datasetName),
+        })
         return JSON.stringify({
           sessionId: exec.agent.id,
           epoch: registered?.epoch ?? null,
