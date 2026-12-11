@@ -52,6 +52,9 @@ export function openDatabase(file = ':memory:') {
       detail TEXT,
       created_at INTEGER NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS audit_events_kind_idx ON audit_events (kind);
+    CREATE INDEX IF NOT EXISTS audit_events_dataset_idx ON audit_events (dataset_name);
+    CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events (created_at);
   `)
   return db
 }

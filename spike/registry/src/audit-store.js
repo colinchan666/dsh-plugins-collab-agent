@@ -47,7 +47,14 @@ export class SqliteAuditStore {
   }
 
   async list({ limit = 50, offset = 0, kind, datasetName } = {}) {
-    return this.listStatement.all().map(row => ({
+    const clauses = []
+    const parameters = []
+    if (kind !== undefined) { clauses.push('kind = ?'); parameters.push(kind) }
+    if (datasetName !== undefined) { clauses.push('dataset_name = ?'); parameters.push(datasetName) }
+    const where = clauses.length === 0 ? '' : `WHERE ${clauses.join(' AND ')}`
+    const rows = this.db.prepare(`SELECT * FROM audit_events ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+      .all(...parameters, limit, offset)
+    return rows.map(row => ({
       id: row.id,
       kind: row.kind,
       sessionId: row.session_id ?? undefined,
@@ -55,9 +62,6 @@ export class SqliteAuditStore {
       detail: row.detail === null ? undefined : JSON.parse(row.detail),
       createdAt: Number(row.created_at),
     }))
-      .filter(event => kind === undefined || event.kind === kind)
-      .filter(event => datasetName === undefined || event.datasetName === datasetName)
-      .slice(offset, offset + limit)
   }
 
   async sweep(ttlMs, now = this.now()) {
@@ -80,7 +84,16 @@ export class PostgresAuditStore {
   }
 
   async list({ limit = 50, offset = 0, kind, datasetName } = {}) {
-    const result = await this.pool.query('SELECT * FROM audit_events ORDER BY id DESC')
+    const clauses = []
+    const parameters = []
+    if (kind !== undefined) { parameters.push(kind); clauses.push(`kind = $${parameters.length}`) }
+    if (datasetName !== undefined) { parameters.push(datasetName); clauses.push(`dataset_name = $${parameters.length}`) }
+    const where = clauses.length === 0 ? '' : `WHERE ${clauses.join(' AND ')}`
+    parameters.push(limit, offset)
+    const result = await this.pool.query(
+      `SELECT * FROM audit_events ${where} ORDER BY id DESC LIMIT $${parameters.length - 1} OFFSET $${parameters.length}`,
+      parameters,
+    )
     return result.rows.map(row => ({
       id: Number(row.id),
       kind: row.kind,
@@ -89,9 +102,6 @@ export class PostgresAuditStore {
       detail: row.detail === null ? undefined : row.detail,
       createdAt: Number(row.created_at),
     }))
-      .filter(event => kind === undefined || event.kind === kind)
-      .filter(event => datasetName === undefined || event.datasetName === datasetName)
-      .slice(offset, offset + limit)
   }
 
   async sweep(ttlMs, now = this.now()) {
