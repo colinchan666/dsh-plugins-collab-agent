@@ -306,7 +306,10 @@ registry:
   when its Agent is still live — otherwise it registers on the next resume;
 - registration also opens the reverse `/v1/stream` WebSocket: it reconnects with
   backoff, receives `task.assign`, and wakes the target session with the task
-  instruction (task result reporting is not wired yet);
+  instruction; the target reports completion with `collab_registry_task_report`,
+  which posts `task.result` back to the registry;
+- registry task payloads are capped at 64 KiB (`registryTaskMaxBytes`) per
+  ADR-0009; larger payloads belong in the data plane;
 - registration failure is logged and never blocks local collaboration;
 - `registryMode: local` (default) exposes no `collab_registry_*` tools;
 - remote mode adds:
@@ -318,6 +321,7 @@ registry:
 | `collab_registry_heartbeat` | Renew the lease |
 | `collab_registry_unregister` | Remove this session |
 | `collab_registry_task` | Dispatch a structured task |
+| `collab_registry_task_report` | Report a remote task result |
 | `collab_registry_task_result` | Read a task result |
 
 The registry service is not bundled; run the P0 spike (`spike/registry` on the

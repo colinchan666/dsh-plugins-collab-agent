@@ -33,7 +33,7 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl }) {
 }
 
 export class RemoteRegistry {
-  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket }) {
+  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024 }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.orgId = orgId
     this.namespace = namespace ?? orgId
@@ -45,6 +45,7 @@ export class RemoteRegistry {
     this.warn = warn
     this.onTask = onTask
     this.WebSocketImpl = WebSocketImpl
+    this.maxTaskBytes = maxTaskBytes
     this.sessions = new Map()
     this.streams = new Map()
   }
@@ -176,6 +177,10 @@ export class RemoteRegistry {
   }
 
   async task(sessionId, task) {
+    const size = Buffer.byteLength(JSON.stringify(task), 'utf8')
+    if (size > this.maxTaskBytes) {
+      throw new Error(`remote task payload is ${size} bytes; the control-plane limit is ${this.maxTaskBytes} bytes`)
+    }
     return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/tasks`, {
       method: 'POST',
       body: { task },

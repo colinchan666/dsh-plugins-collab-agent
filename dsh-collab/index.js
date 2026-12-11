@@ -268,6 +268,9 @@ export function apply(ctx, config = {}) {
         heartbeatSeconds: Number.isFinite(Number(config.registryHeartbeatSeconds)) && Number(config.registryHeartbeatSeconds) >= 5
           ? Number(config.registryHeartbeatSeconds)
           : 30,
+        maxTaskBytes: Number.isFinite(Number(config.registryTaskMaxBytes)) && Number(config.registryTaskMaxBytes) >= 1024
+          ? Number(config.registryTaskMaxBytes)
+          : 64 * 1024,
         warn,
         onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
       })
@@ -932,7 +935,10 @@ export function apply(ctx, config = {}) {
     const message = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: [{ type: 'text', text: `[remote task ${taskId}]\n${instruction}` }],
+      content: [{
+        type: 'text',
+        text: `[remote task ${taskId}]\n${instruction}\n\nWhen finished, call collab_registry_task_report({ taskId: ${JSON.stringify(taskId)}, ok: true }) (or ok: false on failure).`,
+      }],
       source: { kind: 'remote-registry', taskId },
     }
     if (target.status === 'running' && typeof target.steer === 'function') {
@@ -2414,6 +2420,25 @@ export function apply(ctx, config = {}) {
       output: TEXT_OUTPUT,
       when: registryWhen,
       execute: async args => JSON.stringify(await remoteRegistry.task(String(args.sessionId), args.task)),
+    })
+    ctx.tools.register({
+      name: 'collab_registry_task_report',
+      description: 'Report the result of a remote task back to the registry.',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string' },
+          ok: { type: 'boolean' },
+        },
+        required: ['taskId', 'ok'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async (args, exec) => {
+        requireSelf(exec)
+        return JSON.stringify(await remoteRegistry.reportTask(String(args.taskId), args.ok === true))
+      },
     })
     ctx.tools.register({
       name: 'collab_registry_task_result',

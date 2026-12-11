@@ -1987,6 +1987,10 @@ function createStubRegistry() {
       state.sessions.delete(decodeURIComponent(sessionPath[1]))
       return send(200, { ok: true })
     }
+    const taskResult = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
+    if (request.method === 'POST' && taskResult !== null) {
+      return send(200, { ok: true, taskId: decodeURIComponent(taskResult[1]) })
+    }
     send(404, { error: { code: 'NOT_FOUND', message: 'unknown route' } })
   })
   return { server, state }
@@ -2027,6 +2031,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
       'collab_registry_heartbeat',
       'collab_registry_unregister',
       'collab_registry_task',
+      'collab_registry_task_report',
       'collab_registry_task_result',
     ]) {
       assert.ok(names.includes(name), `missing tool ${name}`)
@@ -2038,6 +2043,11 @@ test('remote registry mode registers a session and exposes the registry tools', 
 
     const heartbeat = JSON.parse(await tool('collab_registry_heartbeat').execute({}, { agent }))
     assert.equal(heartbeat.retryAfter, 60)
+
+    const report = JSON.parse(await tool('collab_registry_task_report').execute({ taskId: 'task-x', ok: true }, { agent }))
+    assert.equal(report.ok, true)
+    const reported = stub.state.requests.find(request => request.path === '/v1/tasks/task-x/result')
+    assert.equal(reported.body.ok, true)
 
     await tool('collab_registry_unregister').execute({}, { agent })
     assert.equal(stub.state.sessions.size, 0)
