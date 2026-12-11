@@ -99,3 +99,44 @@ test('the gateway rejects unknown datasets and paths', async t => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('the gateway requires a token and honors a dataset ACL', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-data-'))
+  try {
+    const store = publishFixture(root)
+    const gateway = createDataGateway({
+      dataStore: store,
+      token: 'data-secret',
+      authorize: ({ datasetName }) => datasetName === 'remote-panel',
+    })
+    const base = await listen(gateway.server)
+    t.after(() => gateway.server.close())
+
+    const denied = await fetch(`${base}/v1/datasets/remote-panel/manifest`)
+    assert.equal(denied.status, 401)
+
+    const allowed = await fetch(`${base}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer data-secret' },
+    })
+    assert.equal(allowed.status, 200)
+    assert.equal((await allowed.json()).version, 'v1')
+
+    const client = createDataClient({ gatewayUrl: base, token: 'data-secret' })
+    assert.equal((await client.manifest('remote-panel')).version, 'v1')
+
+    const forbidden = createDataGateway({
+      dataStore: store,
+      token: 'data-secret',
+      authorize: () => false,
+    })
+    const forbiddenBase = await listen(forbidden.server)
+    t.after(() => forbidden.server.close())
+    const blocked = await fetch(`${forbiddenBase}/v1/datasets/remote-panel/manifest`, {
+      headers: { authorization: 'Bearer data-secret' },
+    })
+    assert.equal(blocked.status, 403)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

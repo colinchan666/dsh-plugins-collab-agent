@@ -2,9 +2,11 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
-export function createDataGateway({ dataStore }) {
-  const server = http.createServer((request, response) => {
+export function createDataGateway({ dataStore, token, authorize } = {}) {
+  const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
+    const access = await checkAccess(request, url, { token, authorize })
+    if (!access.ok) return json(response, access.status, { error: { code: access.code, message: access.message } })
     const manifestMatch = url.pathname.match(/^\/v1\/datasets\/([^/]+)\/manifest$/)
     if (manifestMatch !== null && request.method === 'GET') {
       try {
@@ -44,4 +46,39 @@ function json(response, status, body) {
   const payload = JSON.stringify(body)
   response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) })
   response.end(payload)
+}
+
+
+function bearerToken(request) {
+  const header = request.headers.authorization
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return undefined
+  return header.slice('Bearer '.length)
+}
+
+async function checkAccess(request, url, { token, authorize }) {
+  if (token !== undefined && token !== '') {
+    const supplied = bearerToken(request) ?? request.headers['x-registry-token']
+    if (supplied !== token) {
+      return { ok: false, status: 401, code: 'UNAUTHORIZED', message: 'data gateway token is required' }
+    }
+  }
+  if (typeof authorize !== 'function') return { ok: true }
+  const datasetName = decodeURIComponent(url.pathname.split('/')[3] ?? '')
+  const decision = await authorize({
+    request,
+    datasetName,
+    version: url.searchParams.get('version') ?? undefined,
+    path: url.searchParams.get('path') ?? undefined,
+    action: url.pathname.endsWith('/manifest') ? 'manifest' : 'file',
+  })
+  if (decision === true || decision === undefined) return { ok: true }
+  if (decision === false) {
+    return { ok: false, status: 403, code: 'FORBIDDEN', message: `dataset ${datasetName} is not readable` }
+  }
+  return {
+    ok: false,
+    status: decision.status ?? 403,
+    code: decision.code ?? 'FORBIDDEN',
+    message: decision.message ?? `dataset ${datasetName} is not readable`,
+  }
 }
