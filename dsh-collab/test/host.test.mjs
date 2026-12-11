@@ -1965,12 +1965,15 @@ function createStubRegistry() {
       return send(201, { sessionId: body.sessionId, sessionToken: token, epoch: 1, retryAfter: 60 })
     }
     if (request.method === 'GET' && url.pathname === '/v1/sessions') {
+      const skill = url.searchParams.get('skill')
       return send(200, {
-        sessions: [...state.sessions.entries()].map(([sessionId, value]) => ({
-          sessionId,
-          namespace: value.body.namespace,
-          card: value.body.card,
-        })),
+        sessions: [...state.sessions.entries()]
+          .filter(([, value]) => skill === null || value.body.card?.skills?.some(item => item.id === skill))
+          .map(([sessionId, value]) => ({
+            sessionId,
+            namespace: value.body.namespace,
+            card: value.body.card,
+          })),
       })
     }
     const heartbeat = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/heartbeat$/)
@@ -2038,6 +2041,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
       'collab_registry_task',
       'collab_registry_task_report',
       'collab_registry_task_result',
+      'collab_registry_schedule',
       'collab_data_remote_manifest',
       'collab_data_remote_pull',
     ]) {
@@ -2053,6 +2057,12 @@ test('remote registry mode registers a session and exposes the registry tools', 
 
     await tool('collab_registry_task').execute({ sessionId: A, task: { taskId: 'task-1', instruction: 'ok' } }, { agent })
     await tool('collab_registry_task').execute({ sessionId: 'session-other', task: { taskId: 'task-other', instruction: 'ok' } }, { agent })
+    stub.state.sessions.set('worker-dataset', {
+      token: 'worker-token',
+      body: { namespace: 'org-quant', card: { name: 'worker-dataset', skills: [{ id: 'dataset:demo' }] } },
+    })
+    const scheduled = JSON.parse(await tool('collab_registry_schedule').execute({ dataset: 'demo', task: { taskId: 'sched-1', instruction: 'ok' } }, { agent }))
+    assert.equal(scheduled.sessionId, 'worker-dataset')
     const admin = harness.ctx.get('collabAdmin')
     const overview = await admin.panel(A, 'registry', {})
     assert.equal(overview.remote, true)
@@ -2068,6 +2078,7 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(reported.body.ok, true)
     assert.equal(reported.headers.authorization, 'Bearer token-1')
 
+    stub.state.sessions.delete('worker-dataset')
     await tool('collab_registry_unregister').execute({}, { agent })
     assert.equal(stub.state.sessions.size, 0)
   } finally {

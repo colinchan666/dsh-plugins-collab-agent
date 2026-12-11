@@ -129,7 +129,7 @@ export class RemoteRegistry {
         method: 'POST',
         token,
       })
-      const state = { token, card: this.card(sessionId, preset, datasets), timer: undefined }
+      const state = { token, preset, card: this.card(sessionId, preset, datasets), timer: undefined }
       this.sessions.set(sessionId, state)
       this.startHeartbeat(sessionId)
       this.openStream(sessionId, token)
@@ -186,7 +186,7 @@ export class RemoteRegistry {
         leaseSeconds: this.heartbeatSeconds * 2,
       },
     })
-    const state = { token: registered.sessionToken, card, timer: undefined }
+    const state = { token: registered.sessionToken, preset, card, timer: undefined }
     this.sessions.set(sessionId, state)
     await this.rememberToken(sessionId, state.token)
     this.startHeartbeat(sessionId)
@@ -284,6 +284,17 @@ export class RemoteRegistry {
 
   async taskResult(taskId) {
     return this.request(`/v1/tasks/${encodeURIComponent(taskId)}`)
+  }
+
+  async refreshCard(sessionId, datasets = []) {
+    const state = this.sessions.get(sessionId)
+    if (state === undefined) return undefined
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/card`, {
+      method: 'PATCH',
+      token: state.token,
+      sessionId,
+      body: { card: this.card(sessionId, state.preset, datasets) },
+    })
   }
 
   async registerDataset(sessionId, { datasetName, version, manifestSha256, visibility = 'namespace' }) {

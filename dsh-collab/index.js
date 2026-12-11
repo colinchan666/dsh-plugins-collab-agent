@@ -360,6 +360,7 @@ export function apply(ctx, config = {}) {
         version: metadata.currentVersion,
         visibility: 'namespace',
       })
+      await remoteRegistry.refreshCard(metadata.owner, dataStore.listOwned(metadata.owner).map(dataset => dataset.datasetName))
     } catch (error) {
       warn(`could not register dataset ${datasetName} with the remote registry: ${describeError(error)}`)
     }
@@ -2597,6 +2598,38 @@ export function apply(ctx, config = {}) {
         const result = await remoteRegistry.reportTask(String(args.taskId), args.ok === true, exec.agent.id)
         recordRemoteTask(String(args.taskId), { status: args.ok === true ? 'completed' : 'failed' })
         return JSON.stringify(result)
+      },
+    })
+    ctx.tools.register({
+      name: 'collab_registry_schedule',
+      description: 'Select a registered session by dataset, skill, or namespace, then dispatch a task to it.',
+      parameters: {
+        type: 'object',
+        properties: {
+          dataset: { type: 'string' },
+          skill: { type: 'string' },
+          namespace: { type: 'string' },
+          task: { type: 'object' },
+        },
+        required: ['task'],
+        additionalProperties: false,
+      },
+      output: TEXT_OUTPUT,
+      when: registryWhen,
+      execute: async args => {
+        const skill = typeof args.dataset === 'string' && args.dataset.length > 0 ? `dataset:${args.dataset}` : args.skill
+        const listed = await remoteRegistry.list({ skill })
+        const candidates = (listed.sessions ?? []).filter(session =>
+          (typeof args.namespace !== 'string' || args.namespace.length === 0 || session.namespace === args.namespace))
+        if (candidates.length === 0) throw new Error('no registered session matches the selector')
+        const target = candidates[0]
+        const result = await remoteRegistry.task(target.sessionId, args.task)
+        recordRemoteTask(result.taskId, {
+          sessionId: target.sessionId,
+          direction: 'outbound',
+          status: result.queued === true ? 'queued' : 'dispatched',
+        })
+        return JSON.stringify({ ...result, sessionId: target.sessionId })
       },
     })
     ctx.tools.register({
