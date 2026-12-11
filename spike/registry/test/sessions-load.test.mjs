@@ -97,7 +97,11 @@ test('the requester receives a task.result over its stream', async t => {
 
   const dispatched = await (await fetch(`${base}/v1/sessions/s-worker/tasks`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-collab-session-id': 's-requester' },
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-requester',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
     body: JSON.stringify({ task: { instruction: 'ok' } }),
   })).json()
 
@@ -116,4 +120,59 @@ test('the requester receives a task.result over its stream', async t => {
   assert.equal(result.taskId, dispatched.taskId)
   assert.equal(result.result.ok, true)
   assert.equal(result.result.summary, 'done')
+})
+
+
+test('pending results replay when the requester reconnects', async t => {
+  const { server } = createRegistryServer({ namespaceTokens: { 'org-quant': 'dev-quant' } })
+  const base = await listen(server)
+  t.after(() => server.close())
+  const register = async sessionId => (await (await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, namespace: 'org-quant', proof: { type: 'token', value: 'dev-quant' }, card }),
+  })).json())
+  const requester = await register('s-requester-pending')
+  const worker = await register('s-worker-pending')
+
+  const denied = await fetch(`${base}/v1/sessions/s-worker-pending/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-collab-session-id': 's-requester-pending' },
+    body: JSON.stringify({ task: { instruction: 'spoof' } }),
+  })
+  assert.equal(denied.status, 401)
+
+  const dispatched = await (await fetch(`${base}/v1/sessions/s-worker-pending/tasks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-collab-session-id': 's-requester-pending',
+      authorization: `Bearer ${requester.sessionToken}`,
+    },
+    body: JSON.stringify({ task: { instruction: 'ok' } }),
+  })).json()
+  await fetch(`${base}/v1/tasks/${dispatched.taskId}/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${worker.sessionToken}` },
+    body: JSON.stringify({ ok: true, summary: 'pending' }),
+  })
+
+  const socket = new WebSocket(`${base.replace('http', 'ws')}/v1/stream`)
+  t.after(() => { try { socket.close() } catch { /* closed */ } })
+  const messages = []
+  socket.onmessage = event => { messages.push(JSON.parse(event.data)) }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  socket.send(JSON.stringify({ type: 'hello', sessionId: 's-requester-pending', token: requester.sessionToken }))
+  const deadline = Date.now() + 2_000
+  while (!messages.some(message => message.type === 'task.result') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const result = messages.find(message => message.type === 'task.result')
+  assert.ok(result)
+  assert.equal(result.taskId, dispatched.taskId)
+  assert.equal(result.result.summary, 'pending')
+  socket.send(JSON.stringify({ type: 'task.result.ack', taskId: dispatched.taskId }))
 })

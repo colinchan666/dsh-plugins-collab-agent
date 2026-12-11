@@ -24,10 +24,18 @@ export function attachStream(server, { store, queue, presence, results }) {
         connection.send(JSON.stringify({ type: 'welcome', sessionId }))
         const pending = await queue.drain(sessionId)
         for (const task of pending) connection.send(JSON.stringify({ type: 'task.assign', task }))
+        const resultsPending = await results.pendingResults(sessionId)
+        for (const item of resultsPending) {
+          connection.send(JSON.stringify({ type: 'task.result', taskId: item.taskId, result: item.result }))
+        }
         return
       }
       if (message?.type === 'task.result') {
         await results.setResult(message.taskId, { ok: message.ok === true, at: Date.now() })
+        return
+      }
+      if (message?.type === 'task.result.ack') {
+        await results.ackResult(message.taskId)
         return
       }
     })

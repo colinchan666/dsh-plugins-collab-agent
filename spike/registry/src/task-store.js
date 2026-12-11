@@ -19,11 +19,33 @@ export class MemoryTaskStore {
   async getTaskOwner(taskId) { return this.tasks.get(taskId)?.sessionId }
   async getRequester(taskId) { return this.tasks.get(taskId)?.requesterSessionId }
   async setResult(taskId, result) {
-    this.results.set(taskId, result)
+    this.results.set(taskId, { ...result, acknowledged: false })
     const task = this.tasks.get(taskId)
     if (task !== undefined) task.status = 'completed'
   }
-  async getResult(taskId) { return this.results.get(taskId) }
+  async getResult(taskId) {
+    const result = this.results.get(taskId)
+    return result === undefined ? undefined : {
+      ok: result.ok,
+      at: result.at,
+      summary: result.summary,
+      artifacts: result.artifacts,
+    }
+  }
+  async ackResult(taskId) {
+    const result = this.results.get(taskId)
+    if (result !== undefined) result.acknowledged = true
+  }
+  async pendingResults(requesterSessionId) {
+    const pending = []
+    for (const [taskId, result] of this.results) {
+      const task = this.tasks.get(taskId)
+      if (task?.requesterSessionId === requesterSessionId && result.acknowledged !== true) {
+        pending.push({ taskId, result })
+      }
+    }
+    return pending
+  }
   async setStatus(taskId, status) {
     const task = this.tasks.get(taskId)
     if (task !== undefined) task.status = status
@@ -69,12 +91,20 @@ export class SqliteTaskStore {
     `)
     this.selectTask = db.prepare('SELECT session_id, requester_session_id FROM tasks WHERE task_id = ?')
     this.upsertResult = db.prepare(`
-      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts) VALUES (?, ?, ?, ?, ?)
+      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged)
+      VALUES (?, ?, ?, ?, ?, 0)
       ON CONFLICT (task_id) DO UPDATE SET
         ok = excluded.ok, created_at = excluded.created_at,
-        summary = excluded.summary, artifacts = excluded.artifacts
+        summary = excluded.summary, artifacts = excluded.artifacts,
+        acknowledged = 0
     `)
     this.selectResult = db.prepare('SELECT ok, created_at, summary, artifacts FROM task_results WHERE task_id = ?')
+    this.ackResultStatement = db.prepare('UPDATE task_results SET acknowledged = 1 WHERE task_id = ?')
+    this.pendingResultsStatement = db.prepare(`
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts
+      FROM task_results r JOIN tasks t ON t.task_id = r.task_id
+      WHERE t.requester_session_id = ? AND r.acknowledged = 0
+    `)
     this.listTasks = db.prepare('SELECT task_id, session_id, status, created_at FROM tasks ORDER BY created_at DESC LIMIT ?')
     this.activeTasks = db.prepare("SELECT session_id, COUNT(*) AS count FROM tasks WHERE status = 'dispatched' GROUP BY session_id")
     this.markCompleted = db.prepare("UPDATE tasks SET status = 'completed' WHERE task_id = ?")
@@ -97,6 +127,18 @@ export class SqliteTaskStore {
     this.markCompleted.run(taskId)
   }
   async setStatus(taskId, status) { this.updateStatus.run(status, taskId) }
+  async ackResult(taskId) { this.ackResultStatement.run(taskId) }
+  async pendingResults(requesterSessionId) {
+    return this.pendingResultsStatement.all(requesterSessionId).map(row => ({
+      taskId: row.task_id,
+      result: {
+        ok: row.ok === 1,
+        at: Number(row.created_at),
+        summary: row.summary ?? undefined,
+        artifacts: row.artifacts === null ? undefined : JSON.parse(row.artifacts),
+      },
+    }))
+  }
   async getResult(taskId) {
     const row = this.selectResult.get(taskId)
     return row === undefined ? undefined : {
@@ -155,10 +197,12 @@ export class PostgresTaskStore {
 
   async setResult(taskId, result) {
     await this.pool.query(`
-      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts) VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO task_results (task_id, ok, created_at, summary, artifacts, acknowledged)
+      VALUES ($1, $2, $3, $4, $5, FALSE)
       ON CONFLICT (task_id) DO UPDATE SET
         ok = EXCLUDED.ok, created_at = EXCLUDED.created_at,
-        summary = EXCLUDED.summary, artifacts = EXCLUDED.artifacts
+        summary = EXCLUDED.summary, artifacts = EXCLUDED.artifacts,
+        acknowledged = FALSE
     `, [taskId, result.ok === true, result.at ?? this.now(), result.summary ?? null,
         result.artifacts === undefined ? null : JSON.stringify(result.artifacts)])
     await this.pool.query("UPDATE tasks SET status = 'completed' WHERE task_id = $1", [taskId])
@@ -166,6 +210,27 @@ export class PostgresTaskStore {
 
   async setStatus(taskId, status) {
     await this.pool.query('UPDATE tasks SET status = $2 WHERE task_id = $1', [taskId, status])
+  }
+
+  async ackResult(taskId) {
+    await this.pool.query('UPDATE task_results SET acknowledged = TRUE WHERE task_id = $1', [taskId])
+  }
+
+  async pendingResults(requesterSessionId) {
+    const result = await this.pool.query(`
+      SELECT r.task_id, r.ok, r.created_at, r.summary, r.artifacts
+      FROM task_results r JOIN tasks t ON t.task_id = r.task_id
+      WHERE t.requester_session_id = $1 AND r.acknowledged = FALSE
+    `, [requesterSessionId])
+    return result.rows.map(row => ({
+      taskId: row.task_id,
+      result: {
+        ok: row.ok === true,
+        at: Number(row.created_at),
+        summary: row.summary ?? undefined,
+        artifacts: row.artifacts ?? undefined,
+      },
+    }))
   }
 
   async getResult(taskId) {

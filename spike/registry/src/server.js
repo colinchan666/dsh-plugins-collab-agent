@@ -248,6 +248,10 @@ export function createRegistryServer({
         const requester = typeof request.headers['x-collab-session-id'] === 'string'
           ? request.headers['x-collab-session-id']
           : undefined
+        if (requester !== undefined) {
+          const session = await store.authenticate(requester, bearerToken(request) ?? '')
+          if (session === undefined) throw httpError(401, 'REQUESTER_TOKEN_REQUIRED', 'a valid requester session token is required')
+        }
         await taskStore.setTask(task.taskId, sessionId, requester)
         if (await hub.dispatch(sessionId, task)) {
           return send(response, 202, { taskId: task.taskId, queued: false })
@@ -261,8 +265,17 @@ export function createRegistryServer({
         const taskId = decodeURIComponent(taskCancelMatch[1])
         const sessionId = await taskStore.getTaskOwner(taskId)
         if (sessionId === undefined) throw httpError(404, 'TASK_NOT_FOUND', `unknown task: ${taskId}`)
+        const requester = await taskStore.getRequester(taskId)
+        await taskStore.setResult(taskId, { ok: false, at: Date.now(), summary: 'cancelled' })
         await taskStore.setStatus(taskId, 'cancelled')
         await hub.cancel(sessionId, taskId)
+        if (requester !== undefined) {
+          await hub.notify(requester, {
+            type: 'task.result',
+            taskId,
+            result: { ok: false, at: Date.now(), summary: 'cancelled', cancelled: true },
+          })
+        }
         return send(response, 200, { ok: true, taskId })
       }
       const taskResultMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/result$/)
