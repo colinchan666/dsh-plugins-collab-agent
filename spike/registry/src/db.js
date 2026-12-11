@@ -27,6 +27,23 @@ export function openDatabase(file = ':memory:') {
       ok INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS datasets (
+      dataset_name TEXT PRIMARY KEY,
+      namespace TEXT NOT NULL,
+      owner_session_id TEXT NOT NULL,
+      current_version TEXT NOT NULL,
+      manifest_sha256 TEXT,
+      visibility TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS dataset_acl (
+      dataset_name TEXT NOT NULL,
+      subject_type TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      PRIMARY KEY (dataset_name, subject_type, subject_id, role)
+    );
   `)
   return db
 }

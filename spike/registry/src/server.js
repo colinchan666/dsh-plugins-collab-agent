@@ -8,6 +8,7 @@ import { openDatabase } from './db.js'
 import { LocalBus, ReplicaPresence } from './presence.js'
 import { MemoryQueue } from './queue.js'
 import { createTaskStore } from './task-store.js'
+import { createDatasetStore } from './dataset-store.js'
 
 const MAX_BODY = 1_000_000
 const MAX_TASK_BYTES = 64 * 1024
@@ -28,9 +29,19 @@ export function createRegistryServer({
   ownerTtlSeconds,
   taskStore: injectedTaskStore,
   taskTtlMs = 24 * 60 * 60 * 1000,
+  datasetStore: injectedDatasetStore,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
+  const requireSession = async (request) => {
+    const sessionId = request.headers['x-collab-session-id']
+    if (typeof sessionId !== 'string' || sessionId.length === 0) {
+      throw httpError(401, 'SESSION_REQUIRED', 'x-collab-session-id is required')
+    }
+    const session = await store.authenticate(sessionId, bearerToken(request) ?? '')
+    if (session === undefined) throw httpError(401, 'INVALID_SESSION_TOKEN', 'invalid session token')
+    return session
+  }
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
   const ready = presence.start()
@@ -60,6 +71,83 @@ export function createRegistryServer({
           sessions: await store.list(),
           tasks: await taskStore.list(50),
         })
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/datasets') {
+        const session = await requireSession(request)
+        return send(response, 200, {
+          datasets: await datasetStore.list({ namespace: session.namespace, sessionId: session.sessionId }),
+        })
+      }
+      if (request.method === 'PUT' && datasetNameMatch(url, /^\/v1\/datasets\/([^/]+)$/) !== undefined) {
+        const session = await requireSession(request)
+        const datasetName = datasetNameMatch(url, /^\/v1\/datasets\/([^/]+)$/)
+        const body = await readJson(request)
+        const existing = await datasetStore.get(datasetName)
+        if (existing !== undefined && existing.deletedAt === undefined && existing.ownerSessionId !== session.sessionId) {
+          throw httpError(403, 'DATASET_FORBIDDEN', `dataset ${datasetName} is owned by another session`)
+        }
+        await datasetStore.upsert({
+          datasetName,
+          namespace: existing?.namespace ?? session.namespace,
+          ownerSessionId: session.sessionId,
+          currentVersion: String(body.version ?? 'v1'),
+          manifestSha256: typeof body.manifestSha256 === 'string' ? body.manifestSha256 : undefined,
+          visibility: ['namespace', 'private', 'explicit'].includes(body.visibility) ? body.visibility : 'namespace',
+        })
+        return send(response, 200, { dataset: await datasetStore.get(datasetName) })
+      }
+      const datasetPath = url.pathname.match(/^\/v1\/datasets\/([^/]+)$/)
+      if (datasetPath !== null && request.method === 'GET') {
+        const session = await requireSession(request)
+        const datasetName = decodeURIComponent(datasetPath[1])
+        const dataset = await datasetStore.get(datasetName)
+        if (dataset === undefined || dataset.deletedAt !== undefined) {
+          throw httpError(404, 'DATASET_NOT_FOUND', `unknown dataset: ${datasetName}`)
+        }
+        const decision = await datasetStore.authorize({ datasetName, namespace: session.namespace, sessionId: session.sessionId })
+        if (!decision.allow) throw httpError(403, 'DATASET_FORBIDDEN', decision.reason)
+        return send(response, 200, { dataset })
+      }
+      if (datasetPath !== null && request.method === 'DELETE') {
+        const sessionId = request.headers['x-collab-session-id']
+        if (typeof sessionId === 'string' && sessionId.length > 0) {
+          const session = await requireSession(request)
+          const dataset = await datasetStore.get(decodeURIComponent(datasetPath[1]))
+          if (dataset === undefined || dataset.ownerSessionId !== session.sessionId) {
+            throw httpError(403, 'DATASET_FORBIDDEN', 'only the owner may remove a dataset')
+          }
+        } else {
+          requireRegistryToken(request, registryToken)
+        }
+        await datasetStore.remove(decodeURIComponent(datasetPath[1]))
+        return send(response, 200, { ok: true })
+      }
+      const authorizePath = url.pathname.match(/^\/v1\/datasets\/([^/]+)\/authorize$/)
+      if (authorizePath !== null && request.method === 'POST') {
+        requireRegistryToken(request, registryToken)
+        const body = await readJson(request)
+        const decision = await datasetStore.authorize({
+          datasetName: decodeURIComponent(authorizePath[1]),
+          namespace: typeof body.namespace === 'string' ? body.namespace : undefined,
+          sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+        })
+        return send(response, 200, decision)
+      }
+      const aclPath = url.pathname.match(/^\/v1\/datasets\/([^/]+)\/acl$/)
+      if (aclPath !== null && request.method === 'POST') {
+        const session = await requireSession(request)
+        const datasetName = decodeURIComponent(aclPath[1])
+        const dataset = await datasetStore.get(datasetName)
+        if (dataset === undefined || dataset.ownerSessionId !== session.sessionId) {
+          throw httpError(403, 'DATASET_FORBIDDEN', 'only the owner may change the ACL')
+        }
+        const body = await readJson(request)
+        const subjectType = body.subjectType === 'session' ? 'session' : 'namespace'
+        if (typeof body.subjectId !== 'string' || body.subjectId.length === 0) {
+          throw httpError(400, 'INVALID_ACL', 'subjectId is required')
+        }
+        await datasetStore.setAcl(datasetName, subjectType, body.subjectId, 'read')
+        return send(response, 200, { ok: true })
       }
       if (request.method === 'GET' && url.pathname === '/admin') {
         const html = adminHtml()
@@ -174,6 +262,11 @@ export function createRegistryServer({
     db: db ?? store.db,
     pool: store.pool,
   })
+  const datasetStore = createDatasetStore({
+    datasetStore: injectedDatasetStore,
+    db: db ?? store.db,
+    pool: store.pool,
+  })
   const queue = injectedQueue ?? new MemoryQueue()
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
   const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs) }, 10_000)
@@ -183,7 +276,15 @@ export function createRegistryServer({
     presence.stop()
     if (db !== undefined) db.close()
   })
-  return { server, store, hub, results: taskStore, taskStore, db, ready }
+  return { server, store, hub, results: taskStore, taskStore, datasetStore, db, ready }
+}
+
+function datasetNameMatch(url, pattern) {
+  const match = url.pathname.match(pattern)
+  if (match === null) return undefined
+  const name = decodeURIComponent(match[1])
+  if (!/^[A-Za-z0-9._-]{1,200}$/u.test(name)) throw httpError(400, 'INVALID_DATASET_NAME', 'invalid dataset name')
+  return name
 }
 
 function send(response, status, body, headers = {}) {
