@@ -34,6 +34,7 @@ export function createRegistryServer({
   auditStore: injectedAuditStore,
   auditTtlMs = 30 * 24 * 60 * 60 * 1000,
   resultRetryMs = 10_000,
+  maxResultNotifications = 5,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -377,15 +378,24 @@ export function createRegistryServer({
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
   const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs); void auditStore.sweep(auditTtlMs) }, 10_000)
   sweeper.unref?.()
+  const notifyAttempts = new Map()
   const resultRetry = setInterval(async () => {
     try {
       const pending = await taskStore.pendingNotifications()
+      const active = new Set()
       for (const entry of pending) {
-        await hub.notify(entry.requesterSessionId, {
+        active.add(entry.taskId)
+        const attempts = notifyAttempts.get(entry.taskId) ?? 0
+        if (attempts >= maxResultNotifications) continue
+        const delivered = await hub.notify(entry.requesterSessionId, {
           type: 'task.result',
           taskId: entry.taskId,
           result: entry.result,
         })
+        if (delivered) notifyAttempts.set(entry.taskId, attempts + 1)
+      }
+      for (const taskId of notifyAttempts.keys()) {
+        if (!active.has(taskId)) notifyAttempts.delete(taskId)
       }
     } catch { /* best-effort retry */ }
   }, resultRetryMs)
