@@ -285,10 +285,14 @@ export function apply(ctx, config = {}) {
       }
   const remoteTasks = new Map()
   const remoteTasksPath = path.join(path.dirname(registryPath), 'remote-tasks.json')
+  const remoteTaskTtlMs = Number.isFinite(Number(config.remoteTaskTtlMs)) && Number(config.remoteTaskTtlMs) >= 60_000
+    ? Number(config.remoteTaskTtlMs)
+    : 7 * 24 * 60 * 60 * 1000
+  const freshRemoteTasks = (tasks, now = Date.now()) => tasks.filter(task => (task.at ?? 0) >= now - remoteTaskTtlMs)
   try {
     const stored = JSON.parse(fs.readFileSync(remoteTasksPath, 'utf8'))
     if (Array.isArray(stored)) {
-      for (const task of stored.slice(-200)) {
+      for (const task of freshRemoteTasks(stored.slice(-200))) {
         if (typeof task?.taskId === 'string' && task.taskId.length > 0) remoteTasks.set(task.taskId, task)
       }
     }
@@ -297,7 +301,8 @@ export function apply(ctx, config = {}) {
     try {
       fs.mkdirSync(path.dirname(remoteTasksPath), { recursive: true, mode: 0o700 })
       const temporary = `${remoteTasksPath}.tmp`
-      fs.writeFileSync(temporary, JSON.stringify([...remoteTasks.values()].slice(-200)), { mode: 0o600 })
+      const recent = freshRemoteTasks([...remoteTasks.values()]).slice(-200)
+      fs.writeFileSync(temporary, JSON.stringify(recent), { mode: 0o600 })
       fs.renameSync(temporary, remoteTasksPath)
     } catch (error) {
       warn(`could not persist remote task cache: ${describeError(error)}`)
@@ -307,6 +312,10 @@ export function apply(ctx, config = {}) {
     if (typeof taskId !== 'string' || taskId.length === 0) return
     const existing = remoteTasks.get(taskId) ?? {}
     remoteTasks.set(taskId, { ...existing, taskId, ...fields, at: Date.now() })
+    const cutoff = Date.now() - remoteTaskTtlMs
+    for (const [id, task] of remoteTasks) {
+      if ((task.at ?? 0) < cutoff) remoteTasks.delete(id)
+    }
     if (remoteTasks.size > 200) {
       const oldest = [...remoteTasks.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(0, remoteTasks.size - 200)
       for (const task of oldest) remoteTasks.delete(task.taskId)

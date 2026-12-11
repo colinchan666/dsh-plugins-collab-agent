@@ -2052,11 +2052,15 @@ test('remote registry mode registers a session and exposes the registry tools', 
     assert.equal(heartbeat.retryAfter, 60)
 
     await tool('collab_registry_task').execute({ sessionId: A, task: { taskId: 'task-1', instruction: 'ok' } }, { agent })
+    await tool('collab_registry_task').execute({ sessionId: 'session-other', task: { taskId: 'task-other', instruction: 'ok' } }, { agent })
     const admin = harness.ctx.get('collabAdmin')
     const overview = await admin.panel(A, 'registry', {})
     assert.equal(overview.remote, true)
     assert.ok(overview.sessions.some(session => session.sessionId === A))
     assert.ok(overview.tasks.some(task => task.taskId === 'task-1' && task.direction === 'outbound'))
+    const filtered = await admin.panel(A, 'registry', { sessionId: A })
+    assert.ok(filtered.tasks.every(task => task.sessionId === A))
+    assert.equal(filtered.total, 1)
 
     const report = JSON.parse(await tool('collab_registry_task_report').execute({ taskId: 'task-x', ok: true }, { agent }))
     assert.equal(report.ok, true)

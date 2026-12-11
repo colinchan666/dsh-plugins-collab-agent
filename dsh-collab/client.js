@@ -78,6 +78,8 @@ window.__ModuleLoader__.load({
       'registry.status': '状态',
       'registry.filter': '筛选',
       'registry.all': '全部',
+      'registry.allSessions': '全部会话',
+
       'registry.prev': '上一页',
       'registry.next': '下一页',
 
@@ -287,6 +289,8 @@ window.__ModuleLoader__.load({
       'registry.status': 'Status',
       'registry.filter': 'Filter',
       'registry.all': 'All',
+      'registry.allSessions': 'All sessions',
+
       'registry.prev': 'Previous',
       'registry.next': 'Next',
 
@@ -1784,6 +1788,7 @@ window.__ModuleLoader__.load({
       const [tasks, setTasks] = React.useState([])
       const [total, setTotal] = React.useState(0)
       const [status, setStatus] = React.useState('')
+      const [sessionFilter, setSessionFilter] = React.useState('')
       const [offset, setOffset] = React.useState(0)
       const [error, setError] = React.useState(null)
       const [loading, setLoading] = React.useState(false)
@@ -1808,16 +1813,18 @@ window.__ModuleLoader__.load({
       const load = async (options = {}) => {
         if (sessionId === undefined) return
         const nextStatus = options.status ?? status
+        const nextSession = options.sessionId ?? sessionFilter
         const nextOffset = options.offset ?? offset
         setLoading(true)
         setError(null)
         try {
-          const value = await invoke({ status: nextStatus || undefined, offset: nextOffset, limit })
+          const value = await invoke({ status: nextStatus || undefined, sessionId: nextSession || undefined, offset: nextOffset, limit })
           setRemote(value.remote === true)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
           setTotal(value.total ?? value.tasks?.length ?? 0)
           setStatus(nextStatus)
+          setSessionFilter(nextSession)
           setOffset(nextOffset)
         } catch (failure) {
           setError(String(failure?.message ?? failure))
@@ -1856,6 +1863,14 @@ window.__ModuleLoader__.load({
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('div', { className: 'dsh-collab-board-head' },
             h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
+            h('select', {
+              className: 'dsh-collab-board-select',
+              value: sessionFilter,
+              onChange: event => { const value = event.target.value; setSessionFilter(value); void load({ sessionId: value, offset: 0 }) },
+            },
+              h('option', { value: '' }, t('registry.allSessions')),
+              ...sessions.map(session => h('option', { key: session.sessionId, value: session.sessionId },
+                `${session.sessionId.slice(-8)} · ${session.card?.extensions?.preset ?? ''}`))),
             h('select', {
               className: 'dsh-collab-board-select',
               value: status,
