@@ -300,6 +300,24 @@ registry:
     registryHeartbeatSeconds: 30
 ```
 
+GitHub Actions OIDC:
+
+```yaml
+    registryNamespace: github:<owner>
+    registryProof:
+      type: github-oidc
+      audience: dsh-collab
+```
+
+The plugin exchanges `ACTIONS_ID_TOKEN_REQUEST_URL` for an ID token at
+registration; it is available only inside GitHub Actions. The registry must
+have an OIDC verifier configured for the same issuer.
+
+When the DSH `credentials` service is available, the session token is stored
+per session. On restart the plugin first tries `POST /heartbeat` with the
+persisted token; an expired token is discarded and registration falls back to a
+fresh `POST /v1/sessions`.
+
 - on session setup the plugin registers the session with an A2A Agent Card,
   starts a heartbeat, and unregisters on dispose;
 - archiving a session unregisters it immediately; unarchiving re-registers only

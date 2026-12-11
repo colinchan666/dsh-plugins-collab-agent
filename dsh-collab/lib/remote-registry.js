@@ -1,5 +1,26 @@
 import { RemoteStream } from './remote-stream.js'
 
+/** Exchange the GitHub Actions ambient OIDC request for an ID token. */
+export async function githubOidcToken({ audience, env = process.env, fetchImpl = fetch } = {}) {
+  const url = env.ACTIONS_ID_TOKEN_REQUEST_URL
+  const bearer = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
+  if (typeof url !== 'string' || url.length === 0 || typeof bearer !== 'string' || bearer.length === 0) {
+    throw new Error('github-oidc proof requires ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN')
+  }
+  const target = new URL(url)
+  if (typeof audience === 'string' && audience.length > 0) target.searchParams.set('audience', audience)
+  const response = await fetchImpl(target, {
+    headers: { authorization: `Bearer ${bearer}`, accept: 'application/json' },
+    signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw new Error(`github oidc token request failed: ${response.status}`)
+  const payload = await response.json()
+  if (typeof payload.value !== 'string' || payload.value.length === 0) {
+    throw new Error('github oidc token response has no value')
+  }
+  return payload.value
+}
+
 /**
  * Remote registry client used when the plugin runs with `registryMode: 'remote'`.
  * The local file registry stays the default and is untouched by this module.
@@ -33,7 +54,7 @@ export function buildAgentCard({ sessionId, preset, orgId, registryUrl }) {
 }
 
 export class RemoteRegistry {
-  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024 }) {
+  constructor({ url, orgId, namespace, proof, token, autoRegister = true, heartbeatSeconds = 30, fetchImpl = fetch, warn = () => {}, onTask = undefined, WebSocketImpl = globalThis.WebSocket, maxTaskBytes = 64 * 1024, tokenStore = undefined, oidcTokenProvider = undefined }) {
     this.url = String(url).replace(/\/+$/u, '')
     this.orgId = orgId
     this.namespace = namespace ?? orgId
@@ -46,6 +67,8 @@ export class RemoteRegistry {
     this.onTask = onTask
     this.WebSocketImpl = WebSocketImpl
     this.maxTaskBytes = maxTaskBytes
+    this.tokenStore = tokenStore
+    this.oidcTokenProvider = oidcTokenProvider
     this.sessions = new Map()
     this.streams = new Map()
   }
@@ -75,6 +98,67 @@ export class RemoteRegistry {
     return payload
   }
 
+  async resolveProof() {
+    const proof = this.proof
+    if (proof?.type !== 'github-oidc' && proof?.type !== 'oidc') return proof
+    if (typeof proof.token === 'string' && proof.token.length > 0) return proof
+    if (typeof proof.value === 'string' && proof.value.length > 0) return proof
+    if (this.oidcTokenProvider !== undefined) {
+      return { ...proof, token: await this.oidcTokenProvider(proof) }
+    }
+    if (proof.type === 'github-oidc') {
+      return { ...proof, token: await githubOidcToken({ audience: proof.audience, fetchImpl: this.fetchImpl }) }
+    }
+    throw new Error('oidc proof requires a token provider')
+  }
+
+  async resume(sessionId, preset) {
+    if (this.tokenStore === undefined) return undefined
+    let token
+    try {
+      token = await this.tokenStore.read(sessionId)
+    } catch (error) {
+      this.warn(`remote registry token read failed for ${sessionId}: ${error.message}`)
+      return undefined
+    }
+    if (typeof token !== 'string' || token.length === 0) return undefined
+    try {
+      const heartbeat = await this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+        method: 'POST',
+        token,
+      })
+      const state = { token, card: this.card(sessionId, preset), timer: undefined }
+      this.sessions.set(sessionId, state)
+      this.startHeartbeat(sessionId)
+      this.openStream(sessionId, token)
+      return { sessionId, sessionToken: token, retryAfter: heartbeat?.retryAfter, resumed: true }
+    } catch (error) {
+      if (error.status === 401 || error.status === 404 || error.status === 410) {
+        await this.forgetToken(sessionId)
+        return undefined
+      }
+      throw error
+    }
+  }
+
+  async rememberToken(sessionId, token) {
+    if (this.tokenStore === undefined) return
+    try {
+      await this.tokenStore.write(sessionId, token)
+    } catch (error) {
+      this.warn(`remote registry token persist failed for ${sessionId}: ${error.message}`)
+    }
+  }
+
+  async forgetToken(sessionId) {
+    if (this.tokenStore === undefined) return
+    try {
+      await this.tokenStore.delete(sessionId)
+    } catch (error) {
+      this.warn(`remote registry token delete failed for ${sessionId}: ${error.message}`)
+    }
+  }
+
   async register({ sessionId, preset }) {
     const existing = this.sessions.get(sessionId)
     if (existing !== undefined) {
@@ -82,23 +166,27 @@ export class RemoteRegistry {
       await this.heartbeat(sessionId)
       return existing
     }
+    const resumed = await this.resume(sessionId, preset)
+    if (resumed !== undefined) return resumed
     if (this.proof === undefined || this.proof === null) {
       this.warn('remote registry proof is not configured; skipping registration')
       return undefined
     }
+    const proof = await this.resolveProof()
     const card = this.card(sessionId, preset)
     const registered = await this.request('/v1/sessions', {
       method: 'POST',
       body: {
         sessionId,
         namespace: this.namespace,
-        proof: this.proof,
+        proof,
         card,
         leaseSeconds: this.heartbeatSeconds * 2,
       },
     })
     const state = { token: registered.sessionToken, card, timer: undefined }
     this.sessions.set(sessionId, state)
+    await this.rememberToken(sessionId, state.token)
     this.startHeartbeat(sessionId)
     this.openStream(sessionId, state.token)
     return registered
@@ -125,6 +213,7 @@ export class RemoteRegistry {
       if (error.status === 401 || error.status === 404 || error.status === 410) {
         this.stop(sessionId)
         this.sessions.delete(sessionId)
+        await this.forgetToken(sessionId)
       }
       return undefined
     }
@@ -163,8 +252,12 @@ export class RemoteRegistry {
         method: 'DELETE',
         token: state.token,
       })
+      await this.forgetToken(sessionId)
     } catch (error) {
       this.warn(`remote registry unregister failed for ${sessionId}: ${error.message}`)
+      if (error.status === 401 || error.status === 404 || error.status === 410) {
+        await this.forgetToken(sessionId)
+      }
     }
     this.sessions.delete(sessionId)
   }

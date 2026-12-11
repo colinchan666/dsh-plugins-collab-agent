@@ -249,6 +249,22 @@ export function apply(ctx, config = {}) {
   }
 
   const registryMode = config.registryMode === 'remote' ? 'remote' : 'local'
+  const credentials = registryMode === 'remote' ? ctx.get('credentials') : undefined
+  const remoteTokenKey = sessionId => `dsh-collab-sessions:remote:${sessionId}`
+  const remoteTokenStore = credentials === undefined
+    ? undefined
+    : {
+        read: async sessionId => {
+          const record = await credentials.readRecord(remoteTokenKey(sessionId))
+          return record?.kind === 'api-key' && typeof record.key === 'string' ? record.key : undefined
+        },
+        write: async (sessionId, token) => {
+          await credentials.modifyRecord(remoteTokenKey(sessionId), async () => ({ kind: 'api-key', key: token }))
+        },
+        delete: async sessionId => {
+          await credentials.deleteRecord(remoteTokenKey(sessionId))
+        },
+      }
   const remoteRegistry = registryMode === 'remote'
     ? new RemoteRegistry({
         url: typeof config.registryUrl === 'string' && config.registryUrl.length > 0
@@ -272,6 +288,7 @@ export function apply(ctx, config = {}) {
           ? Number(config.registryTaskMaxBytes)
           : 64 * 1024,
         warn,
+        tokenStore: remoteTokenStore,
         onTask: (sessionId, task) => deliverRemoteTask(sessionId, task),
       })
     : undefined
