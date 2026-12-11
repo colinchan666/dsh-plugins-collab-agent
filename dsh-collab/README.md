@@ -324,6 +324,8 @@ fresh `POST /v1/sessions`.
   starts a heartbeat, and unregisters on dispose;
 - archiving a session unregisters it immediately; unarchiving re-registers only
   when its Agent is still live — otherwise it registers on the next resume;
+- owned datasets are advertised as `dataset:<name>` skills, and publishing
+  refreshes the session card;
 - the sidebar gains a **Remote registry** tab listing registered sessions and
   recent inbound/outbound task status (20 per page, status and session filters);
   task metadata is cached in `remote-tasks.json` for 7 days (`remoteTaskTtlMs`)
@@ -350,6 +352,7 @@ fresh `POST /v1/sessions`.
 | `collab_registry_task` | Dispatch a structured task |
 | `collab_registry_task_report` | Report a remote task result |
 | `collab_registry_task_result` | Read a task result |
+| `collab_registry_schedule` | Select by dataset/skill/namespace and dispatch |
 | `collab_data_remote_manifest` | Read a published dataset manifest |
 | `collab_data_remote_pull` | Pull and sha256-verify a dataset version |
 
