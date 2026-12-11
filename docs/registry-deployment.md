@@ -325,6 +325,7 @@ GET /metrics               (Prometheus text)
 | `resultAck` | 插件确认次数 |
 | `resultLatencyCount` / `resultLatencySum` | 任务派发到结果回传的延迟 |
 | `resultLatencyBuckets` | 10/50/100/250/500/1000/2500/5000/10000ms 桶 |
+| `failureKinds` | 失败分类计数：`execution` / `timeout` / `cancelled` / `failed` |
 
 Prometheus：
 
@@ -343,10 +344,17 @@ collab_task_result_latency_ms_sum
 collab_task_result_latency_ms_count
 ```
 
-插件侧的轮询指标显示在 **Remote registry** 面板：
+失败分类也会输出：
+
+```text
+collab_task_failures_total{kind="timeout"}
+```
+
+插件侧的轮询指标和 SLA 显示在 **Remote registry** 面板：
 
 ```text
 attempts / hits / 404 / errors
+completed / failed / cancelled / success rate
 ```
 
 指标是进程内存计数，registry 重启后归零；多副本需要各自抓取后聚合。
