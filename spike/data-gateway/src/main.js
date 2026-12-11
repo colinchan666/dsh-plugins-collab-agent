@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { DataStore } from '../../../dsh-collab/lib/data-store.js'
 import { createDataGateway } from './server.js'
+import { createRegistryAuthorizer } from './registry-authorizer.js'
 
 const sharedRoot = process.env.COLLAB_SHARED_ROOT
 if (typeof sharedRoot !== 'string' || sharedRoot.length === 0) {
@@ -18,13 +19,16 @@ const allowed = new Set(
     .filter(value => value.length > 0),
 )
 const dataStore = new DataStore(path.join(sharedRoot, 'data'))
+const registryUrl = process.env.REGISTRY_URL
+const registryToken = process.env.REGISTRY_TOKEN
+const authorize = registryUrl !== undefined && registryUrl.length > 0
+  ? createRegistryAuthorizer({ registryUrl, registryToken })
+  : (allowed.size === 0 ? undefined : ({ namespace, datasetName }) => allowed.has(`${namespace}:${datasetName}`) || allowed.has(datasetName))
 const { server } = createDataGateway({
   dataStore,
   token: hasNamespaceTokens ? undefined : token,
   namespaceTokens: hasNamespaceTokens ? namespaceTokens : undefined,
-  ...(allowed.size === 0 ? {} : {
-    authorize: ({ namespace, datasetName }) => allowed.has(`${namespace}:${datasetName}`) || allowed.has(datasetName),
-  }),
+  authorize,
 })
 server.listen(port, () => {
   console.log(`collab data gateway listening on http://127.0.0.1:${port}`)
@@ -32,6 +36,7 @@ server.listen(port, () => {
     ? 'dataset ACL: all published datasets (token still required)'
     : `dataset ACL: ${[...allowed].join(', ')}`)
   if (hasNamespaceTokens) console.log(`namespace tokens: ${Object.keys(namespaceTokens).join(', ')}`)
+  console.log(authorize === undefined ? 'ACL: token only' : (registryUrl ? `ACL: registry ${registryUrl}` : 'ACL: environment datasets'))
 })
 
 let stopping = false
