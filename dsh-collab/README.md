@@ -329,7 +329,8 @@ fresh `POST /v1/sessions`.
 - the sidebar gains a **Remote registry** tab listing registered sessions and
   recent inbound/outbound task status (20 per page, status and session filters);
   task metadata is cached in `remote-tasks.json` for 7 days (`remoteTaskTtlMs`)
-  and survives a plugin restart;
+  and survives a plugin restart; set `remoteTaskPolling: false` to rely on
+  registry pushes and reconnect replay instead of polling;
 - registration also opens the reverse `/v1/stream` WebSocket: it reconnects with
   backoff, receives `task.assign`, and wakes the target session with the task
   instruction; the target reports completion with `collab_registry_task_report`,

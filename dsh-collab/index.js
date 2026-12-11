@@ -292,6 +292,7 @@ export function apply(ctx, config = {}) {
   const remoteTaskRetries = Number.isFinite(Number(config.remoteTaskRetries)) && Number(config.remoteTaskRetries) >= 0
     ? Math.min(10, Number(config.remoteTaskRetries))
     : 1
+  const remoteTaskPolling = config.remoteTaskPolling !== false
   const remoteTaskPollMs = Number.isFinite(Number(config.remoteTaskPollMs)) && Number(config.remoteTaskPollMs) >= 100
     ? Number(config.remoteTaskPollMs)
     : 30_000
@@ -351,7 +352,7 @@ export function apply(ctx, config = {}) {
   }
 
   function startRemoteTaskPoller(taskId) {
-    if (remoteRegistry === undefined || remoteTaskPollers.has(taskId)) return
+    if (!remoteTaskPolling || remoteRegistry === undefined || remoteTaskPollers.has(taskId)) return
     const timer = setInterval(() => { void pollRemoteTask(taskId) }, remoteTaskPollMs)
     timer.unref?.()
     remoteTaskPollers.set(taskId, timer)
