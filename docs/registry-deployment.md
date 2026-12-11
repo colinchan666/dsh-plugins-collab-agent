@@ -200,6 +200,8 @@ node src/main.js
 | `DATA_GATEWAY_TOKEN` | 单 token 模式的 Bearer token；回退 `REGISTRY_TOKEN` |
 | `DATA_GATEWAY_NAMESPACE_TOKENS` | `namespace=token` 逗号分隔；启用后按 namespace 绑定 token |
 | `DATA_GATEWAY_DATASETS` | 逗号分隔白名单；支持 `dataset` 或 `namespace:dataset`；为空表示允许所有已发布数据集 |
+| `REGISTRY_URL` | 启用后向 registry 查询数据集 ACL，替代环境变量白名单 |
+| `REGISTRY_TOKEN` | 调用 registry 管理/授权接口的 `x-registry-token` |
 
 插件侧：
 
@@ -214,5 +216,39 @@ node src/main.js
 - 不在白名单 → 403；
 - 路径逃逸 → 400/404。
 
+启用 `REGISTRY_URL` 后：
+
+```text
+gateway → POST /v1/datasets/<name>/authorize
+```
+
+- 30s 缓存；
+- registry 不可用 → fail closed；
+- 不再使用 `DATA_GATEWAY_DATASETS`。
+
 systemd 单元与 registry 类似，`WorkingDirectory` 指向 `spike/data-gateway`，
-`EnvironmentFile` 放 token 和白名单。
+`EnvironmentFile` 放 token 和 registry 地址。
+
+## 11. 审计与负载测试
+
+### 审计
+
+`datasets` / `dataset_acl` 的变更和 authorize 决策写入 `audit_events`：
+
+```text
+GET /v1/admin/audit?kind=dataset.publish&datasetName=quant-sales&limit=50&offset=0
+```
+
+- 需要 `x-registry-token`；
+- `AUDIT_TTL_MS` 控制保留时间，默认 30 天；
+- sweeper 每 10 秒清理过期事件。
+
+### 负载测试
+
+```bash
+cd spike/registry
+REGISTRY_URL=http://127.0.0.1:8787 LOAD_SESSIONS=20 LOAD_TASKS=200 npm run load
+```
+
+输出注册会话数、投递数、p50/p95/max 延迟。多副本时可分别对两个 replica
+运行，或用反向代理轮询。
