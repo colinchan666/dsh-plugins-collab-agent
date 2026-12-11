@@ -12,8 +12,18 @@ export class MemoryAuditStore {
     return entry
   }
 
-  async list(limit = 50) {
-    return this.events.slice(-limit).reverse()
+  async list({ limit = 50, offset = 0, kind, datasetName } = {}) {
+    const filtered = this.events
+      .filter(event => kind === undefined || event.kind === kind)
+      .filter(event => datasetName === undefined || event.datasetName === datasetName)
+      .slice()
+      .reverse()
+    return filtered.slice(offset, offset + limit)
+  }
+
+  async sweep(ttlMs, now = this.now()) {
+    const cutoff = now - ttlMs
+    this.events = this.events.filter(event => event.createdAt >= cutoff)
   }
 }
 
@@ -25,9 +35,8 @@ export class SqliteAuditStore {
       INSERT INTO audit_events (kind, session_id, dataset_name, detail, created_at)
       VALUES (?, ?, ?, ?, ?)
     `)
-    this.listStatement = db.prepare(`
-      SELECT * FROM audit_events ORDER BY id DESC LIMIT ?
-    `)
+    this.listStatement = db.prepare('SELECT * FROM audit_events ORDER BY id DESC')
+    this.sweepStatement = db.prepare('DELETE FROM audit_events WHERE created_at < ?')
   }
 
   async append(event) {
@@ -37,8 +46,8 @@ export class SqliteAuditStore {
     )
   }
 
-  async list(limit = 50) {
-    return this.listStatement.all(limit).map(row => ({
+  async list({ limit = 50, offset = 0, kind, datasetName } = {}) {
+    return this.listStatement.all().map(row => ({
       id: row.id,
       kind: row.kind,
       sessionId: row.session_id ?? undefined,
@@ -46,6 +55,13 @@ export class SqliteAuditStore {
       detail: row.detail === null ? undefined : JSON.parse(row.detail),
       createdAt: Number(row.created_at),
     }))
+      .filter(event => kind === undefined || event.kind === kind)
+      .filter(event => datasetName === undefined || event.datasetName === datasetName)
+      .slice(offset, offset + limit)
+  }
+
+  async sweep(ttlMs, now = this.now()) {
+    this.sweepStatement.run(now - ttlMs)
   }
 }
 
@@ -63,8 +79,8 @@ export class PostgresAuditStore {
         event.detail === undefined ? null : JSON.stringify(event.detail), this.now()])
   }
 
-  async list(limit = 50) {
-    const result = await this.pool.query('SELECT * FROM audit_events ORDER BY id DESC LIMIT $1', [limit])
+  async list({ limit = 50, offset = 0, kind, datasetName } = {}) {
+    const result = await this.pool.query('SELECT * FROM audit_events ORDER BY id DESC')
     return result.rows.map(row => ({
       id: Number(row.id),
       kind: row.kind,
@@ -73,6 +89,13 @@ export class PostgresAuditStore {
       detail: row.detail === null ? undefined : row.detail,
       createdAt: Number(row.created_at),
     }))
+      .filter(event => kind === undefined || event.kind === kind)
+      .filter(event => datasetName === undefined || event.datasetName === datasetName)
+      .slice(offset, offset + limit)
+  }
+
+  async sweep(ttlMs, now = this.now()) {
+    await this.pool.query('DELETE FROM audit_events WHERE created_at < $1', [now - ttlMs])
   }
 }
 

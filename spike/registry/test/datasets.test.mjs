@@ -101,4 +101,10 @@ test('the registry catalogs datasets by the publishing session namespace', async
   assert.ok(admin.datasets.some(dataset => dataset.datasetName === 'quant-sales'))
   assert.ok(admin.audit.some(event => event.kind === 'dataset.publish' && event.datasetName === 'quant-sales'))
   assert.ok(admin.audit.some(event => event.kind === 'dataset.authorize'))
+
+  const auditPage = await fetch(`${base}/v1/admin/audit?kind=dataset.publish&limit=1`)
+  assert.equal(auditPage.status, 200)
+  const events = (await auditPage.json()).events
+  assert.equal(events.length, 1)
+  assert.equal(events[0].kind, 'dataset.publish')
 })

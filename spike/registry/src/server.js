@@ -32,6 +32,7 @@ export function createRegistryServer({
   taskTtlMs = 24 * 60 * 60 * 1000,
   datasetStore: injectedDatasetStore,
   auditStore: injectedAuditStore,
+  auditTtlMs = 30 * 24 * 60 * 60 * 1000,
 } = {}) {
   const db = dbFile === undefined || injectedStore !== undefined ? undefined : openDatabase(dbFile)
   const store = injectedStore ?? new RegistryStore({ now, leaseSeconds, staleMultiplier, db })
@@ -73,7 +74,22 @@ export function createRegistryServer({
           sessions: await store.list(),
           tasks: await taskStore.list(50),
           datasets: await datasetStore.listAll(),
-          audit: await auditStore.list(50),
+          audit: await auditStore.list({ limit: 50 }),
+        })
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/admin/audit') {
+        requireRegistryToken(request, registryToken)
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') ?? 50) || 50))
+        const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0)
+        return send(response, 200, {
+          events: await auditStore.list({
+            limit,
+            offset,
+            kind: url.searchParams.get('kind') ?? undefined,
+            datasetName: url.searchParams.get('datasetName') ?? undefined,
+          }),
+          limit,
+          offset,
         })
       }
       if (request.method === 'GET' && url.pathname === '/v1/datasets') {
@@ -315,7 +331,7 @@ export function createRegistryServer({
   }
   const queue = injectedQueue ?? new MemoryQueue()
   const hub = attachStream(server, { store, results: taskStore, queue, presence })
-  const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs) }, 10_000)
+  const sweeper = setInterval(() => { void store.sweep(); void taskStore.sweep(taskTtlMs); void auditStore.sweep(auditTtlMs) }, 10_000)
   sweeper.unref?.()
   server.on('close', () => {
     clearInterval(sweeper)
