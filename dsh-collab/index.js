@@ -294,7 +294,7 @@ export function apply(ctx, config = {}) {
     ? path.resolve(config.remoteDataRoot)
     : path.join(path.dirname(registryPath), 'remote-data')
   const credentials = registryMode === 'remote' ? ctx.get('credentials') : undefined
-  const remoteTokenKey = sessionId => `dsh-collab-sessions:remote:${sessionId}`
+  const remoteTokenKey = sessionId => `dsh-collab-sessions/remote-${sessionId}`
   const remoteTokenStore = credentials === undefined
     ? undefined
     : {
