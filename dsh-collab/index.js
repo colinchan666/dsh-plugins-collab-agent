@@ -40,6 +40,7 @@ import { RemoteRegistry } from './lib/remote-registry.js'
 import { collectHealth } from './lib/health.js'
 import { inspectSandboxRoots } from './lib/sandbox-health.js'
 import { RemoteData } from './lib/remote-data.js'
+import { ScopedAgentToolRegistry } from './lib/agent-tools.js'
 import { ConflictStore, checkPromptConflict } from './lib/conflicts.js'
 import { DataStore } from './lib/data-store.js'
 import { createAccessPolicy } from './lib/access-policy.js'
@@ -247,6 +248,34 @@ export function apply(ctx, config = {}) {
 
   const warn = (message) => {
     try { ctx.logger.warn(`[collab] ${message}`) } catch { console.warn(`[collab] ${message}`) }
+  }
+
+  const agentTools = typeof ctx.tools.include === 'function' ? new ScopedAgentToolRegistry() : undefined
+  const toolWhen = new Map()
+  const registerTool = (definition) => {
+    const { when, ...tool } = definition
+    const predicate = typeof when === 'function' ? when : () => true
+    toolWhen.set(tool.name, predicate)
+    if (agentTools !== undefined) {
+      agentTools.register(tool)
+      return
+    }
+    ctx.tools.register(tool, { when: predicate })
+  }
+  if (agentTools !== undefined) {
+    ctx.effect(() => ctx.tools.include(agentTools), 'collab:agent-tools')
+  }
+  const refreshAgentTools = (agent) => {
+    if (agentTools === undefined) return
+    const names = []
+    for (const [name, predicate] of toolWhen) {
+      try { if (predicate({ agent }) === true) names.push(name) } catch { /* not ready yet */ }
+    }
+    try { agentTools.set(agent, names) } catch (error) { warn(`could not scope tools for ${agent.id}: ${describeError(error)}`) }
+  }
+  const refreshAllAgentTools = () => {
+    if (agentTools === undefined) return
+    for (const agent of ctx.agents.list()) refreshAgentTools(agent)
   }
 
   const registryMode = config.registryMode === 'remote' ? 'remote' : 'local'
@@ -1667,7 +1696,7 @@ export function apply(ctx, config = {}) {
   })
   }
 
-  ctx.tools.register({
+  registerTool({
     name: 'collab_conflict_check',
     description: 'Check whether a prompt conflicts with the current session role or preset.',
     parameters: { type: 'object', properties: { prompt: { type: 'string' }, role: { type: 'string', enum: ['worker', 'auditor', 'supervisor'] }, preset: { type: 'string' } }, required: ['prompt'], additionalProperties: false },
@@ -1678,7 +1707,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify(checkPromptConflict({ role, preset: args?.preset ?? self?.preset ?? 'collab', prompt: String(args?.prompt ?? '') }))
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_conflict_raise',
     description: 'Raise a semantic role/prompt conflict for human approval.',
     parameters: { type: 'object', properties: { message: { type: 'string' }, requestedAction: { type: 'string' }, taskId: { type: 'string' }, subtaskId: { type: 'string' } }, required: ['message'], additionalProperties: false },
@@ -1692,7 +1721,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ conflict })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_conflict_list',
     description: 'List pending role/prompt conflicts.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -1700,7 +1729,7 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ conflicts: conflicts.listForSupervisor(exec.agent.id) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_conflict_resolve',
     description: 'Approve or reject a pending role/prompt conflict.',
     parameters: { type: 'object', properties: { conflictId: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['conflictId', 'decision'], additionalProperties: false },
@@ -1745,14 +1774,14 @@ export function apply(ctx, config = {}) {
     ? config.auditorSessionIds
     : (typeof config?.auditorSessionId === 'string' ? [config.auditorSessionId] : [])
 
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_list',
     description: 'List shared datasets visible to this session.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: TEXT_OUTPUT,
     execute: (args, exec) => JSON.stringify({ datasets: visibleDatasets(exec.agent.id) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_path',
     description: 'Resolve a readable shared dataset version path.',
     parameters: {
@@ -1820,7 +1849,7 @@ export function apply(ctx, config = {}) {
       })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_deprecate',
     description: 'Mark a shared dataset deprecated.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -1831,7 +1860,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: dataStore.setStatus(String(args.datasetName), 'deprecated') })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_rename',
     description: 'Rename a supervisor-owned shared dataset, keeping its version history.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, newName: { type: 'string' } }, required: ['datasetName', 'newName'], additionalProperties: false },
@@ -1847,7 +1876,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_delete',
     description: 'Soft-delete a supervisor-owned shared dataset; it moves to .deleted and can be restored.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -1862,7 +1891,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_restore',
     description: 'Restore a soft-deleted shared dataset from .deleted.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -1877,7 +1906,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_compare',
     description: 'Compare the dataset-catalog.json of two versions and return added, removed, and changed paths.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' }, toVersion: { type: 'string' } }, required: ['datasetName', 'fromVersion', 'toVersion'], additionalProperties: false },
@@ -1897,7 +1926,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ datasetName, ...dataStore.compare(datasetName, String(args?.fromVersion), String(args?.toVersion)) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_rollback',
     description: 'Open a new round from an existing version and submit it through the normal audit flow.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string' } }, required: ['datasetName', 'fromVersion'], additionalProperties: false },
@@ -1910,7 +1939,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ datasetName, ...result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_manifest',
     description: 'Return a dataset version with its files and sha256 hashes for downstream consumption.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -1933,7 +1962,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify(manifest)
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_share',
     description: 'Grant read-only access to the current version of a dataset to another supervisor workforce.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, supervisorId: { type: 'string' } }, required: ['datasetName', 'supervisorId'], additionalProperties: false },
@@ -1945,7 +1974,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: dataStore.share(datasetName, String(args?.supervisorId ?? '')) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_unshare',
     description: 'Revoke read-only access to a dataset from another supervisor workforce.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, supervisorId: { type: 'string' } }, required: ['datasetName', 'supervisorId'], additionalProperties: false },
@@ -1957,7 +1986,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: dataStore.unshare(datasetName, String(args?.supervisorId ?? '')) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_set_quality',
     description: 'Set optional quality gates for a dataset: JSON Schema, required fields, minimum rows, and freshness.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, quality: { type: 'object' } }, required: ['datasetName'], additionalProperties: false },
@@ -1969,7 +1998,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: dataStore.setQuality(datasetName, args?.quality === undefined ? null : args.quality) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_validate',
     description: 'Validate a dataset version against its configured quality gates without submitting.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -1988,7 +2017,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ datasetName, ...dataStore.validateVersion(datasetName, typeof args?.version === 'string' ? args.version : undefined) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_create',
     description: 'Create a supervisor-owned shared dataset.',
     parameters: { type: 'object', properties: { name: { type: 'string' }, displayName: { type: 'string' }, description: { type: 'string' }, freshDate: { type: 'string' } }, required: ['name'], additionalProperties: false },
@@ -1996,7 +2025,7 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ dataset: dataStore.createForSupervisor(exec.agent.id, args) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_set_prefix',
     description: 'Set the dataset name prefix used to namespace this supervisor datasets. The prefix is at most 8 characters and must be unique across supervisors.',
     parameters: { type: 'object', properties: { prefix: { type: 'string' } }, required: ['prefix'], additionalProperties: false },
@@ -2004,7 +2033,7 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ config: dataStore.setPrefix(exec.agent.id, String(args?.prefix ?? '')) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_set_writer',
     description: 'Set the single shared-data writer for this supervisor.',
     parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
@@ -2017,7 +2046,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ config: dataStore.setWriter(exec.agent.id, target) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_set_auditor',
     description: 'Add a shared-data auditor for this supervisor. Multiple auditors are supported.',
     parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
@@ -2030,7 +2059,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ config: dataStore.setAuditor(exec.agent.id, target) })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_remove_auditor',
     description: 'Remove one shared-data auditor from this supervisor.',
     parameters: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
@@ -2038,7 +2067,7 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ config: dataStore.removeAuditor(exec.agent.id, String(args?.sessionId ?? '')) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_set_audit_policy',
     description: 'Set how multiple auditors decide a round: all, any, or majority.',
     parameters: { type: 'object', properties: { policy: { type: 'string', enum: ['all', 'any', 'majority'] } }, required: ['policy'], additionalProperties: false },
@@ -2046,7 +2075,7 @@ export function apply(ctx, config = {}) {
     when: ({ agent }) => isSupervisorSession(agent.id),
     execute: (args, exec) => JSON.stringify({ config: dataStore.setAuditPolicy(exec.agent.id, String(args?.policy)) }),
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_begin_write',
     description: 'Start or resume the next audit round of a shared dataset. Rounds are named vN.M; a rejected round is closed and the next round is vN.(M+1). fromVersion names the base content to copy; an unknown value starts an empty round.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, fromVersion: { type: 'string', description: 'Base version to copy. Defaults to currentVersion; an unknown value starts an empty version.' } }, required: ['datasetName'], additionalProperties: false },
@@ -2060,7 +2089,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ datasetName, version: path.basename(draftPath), path: draftPath })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_submit',
     description: 'Submit the current draft round for publication or audit.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -2076,7 +2105,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_audit',
     description: 'Approve, reject, or request changes on a pending audit round. Approval publishes the round as its major version (vN) and archives that major rounds; request_changes reopens the same round for the writer.',
     parameters: {
@@ -2124,7 +2153,7 @@ export function apply(ctx, config = {}) {
       return JSON.stringify({ dataset: result })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_history',
     description: 'List the audit rounds of a shared dataset, newest first, including archived rounds.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, major: { type: 'string' } }, required: ['datasetName'], additionalProperties: false },
@@ -2165,7 +2194,7 @@ export function apply(ctx, config = {}) {
       })
     },
   })
-  ctx.tools.register({
+  registerTool({
     name: 'collab_data_verify',
     description: 'Re-verify the recorded audit evidence hashes of a dataset round, including archived rounds.',
     parameters: { type: 'object', properties: { datasetName: { type: 'string' }, version: { type: 'string' } }, required: ['datasetName', 'version'], additionalProperties: false },
@@ -2479,6 +2508,7 @@ export function apply(ctx, config = {}) {
     if (op === 'unlink') {
       relationships.remove(sessionId, worker)
       auth.revoke(sessionId, worker)
+      refreshAllAgentTools()
       return { removed: true, worker, communicationRevoked: true }
     }
     const existing = relationships.get(sessionId, worker)
@@ -2521,11 +2551,12 @@ export function apply(ctx, config = {}) {
   Object.assign(collabAdmin, createPanelApi(panel))
 
   for (const definition of tools) {
-    const { when, ...tool } = definition
-    ctx.tools.register(tool, {
-      when: when ?? (({ agent }) => collabSessions.has(agent.id)),
+    registerTool({
+      ...definition,
+      when: definition.when ?? (({ agent }) => collabSessions.has(agent.id)),
     })
   }
+  refreshAllAgentTools()
 
   ctx.tools.guard((exec) => {
     if (exec?.agent === undefined || !isSessionId(exec.agent.id)) return undefined
@@ -2718,7 +2749,7 @@ export function apply(ctx, config = {}) {
 
   if (remoteRegistry !== undefined) {
     const registryWhen = ({ agent }) => collabSessions.has(agent.id)
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_publish',
       description: 'Register this session with the remote collaboration registry and start its heartbeat.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -2738,7 +2769,7 @@ export function apply(ctx, config = {}) {
         })
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_list',
       description: 'Discover sessions registered in the remote collaboration registry.',
       parameters: {
@@ -2750,7 +2781,7 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async args => JSON.stringify(await remoteRegistry.list({ skill: args?.skill, label: args?.label })),
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_heartbeat',
       description: 'Renew the remote registry lease for this session.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -2758,7 +2789,7 @@ export function apply(ctx, config = {}) {
       when: registryWhen,
       execute: async (_args, exec) => JSON.stringify((await remoteRegistry.heartbeat(exec.agent.id)) ?? {}),
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_unregister',
       description: 'Remove this session from the remote collaboration registry.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -2769,7 +2800,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify({ ok: true })
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_task',
       description: 'Dispatch a structured task to a registered session over the registry stream.',
       parameters: {
@@ -2794,7 +2825,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify(result)
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_task_report',
       description: 'Report the result of a remote task back to the registry.',
       parameters: {
@@ -2822,7 +2853,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify(result)
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_schedule',
       description: 'Select a registered session by dataset, skill, or namespace, then dispatch a task to it.',
       parameters: {
@@ -2872,7 +2903,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify({ ...result, sessionId: target.sessionId })
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_task_cancel',
       description: 'Ask the registry to cancel a dispatched remote task.',
       parameters: {
@@ -2889,7 +2920,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify(result)
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_task_retry',
       description: 'Retry a failed or cancelled remote task as a new registry task.',
       parameters: {
@@ -2906,7 +2937,7 @@ export function apply(ctx, config = {}) {
         return JSON.stringify(result)
       },
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_registry_task_result',
       description: 'Read the result of a task dispatched through the registry.',
       parameters: {
@@ -2923,7 +2954,7 @@ export function apply(ctx, config = {}) {
 
   if (remoteData !== undefined) {
     const dataWhen = ({ agent }) => collabSessions.has(agent.id)
-    ctx.tools.register({
+    registerTool({
       name: 'collab_data_remote_manifest',
       description: 'Read a published dataset manifest from the remote data gateway.',
       parameters: {
@@ -2936,7 +2967,7 @@ export function apply(ctx, config = {}) {
       when: dataWhen,
       execute: async args => JSON.stringify(await remoteData.manifest(String(args.datasetName), args?.version)),
     })
-    ctx.tools.register({
+    registerTool({
       name: 'collab_data_remote_pull',
       description: 'Pull a published dataset version from the remote data gateway and verify its sha256.',
       parameters: {
@@ -3174,6 +3205,7 @@ export function apply(ctx, config = {}) {
 
   ctx.on('agent/created', async ({ agent }) => {
     await setupAgent(agent)
+    refreshAgentTools(agent)
     reconcileCollabRegistry(agent.id)
     void hydrateDirectory()
   })
@@ -3189,7 +3221,10 @@ export function apply(ctx, config = {}) {
     sessionDirectory.updatePreset(sessionId, selected)
     if (COLLAB_PRESETS.has(selected)) {
       const agent = ctx.agents.get(sessionId)
-      if (agent !== undefined) await setupAgent(agent, { force: true, preset: selected })
+      if (agent !== undefined) {
+        await setupAgent(agent, { force: true, preset: selected })
+        refreshAgentTools(agent)
+      }
       return
     }
     cleanupArchivedSession(sessionId, 'session.preset.changed')
@@ -3197,6 +3232,7 @@ export function apply(ctx, config = {}) {
     collabSessions.delete(sessionId)
     sessionPresets.delete(sessionId)
     disposePrompt(sessionId)
+    refreshAllAgentTools()
   })
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'tool/call') return
