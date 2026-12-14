@@ -40,8 +40,35 @@ function run(command, args, options = {}) {
 
 try {
   await run(dsh, ['--profile', 'fixture', '--from-default-profile', 'web', '--dump-config'])
-  await run(dsh, ['plugin', '--profile', 'fixture', 'add', `link:${path.join(root, 'dsh-collab-api', 'packages', 'dsh-collab-auth-api')}`])
-  await run(dsh, ['plugin', '--profile', 'fixture', 'add', `link:${packageDir}`])
+  await run(dsh, ['plugin', '--profile', 'fixture', 'add', path.join(root, 'dsh-collab-api', 'packages', 'dsh-collab-auth-api')])
+  await run(dsh, ['plugin', '--profile', 'fixture', 'add', packageDir])
+  // Re-assert the linked auth API after adding the collab package; pnpm may
+  // otherwise resolve its dependency from the registry or drop the link.
+  await run(dsh, ['plugin', '--profile', 'fixture', 'add', path.join(root, 'dsh-collab-api', 'packages', 'dsh-collab-auth-api')])
+  // pnpm links local packages by symlink. Node resolves a linked package from
+  // its real path, so its own dependency on @xmodelin/dsh-collab-auth-api would
+  // miss the profile node_modules. Materialize the two links as real directories
+  // inside the fixture profile before booting.
+  const fixtureModules = path.join(tempHome, 'profiles', 'fixture', 'node_modules', '@xmodelin')
+  for (const name of ['dsh-collab-auth-api', 'dsh-collab-sessions']) {
+    const target = path.join(fixtureModules, name)
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) {
+        const source = fs.realpathSync(target)
+        fs.rmSync(target, { recursive: true, force: true })
+        fs.cpSync(source, target, { recursive: true, dereference: true })
+      }
+    } catch { /* package absent; the add above reports the real error */ }
+  }
+  // The collab bundle already inserts collab-auth-api; listing the auth API as
+  // a second bundle duplicates that row and prevents the client from mounting.
+  const fixturePackage = path.join(tempHome, 'profiles', 'fixture', 'package.json')
+  const fixtureDoc = JSON.parse(fs.readFileSync(fixturePackage, 'utf8'))
+  const bundles = fixtureDoc?.dsh?.profile?.bundles
+  if (Array.isArray(bundles)) {
+    fixtureDoc.dsh.profile.bundles = bundles.filter(name => name !== '@xmodelin/dsh-collab-auth-api')
+    fs.writeFileSync(fixturePackage, `${JSON.stringify(fixtureDoc, null, 2)}\n`)
+  }
 
   server = spawn(dsh, ['--profile', 'fixture', '--port', '0', '--no-open'], {
     cwd: workspace,
@@ -82,6 +109,7 @@ try {
     test.once('error', reject)
     test.once('exit', resolve)
   })
+  if (code !== 0) console.error('FIXTURE SERVER OUTPUT:\n' + output)
   process.exitCode = code ?? 1
 } catch (error) {
   console.error(error)
