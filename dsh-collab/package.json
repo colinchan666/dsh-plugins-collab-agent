@@ -56,7 +56,7 @@
     "url": "https://github.com/colinchan666/dsh-plugins-collab-agent/issues"
   },
   "engines": {
-    "dsh": "^0.2.2-rc.5"
+    "dsh": "^0.3.0-rc.1"
   },
   "dependencies": {
     "@xmodelin/dsh-collab-auth-api": "0.0.15"
