@@ -1356,7 +1356,8 @@ window.__ModuleLoader__.load({
       if (typeof sessionId !== 'string' || sessionId.length === 0) return null
       const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
       const summary = sessions?.byId?.[sessionId]
-      const preset = summary?.projectionValues?.agentPreset
+      const preset = sessionMeta(sessionId, sessions).preset
+        ?? summary?.projectionValues?.agentPreset
         ?? props.session?.agentPreset
         ?? props.session?.header?.agentPreset
         ?? props.agent?.preset
