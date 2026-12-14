@@ -839,6 +839,18 @@ window.__ModuleLoader__.load({
       return sessionMeta(id, state).preset
     }
 
+    /** A small network/database glyph for the remote registry. */
+    function CollabRegistryIcon({ size = 12 }) {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': true,
+        style: { display: 'inline-block', flex: 'none', verticalAlign: 'middle' },
+      },
+      h('rect', { x: 3, y: 4, width: 7, height: 6, rx: 1.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 }),
+      h('rect', { x: 14, y: 14, width: 7, height: 6, rx: 1.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 }),
+      h('path', { d: 'M10 7h4a3 3 0 0 1 3 3v4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' }),
+      h('circle', { cx: 10, cy: 17, r: 1.6, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 }))
+    }
+
     /** Shield with two linked nodes: authorization management. */
     function CollabAuthIcon({ size }) {
       return h('svg', {
@@ -1342,13 +1354,20 @@ window.__ModuleLoader__.load({
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessionId = props.sessionId ?? props.session?.id ?? props.agent?.id
       if (typeof sessionId !== 'string' || sessionId.length === 0) return null
+      const sessions = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
+      const summary = sessions?.byId?.[sessionId]
+      const preset = summary?.projectionValues?.agentPreset
+        ?? props.session?.agentPreset
+        ?? props.session?.header?.agentPreset
+        ?? props.agent?.preset
+      if (preset !== 'collab' && preset !== 'supervisor') return null
       return h('button', {
         type: 'button',
         title: t('registry.tab'),
         'aria-label': t('registry.tab'),
-        style: { display: 'inline-flex', alignItems: 'center', padding: '2px 7px', border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 6, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 11, lineHeight: '16px', cursor: 'pointer' },
+        style: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 7px', border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 6, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 11, lineHeight: '16px', cursor: 'pointer' },
         onClick: event => { event.stopPropagation(); props.open(sessionId) },
-      }, t('registry.tab'))
+      }, h(CollabRegistryIcon, { size: 11 }), t('registry.tab'))
     }
 
     const BASE_MAX = 16 * 1024
@@ -1828,7 +1847,8 @@ window.__ModuleLoader__.load({
 
     function CollabRegistryTabTitle(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
-      return h('span', { className: 'dsh-collab-board-tab-title' }, t('registry.tab'))
+      return h('span', { className: 'dsh-collab-board-tab-title', style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
+        h(CollabRegistryIcon, { size: 12 }), t('registry.tab'))
     }
 
     function CollabRegistryPanel(props) {
@@ -3165,7 +3185,6 @@ window.__ModuleLoader__.load({
               kind: REGISTRY_TAB_KIND,
               priority: 'builtin',
               title: () => t('registry.tab'),
-              guide: [{ id: 'registry', title: () => t('registry.tab'), description: () => t('registry.title'), order: 23 }],
             }),
           ]
         }
