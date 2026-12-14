@@ -154,3 +154,20 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     assert.equal(policy('session-other').sharedAccessDenied([dataSpec], false)?.path, dataSpec)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a managed worker may write to the null device', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-null-'))
+  try {
+    const policy = createAccessPolicy({
+      sharedRoot: path.join(root, 'shared'), sessionId: 'session-w', selfWorkdir: root, layoutWorkdir: root,
+      tasks: { task: () => undefined, listForWorker: () => [] },
+      requests: { listForRequester: () => [] },
+      isSupervisorSession: () => false, isManagedWorker: () => true,
+    })
+    assert.equal(policy.managedWriteAllowed('/dev/null'), true)
+    assert.equal(policy.managedWriteAllowed('/dev/stdout'), true)
+    assert.equal(policy.managedWriteAllowed(path.join(path.dirname(root), 'outside.txt')), false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
