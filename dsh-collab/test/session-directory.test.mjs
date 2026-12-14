@@ -74,6 +74,28 @@ test('the session directory hydrates presets from session queries', async () => 
   assert.equal(directory.get('session-a').preset, 'supervisor')
 })
 
+test('the session directory hydrates presets through observeSession on 0.3', async () => {
+  const registry = new Map([
+    ['session-a', { sessionId: 'session-a', workdir: '/tmp/a' }],
+  ])
+  const directory = createSessionDirectory({
+    registry: { get: id => registry.get(id), list: () => [...registry.values()] },
+    sessions: { get: () => undefined },
+    sessionTitle: { get: () => undefined },
+    sessionQuery: {
+      readTitle: async () => undefined,
+      observeSession: async () => ({
+        projections: { values: { agentPreset: 'collab' } },
+        [Symbol.dispose]() {},
+      }),
+    },
+    agents: { get: () => undefined },
+  })
+  await directory.hydrate()
+  assert.equal(directory.get('session-a').preset, 'collab')
+  assert.equal(directory.get('session-a').metadataReady, true)
+})
+
 test('the directory prunes non-collaboration entries in one batch', async () => {
   const entries = new Map([
     ['session-a', { sessionId: 'session-a' }],

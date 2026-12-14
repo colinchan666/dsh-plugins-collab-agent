@@ -124,6 +124,27 @@ export function createSessionDirectory({
                 }
               } catch { /* best effort */ }
             }
+            // DSH 0.3's replacement for inspectSession: cold sessions expose
+            // projections through an observation lease.
+            if (previous.presetLoaded !== true && typeof sessionQuery?.observeSession === 'function') {
+              let observation
+              try {
+                observation = await bounded(sessionQuery.observeSession(entry.sessionId), 10000)
+                const values = observation?.projections?.values
+                const preset = values?.agentPreset
+                if (typeof preset === 'string') {
+                  previous.preset = preset
+                  previous.presetLoaded = true
+                }
+                const blank = values?.sessionListMetadata?.blank
+                if (typeof blank === 'boolean') {
+                  previous.blank = blank
+                  previous.blankChecked = true
+                }
+              } catch { /* best effort */ } finally {
+                try { observation?.[Symbol.dispose]?.() } catch { /* best effort */ }
+              }
+            }
             metadata.set(entry.sessionId, previous)
           }))
         }
