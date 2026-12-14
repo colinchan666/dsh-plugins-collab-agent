@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     let IconChecklistOutlineRegular
     let IconUserOutlineRegular
     try {
-      const primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+      const primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
       MenuItemButton = primitives.MenuItemButton
       Button = primitives.Button
       IconCopyOutlineRegular = primitives.IconCopyOutlineRegular
