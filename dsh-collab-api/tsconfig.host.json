@@ -6,17 +6,11 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "experimentalDecorators": false,
+    "experimentalDecorators": true,
     "useDefineForClassFields": true,
     "types": []
   },
-  "files": [],
-  "references": [
-    {
-      "path": "packages/typert/protocol/tsconfig.host.json"
-    },
-    {
-      "path": "packages/dsh-collab-auth-api/tsconfig.host.json"
-    }
+  "include": [
+    "packages/*/src/**/*.ts"
   ]
 }

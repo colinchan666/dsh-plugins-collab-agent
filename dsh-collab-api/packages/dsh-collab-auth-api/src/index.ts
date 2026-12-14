@@ -80,7 +80,6 @@ export class CollabAuthService extends TypertRemoteService {
    * @param b - second Session id.
    * @returns the resulting authorization snapshot.
    */
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'authorize', resources: { session: (a: string, b: string) => [a, b] } })
   authorize(a: string, b: string): AuthSnapshot {
     this.assertOwner()
@@ -93,7 +92,6 @@ export class CollabAuthService extends TypertRemoteService {
    * @param b - second Session id.
    * @returns the resulting authorization snapshot.
    */
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'revoke', resources: { session: (a: string, b: string) => [a, b] } })
   revoke(a: string, b: string): AuthSnapshot {
     this.assertOwner()
@@ -105,14 +103,12 @@ export class CollabAuthService extends TypertRemoteService {
    * @param sessionId - collaboration Session id.
    * @returns JSON board snapshot.
    */
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'board', resources: { session: (sessionId: string) => sessionId } })
   board(sessionId: string): string {
     this.assertOwner()
     return JSON.stringify(this.admin().board(sessionIdOf(sessionId, 'sessionId')))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'link', resources: { session: (sessionId: string) => sessionId } })
   link(sessionId: string, worker: string, payloadJson: string): string {
     this.assertOwner()
@@ -127,35 +123,30 @@ export class CollabAuthService extends TypertRemoteService {
     return JSON.stringify(this.admin().link(id, peer, payload))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'unlink', resources: { session: (sessionId: string) => sessionId } })
   unlink(sessionId: string, worker: string): string {
     this.assertOwner()
     return JSON.stringify(this.admin().unlink(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'pin', resources: { session: (sessionId: string) => sessionId } })
   pin(sessionId: string, worker: string): string {
     this.assertOwner()
     return JSON.stringify(this.admin().pin(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'live', resources: { session: (sessionId: string) => sessionId } })
   live(sessionId: string, worker: string): string {
     this.assertOwner()
     return JSON.stringify(this.admin().live(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'baseGet', resources: { session: (sessionId: string) => sessionId } })
   baseGet(sessionId: string): string {
     this.assertOwner()
     return JSON.stringify(this.admin().baseGet(sessionIdOf(sessionId, 'sessionId')))
   }
 
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'baseSet', resources: { session: (sessionId: string) => sessionId } })
   baseSet(sessionId: string, value: string): string {
     this.assertOwner()
@@ -169,7 +160,6 @@ export class CollabAuthService extends TypertRemoteService {
    * @param argsJson - JSON operation payload.
    * @returns JSON operation result.
    */
-  // @ts-expect-error Typert reads the options object at build time.
   @Remote({ name: 'panel', resources: { session: (sessionId: string) => sessionId } })
   panel(sessionId: string, operation: string, argsJson: string): string {
     this.assertOwner()
