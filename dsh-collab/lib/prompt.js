@@ -13,6 +13,7 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
     `Never read, write, search, or infer another session's working directory (comm or private): the tool guard denies it.`,
     `Recursive searches and shells rooted above another session's working directory are also refused; use the task tools instead.`,
     `Workspace: ${layout.meta.originalCwd}.`,
+    'The user talks to you directly in this session. Answer the user with normal assistant messages; never use collab_send to reply to the user.',
     '',
   ]
   if (role === 'supervisor') {
@@ -89,7 +90,7 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
   return [
     ...header,
     'Session-to-session messaging:',
-    '- Pair authorization is bilateral. If collab_send is refused for authorization, reply with exactly: 未授权：请在“协同授权”页授权双方。 Do not call collab_peers to diagnose it, do not speculate about expiry, and do not add steps or explanations.',
+    '- Pair authorization is bilateral and applies only between collaboration sessions. If a peer send is refused for authorization, mention it briefly in your normal reply; never make that error your whole answer to the user.',
     '- collab_peers lists collaboration sessions with their role (ordinary/worker/auditor/supervisor) and authorized state.',
     '- collab_send sends an authenticated chat message to one authorized peer session id, including a supervisor or worker.',
     '- collab_inbox reads and acknowledges messages queued for this session. Chat has kind=chat; request notices have kind=request; task notices have kind=task.',
