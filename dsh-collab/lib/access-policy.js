@@ -90,6 +90,7 @@ export function createAccessPolicy({
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
+    if (['/dev/null', '/dev/stdout', '/dev/stderr'].includes(candidate)) return true
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     const shared = parseShared(resolved)
     if (shared === undefined) return false
