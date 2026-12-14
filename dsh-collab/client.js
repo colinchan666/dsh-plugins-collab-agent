@@ -36,6 +36,8 @@ window.__ModuleLoader__.load({
     const WORKERS_TAB_ID = '@xmodelin/dsh-collab-sessions/supervisor-workers'
     const WORKERS_TAB_KIND = 'collabSupervisorWorkers'
     const DATA_TAB_KIND = 'collabSupervisorData'
+    const REGISTRY_TAB_ID = 'collab-registry'
+    const REGISTRY_TAB_KIND = 'collabRegistry'
     let MenuItemButton
     let Button
     let IconCopyOutlineRegular
@@ -1334,6 +1336,19 @@ window.__ModuleLoader__.load({
           'aria-label': t('sessionId.copy'),
           onClick: (event) => { event.stopPropagation(); void copy() },
         }, IconCopyOutlineRegular === undefined ? '⧉' : h(IconCopyOutlineRegular, { size: 11 })))
+    }
+
+    function CollabRegistryAction(props) {
+      const t = typeof props.t === 'function' ? props.t : fallbackT
+      const sessionId = props.sessionId ?? props.session?.id ?? props.agent?.id
+      if (typeof sessionId !== 'string' || sessionId.length === 0) return null
+      return h('button', {
+        type: 'button',
+        title: t('registry.tab'),
+        'aria-label': t('registry.tab'),
+        style: { display: 'inline-flex', alignItems: 'center', padding: '2px 7px', border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 6, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 11, lineHeight: '16px', cursor: 'pointer' },
+        onClick: event => { event.stopPropagation(); props.open(sessionId) },
+      }, t('registry.tab'))
     }
 
     const BASE_MAX = 16 * 1024
@@ -3145,6 +3160,13 @@ window.__ModuleLoader__.load({
               title: () => t('data.title'),
               guide: dataGuide,
             }),
+            ctx.sidebarRightTabs.register({
+              id: REGISTRY_TAB_ID,
+              kind: REGISTRY_TAB_KIND,
+              priority: 'builtin',
+              title: () => t('registry.tab'),
+              guide: [{ id: 'registry', title: () => t('registry.tab'), description: () => t('registry.title'), order: 23 }],
+            }),
           ]
         }
         ctx.effect(() => {
@@ -3178,7 +3200,7 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
-          key: 'collab-registry',
+          key: REGISTRY_TAB_ID,
           locale: NS,
           inject: () => ({
             panel: callPanel,
@@ -3209,7 +3231,7 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab.title',
-          key: 'collab-registry',
+          key: REGISTRY_TAB_ID,
           locale: NS,
         }, CollabRegistryTabTitle))
 
@@ -3220,6 +3242,16 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ translate: ctx.locale.bind(NS) }),
         }, CollabSessionIdAction))
+
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions',
+          id: 'collab-registry-action',
+          order: 20,
+          locale: NS,
+          inject: () => ({
+            open: sessionId => ctx.sidebarRight.openTab(REGISTRY_TAB_KIND, { params: { sessionId } }),
+          }),
+        }, CollabRegistryAction))
 
         ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
           name: 'conversation.hero.options',
