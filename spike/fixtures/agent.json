@@ -1,0 +1,35 @@
+{
+  "sessionId": "agent-quant-1",
+  "namespace": "org-quant",
+  "proof": { "type": "token", "value": "dev-quant" },
+  "leaseSeconds": 60,
+  "card": {
+    "protocolVersion": "1.0",
+    "name": "quant-researcher",
+    "description": "Quant data producer",
+    "version": "1.0.0",
+    "provider": { "organization": "org-quant", "url": "https://quant.example.com" },
+    "supportedInterfaces": [
+      {
+        "url": "wss://relay.example.com/v1/stream",
+        "protocolBinding": "json-rpc/2.0",
+        "protocolVersion": "1.0"
+      }
+    ],
+    "capabilities": { "streaming": true, "pushNotifications": true },
+    "skills": [
+      { "id": "data.produce", "name": "Data produce", "description": "Publish dataset rounds", "tags": ["quant", "dataset"] }
+    ],
+    "securitySchemes": {
+      "oidc": {
+        "type": "openIdConnect",
+        "openIdConnectUrl": "https://idp.example.com/.well-known/openid-configuration"
+      }
+    },
+    "extensions": {
+      "org": "org-quant",
+      "labels": { "team": "quant" },
+      "preset": "collab"
+    }
+  }
+}

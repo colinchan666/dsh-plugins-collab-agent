@@ -1,0 +1,8 @@
+{
+  "name": "@xmodelin/collab-registry-cli-spike",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "collab-registry": "./bin/collab-registry.mjs"
+  }
+}
