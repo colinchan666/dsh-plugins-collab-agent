@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
       'registry.prev': '上一页',
       'registry.next': '下一页',
       'registry.metrics': '轮询：尝试 {attempts} · 命中 {results} · 404 {misses} · 错误 {errors}',
-      'registry.sla': '完成 {completed} · 失败 {failed} · 取消 {cancelled} · 成功率 {rate}%',
+      'registry.sla': '完成 {completed} · 失败 {failed} · 取消 {cancelled} · 成功率 {rate}% · p50 {p50}ms · p95 {p95}ms',
       'registry.window': '统计窗口',
       'registry.window1h': '1 小时',
       'registry.window24h': '24 小时',
@@ -305,7 +305,7 @@ window.__ModuleLoader__.load({
       'registry.prev': 'Previous',
       'registry.next': 'Next',
       'registry.metrics': 'Polling: attempts {attempts} · hits {results} · 404 {misses} · errors {errors}',
-      'registry.sla': 'Completed {completed} · failed {failed} · cancelled {cancelled} · success {rate}%',
+      'registry.sla': 'Completed {completed} · failed {failed} · cancelled {cancelled} · success {rate}% · p50 {p50}ms · p95 {p95}ms',
       'registry.window': 'Window',
       'registry.window1h': '1 hour',
       'registry.window24h': '24 hours',
@@ -1897,7 +1897,9 @@ window.__ModuleLoader__.load({
               .replace('{completed}', String(sla.completed))
               .replace('{failed}', String(sla.failed))
               .replace('{cancelled}', String(sla.cancelled))
-              .replace('{rate}', String(sla.successRate))),
+              .replace('{rate}', String(sla.successRate))
+              .replace('{p50}', String(sla.p50))
+              .replace('{p95}', String(sla.p95))),
           h('span', { className: 'dsh-collab-board-muted' }, t('registry.window')),
           h('select', {
             className: 'dsh-collab-board-select',

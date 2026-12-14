@@ -1136,17 +1136,21 @@ export function apply(ctx, config = {}) {
     const resultAt = Number(message.result?.at)
     if (record !== undefined && Number.isFinite(resultAt) && Number(record.resultAt) >= resultAt) return
     const version = Number.isFinite(resultAt) ? resultAt : undefined
+    const latencyMs = version !== undefined && typeof record?.at === 'number'
+      ? Math.max(0, version - record.at)
+      : undefined
+    const timing = latencyMs === undefined ? {} : { latencyMs }
     if (message.result?.cancelled === true || message.result?.summary === 'cancelled') {
-      recordRemoteTask(remoteTaskId, { status: 'cancelled', resultAt: version })
+      recordRemoteTask(remoteTaskId, { status: 'cancelled', resultAt: version, ...timing })
       return
     }
     if (message.result?.ok === true) {
-      recordRemoteTask(remoteTaskId, { status: 'completed', resultAt: version })
+      recordRemoteTask(remoteTaskId, { status: 'completed', resultAt: version, ...timing })
       return
     }
     if (message.result?.ok === false) {
       stopRemoteTaskPoller(remoteTaskId)
-      recordRemoteTask(remoteTaskId, { resultAt: version })
+      recordRemoteTask(remoteTaskId, { resultAt: version, ...timing })
       await handleRemoteTaskFailure(remoteTaskId, 'failed')
     }
   }
@@ -2206,16 +2210,24 @@ export function apply(ctx, config = {}) {
           ? Number(args.windowMs)
           : remoteSlaWindowMs
         const cutoff = Date.now() - windowMs
-        const sla = { total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0, windowMs }
+        const sla = { total: 0, completed: 0, failed: 0, cancelled: 0, successRate: 0, p50: 0, p95: 0, windowMs }
+        const latencies = []
         for (const task of remoteTasks.values()) {
           if ((task.at ?? 0) < cutoff) continue
           sla.total += 1
           if (task.status === 'completed') sla.completed += 1
           else if (task.status === 'failed' || task.status === 'timeout') sla.failed += 1
           else if (task.status === 'cancelled') sla.cancelled += 1
+          if (typeof task.latencyMs === 'number') latencies.push(task.latencyMs)
         }
         const finished = sla.completed + sla.failed + sla.cancelled
         sla.successRate = finished === 0 ? 0 : Math.round((sla.completed / finished) * 1000) / 10
+        latencies.sort((a, b) => a - b)
+        const percentile = ratio => latencies.length === 0
+          ? 0
+          : latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * ratio))]
+        sla.p50 = percentile(0.5)
+        sla.p95 = percentile(0.95)
         return {
           remote: true,
           sessions: listed.sessions ?? [],
