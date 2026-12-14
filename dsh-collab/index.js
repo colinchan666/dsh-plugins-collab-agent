@@ -262,9 +262,6 @@ export function apply(ctx, config = {}) {
     }
     ctx.tools.register(tool, { when: predicate })
   }
-  if (agentTools !== undefined) {
-    ctx.effect(() => ctx.tools.include(agentTools), 'collab:agent-tools')
-  }
   const refreshAgentTools = (agent) => {
     if (agentTools === undefined) return
     const names = []
@@ -2555,6 +2552,9 @@ export function apply(ctx, config = {}) {
       ...definition,
       when: definition.when ?? (({ agent }) => collabSessions.has(agent.id)),
     })
+  }
+  if (agentTools !== undefined) {
+    ctx.effect(() => ctx.tools.include(agentTools), 'collab:agent-tools')
   }
   refreshAllAgentTools()
 
