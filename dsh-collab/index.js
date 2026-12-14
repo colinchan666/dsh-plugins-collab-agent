@@ -142,6 +142,7 @@ export function apply(ctx, config = {}) {
     sessionQuery: {
       readTitle: (sessionId, signal) => ctx.get('sessionQuery')?.readTitle(sessionId, signal),
       inspectSession: (sessionId, read) => ctx.get('sessionQuery')?.inspectSession(sessionId, read),
+      observeSession: (sessionId, options) => ctx.get('sessionQuery')?.observeSession(sessionId, options),
       listSessions: signal => ctx.get('sessionQuery')?.listSessions(signal),
     },
     agentPresets: { presetForSession: session => ctx.get('agentPresets')?.presetForSession(session) },
