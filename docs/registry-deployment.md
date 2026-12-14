@@ -359,7 +359,28 @@ attempts / hits / 404 / errors
 completed / failed / cancelled / success rate
 ```
 
-SLA 统计窗口可在面板选择 1 小时 / 24 小时 / 7 天；默认窗口由插件
-`remoteSlaWindowMs` 配置。
+Registry 的窗口指标：
+
+```text
+GET /v1/admin/metrics?windowMs=3600000
+```
+
+返回 `window`：
+
+```json
+{
+  "windowMs": 3600000,
+  "count": 10,
+  "completed": 9,
+  "successRate": 90,
+  "p50": 12,
+  "p95": 45,
+  "p99": 60,
+  "failureKinds": { "timeout": 1 }
+}
+```
+
+插件侧 SLA 同时显示 p50/p95，窗口可在面板选择 1 小时 / 24 小时 / 7 天；
+默认窗口由 `remoteSlaWindowMs` 配置。
 
 指标是进程内存计数，registry 重启后归零；多副本需要各自抓取后聚合。
