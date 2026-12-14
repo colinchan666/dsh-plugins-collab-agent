@@ -7,14 +7,14 @@
     "test": "node --test packages/dsh-collab-auth-api/test/*.test.mjs"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-typert-generator": "0.2.2-rc.5",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
     "zod": "4.6.6"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-brand": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-brand": "0.3.0-rc.1"
   },
   "version": "0.0.15"
 }

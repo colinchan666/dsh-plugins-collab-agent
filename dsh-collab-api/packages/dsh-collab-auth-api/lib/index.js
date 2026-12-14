@@ -139,7 +139,6 @@ let CollabAuthService = (() => {
          * @param b - second Session id.
          * @returns the resulting authorization snapshot.
          */
-        // @ts-expect-error Typert reads the options object at build time.
         authorize(a, b) {
             this.assertOwner();
             return this.admin().authorize(sessionId(a, 'a'), sessionId(b, 'b'));
@@ -150,7 +149,6 @@ let CollabAuthService = (() => {
          * @param b - second Session id.
          * @returns the resulting authorization snapshot.
          */
-        // @ts-expect-error Typert reads the options object at build time.
         revoke(a, b) {
             this.assertOwner();
             return this.admin().revoke(sessionId(a, 'a'), sessionId(b, 'b'));
@@ -160,12 +158,10 @@ let CollabAuthService = (() => {
          * @param sessionId - collaboration Session id.
          * @returns JSON board snapshot.
          */
-        // @ts-expect-error Typert reads the options object at build time.
         board(sessionId) {
             this.assertOwner();
             return JSON.stringify(this.admin().board(sessionIdOf(sessionId, 'sessionId')));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         link(sessionId, worker, payloadJson) {
             this.assertOwner();
             const id = sessionIdOf(sessionId, 'sessionId');
@@ -179,27 +175,22 @@ let CollabAuthService = (() => {
             }
             return JSON.stringify(this.admin().link(id, peer, payload));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         unlink(sessionId, worker) {
             this.assertOwner();
             return JSON.stringify(this.admin().unlink(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         pin(sessionId, worker) {
             this.assertOwner();
             return JSON.stringify(this.admin().pin(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         live(sessionId, worker) {
             this.assertOwner();
             return JSON.stringify(this.admin().live(sessionIdOf(sessionId, 'sessionId'), sessionIdOf(worker, 'worker')));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         baseGet(sessionId) {
             this.assertOwner();
             return JSON.stringify(this.admin().baseGet(sessionIdOf(sessionId, 'sessionId')));
         }
-        // @ts-expect-error Typert reads the options object at build time.
         baseSet(sessionId, value) {
             this.assertOwner();
             return JSON.stringify(this.admin().baseSet(sessionIdOf(sessionId, 'sessionId'), value));
@@ -211,7 +202,6 @@ let CollabAuthService = (() => {
          * @param argsJson - JSON operation payload.
          * @returns JSON operation result.
          */
-        // @ts-expect-error Typert reads the options object at build time.
         panel(sessionId, operation, argsJson) {
             this.assertOwner();
             const checkedSessionId = sessionId === undefined ? '' : sessionId;
