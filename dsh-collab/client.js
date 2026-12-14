@@ -1805,6 +1805,15 @@ window.__ModuleLoader__.load({
     function CollabRegistryPanel(props) {
       const t = typeof props.t === 'function' ? props.t : fallbackT
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
+      const sessionState = typeof props.useSessions === 'function' ? props.useSessions(selectSnapshot) : undefined
+      React.useSyncExternalStore(collabDirectoryStore.subscribe, collabDirectoryStore.getVersion)
+      const titleOf = id => sessionTitle(id, sessionState)
+      const presetOf = id => sessionPreset(id, sessions)
+      const displayTitle = id => {
+        if (typeof id !== 'string' || id.length === 0) return '-'
+        const title = titleOf(id)
+        return title === shortId(id) ? id : title
+      }
       const [remote, setRemote] = React.useState(false)
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
@@ -1863,20 +1872,30 @@ window.__ModuleLoader__.load({
       }
 
       React.useEffect(() => { void load({ offset: 0 }) }, [sessionId])
+      React.useEffect(() => {
+        if (typeof props.loadDirectory !== 'function') return
+        void Promise.resolve(props.loadDirectory()).then(snapshot => {
+          if (snapshot !== undefined && snapshot !== null && snapshot.ok !== false) {
+            collabDirectoryStore.applySnapshot(snapshot.sessions, snapshot.ready === true)
+          }
+        }).catch(() => {})
+      }, [sessionId])
 
       if (sessionId === undefined) return null
       const sessionRows = sessions.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('registry.empty'))
         : sessions.map(session => h('div', { key: session.sessionId, className: 'dsh-collab-board-row' },
-            h('span', { className: 'dsh-collab-board-row-main' }, session.sessionId),
-            h('span', { className: 'dsh-collab-board-status' }, session.card?.extensions?.preset ?? '-'),
+            h('span', { className: 'dsh-collab-board-row-main' }, displayTitle(session.sessionId)),
+            h('code', { className: 'dsh-collab-board-id' }, session.sessionId.slice(-8)),
+            h('span', { className: 'dsh-collab-board-status' }, presetOf(session.sessionId) ?? session.card?.extensions?.preset ?? '-'),
             h('span', { className: 'dsh-collab-board-status' }, session.namespace ?? '-'),
             h('span', { className: 'dsh-collab-board-muted' }, new Date(session.lastHeartbeat).toLocaleTimeString())))
       const taskRows = tasks.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, '-')
         : tasks.map(task => h('div', { key: task.taskId, className: 'dsh-collab-board-row' },
             h('span', { className: 'dsh-collab-board-row-main' }, task.taskId),
-            h('span', { className: 'dsh-collab-board-id' }, task.sessionId ?? '-'),
+            h('span', { className: 'dsh-collab-board-id' }, displayTitle(task.sessionId)),
+            h('span', { className: 'dsh-collab-board-status' }, task.sessionId === undefined ? '-' : (presetOf(task.sessionId) ?? '-')),
             h('span', { className: 'dsh-collab-board-status' }, task.direction ?? '-'),
             h('span', { className: 'dsh-collab-board-status' }, task.status ?? '-')))
       return h('div', { className: 'dsh-collab-board' },
@@ -1923,7 +1942,7 @@ window.__ModuleLoader__.load({
             },
               h('option', { value: '' }, t('registry.allSessions')),
               ...sessions.map(session => h('option', { key: session.sessionId, value: session.sessionId },
-                `${session.sessionId.slice(-8)} · ${session.card?.extensions?.preset ?? ''}`))),
+                `${displayTitle(session.sessionId)} · ${presetOf(session.sessionId) ?? session.card?.extensions?.preset ?? ''}`))),
             h('select', {
               className: 'dsh-collab-board-select',
               value: status,
@@ -3147,7 +3166,12 @@ window.__ModuleLoader__.load({
           name: 'sidebar.right.pane.tab',
           key: 'collab-registry',
           locale: NS,
-          inject: () => ({ panel: callPanel }),
+          inject: () => ({
+            panel: callPanel,
+            loadDirectory: () => ctx.remote.collabAuth === undefined
+              ? Promise.resolve(undefined)
+              : ctx.remote.collabAuth.list(),
+          }),
         }, CollabRegistryPanel))
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
