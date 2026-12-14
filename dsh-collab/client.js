@@ -810,17 +810,31 @@ window.__ModuleLoader__.load({
       return typeof id === 'string' && id.length > 20 ? `${id.slice(0, 12)}…${id.slice(-4)}` : String(id)
     }
 
+    /**
+     * One resolver for the metadata every collab surface needs. The Host
+     * directory is authoritative; a live Session snapshot fills the short gap
+     * before the directory snapshot arrives.
+     */
+    function sessionMeta(id, state) {
+      const entry = collabDirectoryStore.get(id)
+      const summary = state?.byId?.[id]
+      const projections = summary?.projectionValues ?? state?.projectionsBySession?.[id]?.values
+      const title = entry?.title ?? (typeof summary?.displayTitle === 'string' && summary.displayTitle.length > 0 ? summary.displayTitle : null)
+      return {
+        title,
+        preset: entry?.preset ?? projections?.agentPreset ?? null,
+        metadataReady: entry?.metadataReady === true,
+        archived: entry?.archived === true,
+        online: entry?.online === true,
+      }
+    }
+
     function sessionTitle(id, state) {
-      return collabDirectoryStore.get(id)?.title
-        ?? state?.byId?.[id]?.displayTitle
-        ?? shortId(id)
+      return sessionMeta(id, state).title ?? shortId(id)
     }
 
     function sessionPreset(id, state) {
-      return collabDirectoryStore.get(id)?.preset
-        ?? state?.byId?.[id]?.projectionValues?.agentPreset
-        ?? state?.projectionsBySession?.[id]?.values?.agentPreset
-        ?? null
+      return sessionMeta(id, state).preset
     }
 
     /** Shield with two linked nodes: authorization management. */
