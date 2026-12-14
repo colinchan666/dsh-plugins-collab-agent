@@ -295,6 +295,9 @@ test('admin metrics count result notifications and acknowledgements', async t =>
   assert.equal(metrics.resultAck, 1)
   assert.ok(metrics.resultLatencyCount >= 1)
   assert.equal(metrics.failureKinds.timeout, 1)
+  assert.equal(typeof metrics.window.p50, 'number')
+  assert.equal(typeof metrics.window.p95, 'number')
+  assert.ok(metrics.window.count >= 2)
   const invalid = await (await fetch(`${base}/v1/sessions/s-metrics-worker/tasks`, {
     method: 'POST',
     headers: {

@@ -57,6 +57,7 @@ export function createRegistryServer({
     resultLatencyBuckets: [10, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
       .map(le => ({ le, count: 0 })),
     failureKinds: {},
+    resultEvents: [],
   }
   const bus = injectedBus ?? new LocalBus()
   const presence = new ReplicaPresence({ bus, ownerTtlSeconds })
@@ -94,10 +95,36 @@ export function createRegistryServer({
       }
       if (request.method === 'GET' && url.pathname === '/v1/admin/metrics') {
         requireRegistryToken(request, registryToken)
+        const { resultEvents, ...counters } = metrics
+        const windowMs = Math.max(60_000, Number(url.searchParams.get('windowMs') ?? 3_600_000) || 3_600_000)
+        const cutoff = Date.now() - windowMs
+        const events = resultEvents.filter(event => event.at >= cutoff)
+        const latencies = events.map(event => event.latency).sort((a, b) => a - b)
+        const percentile = ratio => latencies.length === 0
+          ? 0
+          : latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * ratio))]
+        const windowFailureKinds = {}
+        for (const event of events) {
+          if (event.failureKind !== undefined) {
+            windowFailureKinds[event.failureKind] = (windowFailureKinds[event.failureKind] ?? 0) + 1
+          }
+        }
+        const windowCompleted = events.filter(event => event.ok === true).length
+        const windowFinished = events.length
         return send(response, 200, {
-          ...metrics,
+          ...counters,
           sessions: await store.list(),
           uptimeSeconds: Math.floor(process.uptime()),
+          window: {
+            windowMs,
+            count: events.length,
+            completed: windowCompleted,
+            successRate: windowFinished === 0 ? 0 : Math.round((windowCompleted / windowFinished) * 1000) / 10,
+            p50: percentile(0.5),
+            p95: percentile(0.95),
+            p99: percentile(0.99),
+            failureKinds: windowFailureKinds,
+          },
         })
       }
       if (request.method === 'GET' && url.pathname === '/metrics') {
@@ -354,6 +381,15 @@ export function createRegistryServer({
           for (const bucket of metrics.resultLatencyBuckets) {
             if (latency <= bucket.le) bucket.count += 1
           }
+        }
+        if (createdAt !== undefined) {
+          metrics.resultEvents.push({
+            at: Date.now(),
+            latency: Math.max(0, Date.now() - createdAt),
+            ok: body.ok === true,
+            ...(failureKind === undefined ? {} : { failureKind }),
+          })
+          if (metrics.resultEvents.length > 10_000) metrics.resultEvents.shift()
         }
         const requester = await taskStore.getRequester(taskId)
         if (requester !== undefined) {
