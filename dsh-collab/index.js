@@ -501,6 +501,15 @@ export function apply(ctx, config = {}) {
       })
     : undefined
 
+  try {
+    fs.writeFileSync('/tmp/dsh-collab-registry-mode.json', JSON.stringify({
+      mode: registryMode,
+      hasRemote: remoteRegistry !== undefined,
+      registryUrl: typeof config.registryUrl === 'string' ? config.registryUrl : null,
+      at: new Date().toISOString(),
+    }))
+  } catch { /* diagnostic only */ }
+
   const syncRemoteDataset = async (datasetName) => {
     if (remoteRegistry === undefined) return
     const metadata = dataStore.read(datasetName)
@@ -750,8 +759,20 @@ export function apply(ctx, config = {}) {
       sessionPresets.set(agent.id, effectivePreset)
       if (remoteRegistry !== undefined && remoteRegistry.autoRegister) {
         try {
-          await remoteRegistry.register({ sessionId: agent.id, preset: effectivePreset, datasets: dataStore.listOwned(agent.id).map(dataset => dataset.datasetName) })
+          const registration = await remoteRegistry.register({ sessionId: agent.id, preset: effectivePreset, datasets: dataStore.listOwned(agent.id).map(dataset => dataset.datasetName) })
+          try {
+            fs.appendFileSync('/tmp/dsh-collab-registration.log', JSON.stringify({
+              at: new Date().toISOString(), ok: true, sessionId: agent.id, preset: effectivePreset,
+              sessionToken: typeof registration?.sessionToken === 'string',
+            }) + '\n')
+          } catch { /* diagnostic only */ }
         } catch (error) {
+          try {
+            fs.appendFileSync('/tmp/dsh-collab-registration.log', JSON.stringify({
+              at: new Date().toISOString(), ok: false, sessionId: agent.id, preset: effectivePreset,
+              error: describeError(error),
+            }) + '\n')
+          } catch { /* diagnostic only */ }
           warn(`remote registry registration failed for ${agent.id}: ${describeError(error)}`)
         }
       }
@@ -2224,12 +2245,29 @@ export function apply(ctx, config = {}) {
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
     if (op === 'registry') {
+      try {
+        fs.appendFileSync('/tmp/dsh-collab-panel.log', JSON.stringify({
+          at: new Date().toISOString(),
+          sessionId,
+          mode: registryMode,
+          hasRemote: remoteRegistry !== undefined,
+          args: args ?? null,
+        }) + '\n')
+      } catch { /* diagnostic only */ }
       if (remoteRegistry === undefined) return { remote: false, mode: registryMode, sessions: [], tasks: [], total: 0, offset: 0, limit: 20 }
       const status = typeof args?.status === 'string' && args.status.length > 0 ? args.status : undefined
       const sessionFilter = typeof args?.sessionId === 'string' && args.sessionId.length > 0 ? args.sessionId : undefined
       const limit = Math.max(1, Math.min(100, Number.isFinite(Number(args?.limit)) ? Number(args.limit) : 20))
       const offset = Math.max(0, Number.isFinite(Number(args?.offset)) ? Number(args.offset) : 0)
       return remoteRegistry.list().then(listed => {
+        try {
+          fs.writeFileSync('/tmp/dsh-collab-panel-response.json', JSON.stringify({
+            at: new Date().toISOString(),
+            remote: true,
+            mode: registryMode,
+            sessions: Array.isArray(listed.sessions) ? listed.sessions.length : null,
+          }))
+        } catch { /* diagnostic only */ }
         let tasks = [...remoteTasks.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
         if (status !== undefined) tasks = tasks.filter(task => task.status === status)
         if (sessionFilter !== undefined) tasks = tasks.filter(task => task.sessionId === sessionFilter)

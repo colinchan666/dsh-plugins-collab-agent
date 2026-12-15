@@ -292,10 +292,10 @@ registry:
     registryUrl: http://127.0.0.1:8787
     registryOrgId: org-quant
     registryNamespace: org-quant
+    registryToken: <registry service token>
     registryProof:
       type: token
       value: dev-quant
-    # registryToken: <registry service token>
     registryAutoRegister: true
     registryHeartbeatSeconds: 30
     registryDataUrl: http://127.0.0.1:8790
@@ -306,6 +306,7 @@ GitHub Actions OIDC:
 
 ```yaml
     registryNamespace: github:<owner>
+    registryToken: <registry service token>
     registryProof:
       type: github-oidc
       audience: dsh-collab

@@ -1905,6 +1905,7 @@ window.__ModuleLoader__.load({
         setError(null)
         try {
           const value = await invoke({ status: nextStatus || undefined, sessionId: nextSession || undefined, offset: nextOffset, limit, windowMs: nextWindow })
+          try { console.info('[collab-registry] response', { remote: value?.remote, mode: value?.mode, sessions: Array.isArray(value?.sessions) ? value.sessions.length : undefined }) } catch { /* diagnostic only */ }
           setRemote(value.remote === true)
           setRemoteMode(typeof value.mode === 'string' ? value.mode : null)
           setSessions(value.sessions ?? [])
@@ -3017,6 +3018,7 @@ window.__ModuleLoader__.load({
       __test: { isCollabSummary, isSupervisorSessionSummary, parseBasePromptCommand, COMPAT },
       inject: ['slots', 'locale', 'uiWorkspace', 'sessions', 'remote', 'remote.commands', 'remote.collabAuth', 'uiConversation', 'layout', 'sidebarRight', 'sidebarRightTabs'],
       apply(ctx) {
+        try { console.info('[collab] client build 2026-12-15 registry-mode diagnostic') } catch { /* diagnostic only */ }
         ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'collab-sessions: dictionaries')
         const authUnavailable = { ok: false, error: { code: 'collab-auth-unavailable', message: 'Collaboration authorization Remote is not loaded' } }
         const authPanel = {

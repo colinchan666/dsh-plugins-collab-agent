@@ -32,25 +32,25 @@ function harness() {
   return { ctx, service: () => service }
 }
 
-test('the management Remote is owner-only', () => {
+test('the management Remote is owner-only', async () => {
   const { ctx, service } = harness()
   assert.deepEqual(service().list(), { pairs: [], pending: [] })
   ctx.invocation = { peer: { principal: { kind: 'peer' } } }
   assert.throws(() => service().list(), /owner-only/u)
-  assert.throws(() => service().panel('session-11111111-1111-4111-8111-111111111111', 'baseGet', '{}'), /owner-only/u)
+  await assert.rejects(service().panel('session-11111111-1111-4111-8111-111111111111', 'baseGet', '{}'), /owner-only/u)
   ctx.invocation = undefined
   assert.equal(
-    service().panel('session-11111111-1111-4111-8111-111111111111', 'baseGet', '{}'),
+    await service().panel('session-11111111-1111-4111-8111-111111111111', 'baseGet', '{}'),
     JSON.stringify({ sessionId: 'session-11111111-1111-4111-8111-111111111111', operation: 'baseGet', args: {} }),
   )
 })
 
-test('panel args are parsed and malformed data is rejected', () => {
+test('panel args are parsed and malformed data is rejected', async () => {
   const { service } = harness()
   const id = 'session-11111111-1111-4111-8111-111111111111'
-  assert.throws(() => service().panel(id, 'baseSet', '{bad'), /JSON/u)
-  assert.throws(() => service().panel(id, 'baseSet', '[]'), /JSON object/u)
-  const output = JSON.parse(service().panel(id, 'baseSet', JSON.stringify({ value: 'x' })))
+  await assert.rejects(service().panel(id, 'baseSet', '{bad'), /JSON/u)
+  await assert.rejects(service().panel(id, 'baseSet', '[]'), /JSON object/u)
+  const output = JSON.parse(await service().panel(id, 'baseSet', JSON.stringify({ value: 'x' })))
   assert.equal(output.args.value, 'x')
 })
 

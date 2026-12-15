@@ -202,7 +202,7 @@ let CollabAuthService = (() => {
          * @param argsJson - JSON operation payload.
          * @returns JSON operation result.
          */
-        panel(sessionId, operation, argsJson) {
+        async panel(sessionId, operation, argsJson) {
             this.assertOwner();
             const checkedSessionId = sessionId === undefined ? '' : sessionId;
             if (!SESSION_ID.test(checkedSessionId))
@@ -214,7 +214,7 @@ let CollabAuthService = (() => {
                     throw new Error('panel args must be a JSON object');
                 args = parsed;
             }
-            return JSON.stringify(this.admin().panel(checkedSessionId, operation, args));
+            return JSON.stringify(await this.admin().panel(checkedSessionId, operation, args));
         }
     };
 })();

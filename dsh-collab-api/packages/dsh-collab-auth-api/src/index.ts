@@ -161,7 +161,7 @@ export class CollabAuthService extends TypertRemoteService {
    * @returns JSON operation result.
    */
   @Remote({ name: 'panel', resources: { session: (sessionId: string) => sessionId } })
-  panel(sessionId: string, operation: string, argsJson: string): string {
+  async panel(sessionId: string, operation: string, argsJson: string): Promise<string> {
     this.assertOwner()
     const checkedSessionId = sessionId === undefined ? '' : sessionId
     if (!SESSION_ID.test(checkedSessionId)) throw new Error(`Invalid sessionId: ${checkedSessionId}`)
@@ -171,7 +171,7 @@ export class CollabAuthService extends TypertRemoteService {
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('panel args must be a JSON object')
       args = parsed as Record<string, unknown>
     }
-    return JSON.stringify(this.admin().panel(checkedSessionId, operation, args))
+    return JSON.stringify(await this.admin().panel(checkedSessionId, operation, args))
   }
 }
 

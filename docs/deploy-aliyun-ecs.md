@@ -81,10 +81,9 @@ sudo chmod 750 /opt/dsh-collab /srv/dsh-collab
 
 ```text
 /opt/dsh-collab/
-  dsh-collab/
-    spike/registry
-    spike/data-gateway
-    dsh-collab/lib
+  spike/registry
+  spike/data-gateway
+  dsh-collab/lib
 ```
 
 ## 5. PostgreSQL
@@ -96,7 +95,7 @@ CREATE DATABASE collab OWNER collab;
 SQL
 
 psql 'postgres://collab:替换成强密码@127.0.0.1:5432/collab' \
-  -f /opt/dsh-collab/dsh-collab/spike/registry/schema.sql
+  -f /opt/dsh-collab/spike/registry/schema.sql
 ```
 
 升级时重复执行 `schema.sql`，脚本是幂等的。
@@ -146,7 +145,7 @@ sudo chown root:root /etc/dsh-collab/registry.env
 安装 registry 依赖：
 
 ```bash
-cd /opt/dsh-collab/dsh-collab/spike/registry
+cd /opt/dsh-collab/spike/registry
 sudo -u dsh-collab npm install --omit=dev
 ```
 
@@ -185,7 +184,7 @@ After=network.target postgresql.service redis-server.service
 Type=simple
 User=dsh-collab
 Group=dsh-collab
-WorkingDirectory=/opt/dsh-collab/dsh-collab/spike/registry
+WorkingDirectory=/opt/dsh-collab/spike/registry
 EnvironmentFile=/etc/dsh-collab/registry.env
 ExecStart=/usr/bin/node src/main.js
 Restart=on-failure
@@ -210,7 +209,7 @@ After=network.target dsh-collab-registry.service
 Type=simple
 User=dsh-collab
 Group=dsh-collab
-WorkingDirectory=/opt/dsh-collab/dsh-collab/spike/data-gateway
+WorkingDirectory=/opt/dsh-collab/spike/data-gateway
 EnvironmentFile=/etc/dsh-collab/gateway.env
 ExecStart=/usr/bin/node src/main.js
 Restart=on-failure
@@ -274,7 +273,14 @@ proxy_set_header Connection "upgrade";
 
 ```bash
 curl -fsS http://127.0.0.1:8787/health
-curl -fsS http://127.0.0.1:8790/health
+
+# The gateway has no unauthenticated /health route. This request must carry
+# both the namespace token and namespace; 404 means authentication passed and
+# the gateway is alive, while 401 means the token/namespace is wrong.
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer <NAMESPACE_TOKEN>" \
+  -H "x-collab-namespace: org-quant" \
+  http://127.0.0.1:8790/v1/datasets/nonexistent/manifest
 ```
 
 通过 TLS：
@@ -297,6 +303,7 @@ curl -fsS -H "x-registry-token: $REGISTRY_TOKEN" \
     registryUrl: https://registry.example.com
     registryOrgId: org-quant
     registryNamespace: org-quant
+    registryToken: <REGISTRY_TOKEN>
     registryProof:
       type: token
       value: <NAMESPACE_TOKEN>
@@ -323,8 +330,8 @@ sudo systemctl stop dsh-collab-registry dsh-collab-gateway
 sudo tar -xzf /tmp/dsh-collab-remote.tar.gz -C /opt
 sudo chown -R dsh-collab:dsh-collab /opt/dsh-collab
 sudo -u dsh-collab npm install --omit=dev \
-  --prefix /opt/dsh-collab/dsh-collab/spike/registry
-psql "$DATABASE_URL" -f /opt/dsh-collab/dsh-collab/spike/registry/schema.sql
+  --prefix /opt/dsh-collab/spike/registry
+psql "$DATABASE_URL" -f /opt/dsh-collab/spike/registry/schema.sql
 sudo systemctl start dsh-collab-registry dsh-collab-gateway
 ```
 

@@ -38,7 +38,7 @@ export function apply(ctx) {
         live: (sessionId, worker) => { assertOwner(); return JSON.stringify(admin().live(sessionId, worker)); },
         baseGet: (sessionId) => { assertOwner(); return JSON.stringify(admin().baseGet(sessionId)); },
         baseSet: (sessionId, value) => { assertOwner(); return JSON.stringify(admin().baseSet(sessionId, value)); },
-        panel: (sessionId, operation, argsJson) => {
+        panel: async (sessionId, operation, argsJson) => {
             assertOwner();
             let args = {};
             if (argsJson.trim().length > 0) {
@@ -47,7 +47,7 @@ export function apply(ctx) {
                     throw new Error('panel args must be a JSON object');
                 args = parsed;
             }
-            return JSON.stringify(admin().panel(sessionId, operation, args));
+            return JSON.stringify(await admin().panel(sessionId, operation, args));
         },
     };
     service.typertRemote = { service, serviceKey: 'collabAuth', namespace: 'collabAuth' };

@@ -66,7 +66,7 @@ export declare class CollabAuthService extends TypertRemoteService {
      * @param argsJson - JSON operation payload.
      * @returns JSON operation result.
      */
-    panel(sessionId: string, operation: string, argsJson: string): string;
+    panel(sessionId: string, operation: string, argsJson: string): Promise<string>;
 }
 /**
  * Mount the generated Host service.
