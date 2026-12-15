@@ -1937,7 +1937,7 @@ window.__ModuleLoader__.load({
       if (sessionId === undefined) return null
       const sessionRows = sessions.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, t('registry.empty'))
-        : sessions.map(session => h('div', { key: session.sessionId, className: 'dsh-collab-board-row' },
+        : sessions.map(session => h('div', { key: session.sessionId, className: 'dsh-collab-board-row dsh-collab-registry-session-row' },
             h('span', { className: 'dsh-collab-board-row-main' }, displayTitle(session.sessionId)),
             h('code', { className: 'dsh-collab-board-id' }, session.sessionId.slice(-8)),
             h('span', { className: 'dsh-collab-board-status' }, presetOf(session.sessionId) ?? session.card?.extensions?.preset ?? '-'),
@@ -1945,68 +1945,74 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-collab-board-muted' }, new Date(session.lastHeartbeat).toLocaleTimeString())))
       const taskRows = tasks.length === 0
         ? h('p', { className: 'dsh-collab-board-muted' }, '-')
-        : tasks.map(task => h('div', { key: task.taskId, className: 'dsh-collab-board-row' },
+        : tasks.map(task => h('div', { key: task.taskId, className: 'dsh-collab-board-row dsh-collab-registry-task-row' },
             h('span', { className: 'dsh-collab-board-row-main' }, task.taskId),
             h('span', { className: 'dsh-collab-board-id' }, displayTitle(task.sessionId)),
             h('span', { className: 'dsh-collab-board-status' }, task.sessionId === undefined ? '-' : (presetOf(task.sessionId) ?? '-')),
             h('span', { className: 'dsh-collab-board-status' }, task.direction ?? '-'),
             h('span', { className: 'dsh-collab-board-status' }, task.status ?? '-')))
-      return h('div', { className: 'dsh-collab-board' },
+      return h('div', { className: 'dsh-collab-board dsh-collab-registry' },
         h('style', null, BOARD_CSS),
-        h('div', { className: 'dsh-collab-board-head' },
+        h('div', { className: 'dsh-collab-registry-title-row' },
           h('h2', { className: 'dsh-collab-board-title' }, t('registry.title')),
           h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: loading, onClick: () => { void load({ offset }) } }, t('registry.refresh'))),
         error === null ? null : h('p', { className: 'dsh-collab-board-error', role: 'alert' }, error),
-        remote ? h('p', { className: 'dsh-collab-board-muted' },
-          t('registry.metrics')
-            .replace('{attempts}', String(metrics.attempts))
-            .replace('{results}', String(metrics.results))
-            .replace('{misses}', String(metrics.misses))
-            .replace('{errors}', String(metrics.errors))) : null,
-        remote ? h('div', { className: 'dsh-collab-board-head' },
-          h('p', { className: 'dsh-collab-board-muted' },
+        remote ? h('div', { className: 'dsh-collab-registry-summary' },
+          h('div', { className: 'dsh-collab-registry-summary-line' },
+            h('p', { className: 'dsh-collab-board-muted dsh-collab-registry-metrics' },
+              t('registry.metrics')
+                .replace('{attempts}', String(metrics.attempts))
+                .replace('{results}', String(metrics.results))
+                .replace('{misses}', String(metrics.misses))
+                .replace('{errors}', String(metrics.errors))),
+            h('label', { className: 'dsh-collab-registry-window' },
+              h('span', null, t('registry.window')),
+              h('select', {
+                className: 'dsh-collab-board-select',
+                value: String(slaWindow),
+                onChange: event => { const value = Number(event.target.value); setSlaWindow(value); void load({ windowMs: value, offset: 0 }) },
+              },
+                h('option', { value: String(60 * 60 * 1000) }, t('registry.window1h')),
+                h('option', { value: String(24 * 60 * 60 * 1000) }, t('registry.window24h')),
+                h('option', { value: String(7 * 24 * 60 * 60 * 1000) }, t('registry.window7d'))))),
+          h('p', { className: 'dsh-collab-board-muted dsh-collab-registry-sla' },
             t('registry.sla')
               .replace('{completed}', String(sla.completed))
               .replace('{failed}', String(sla.failed))
               .replace('{cancelled}', String(sla.cancelled))
               .replace('{rate}', String(sla.successRate))
               .replace('{p50}', String(sla.p50))
-              .replace('{p95}', String(sla.p95))),
-          h('span', { className: 'dsh-collab-board-muted' }, t('registry.window')),
-          h('select', {
-            className: 'dsh-collab-board-select',
-            value: String(slaWindow),
-            onChange: event => { const value = Number(event.target.value); setSlaWindow(value); void load({ windowMs: value, offset: 0 }) },
-          },
-            h('option', { value: String(60 * 60 * 1000) }, t('registry.window1h')),
-            h('option', { value: String(24 * 60 * 60 * 1000) }, t('registry.window24h')),
-            h('option', { value: String(7 * 24 * 60 * 60 * 1000) }, t('registry.window7d')))) : null,
+              .replace('{p95}', String(sla.p95)))) : null,
         remote || error !== null ? null : h('p', { className: 'dsh-collab-board-muted' },
           t('registry.off') + (remoteMode === null ? '' : ` (mode=${remoteMode})`)),
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
           sessionRows) : null,
         remote ? h('section', { className: 'dsh-collab-board-section' },
-          h('div', { className: 'dsh-collab-board-head' },
-            h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
-            h('select', {
-              className: 'dsh-collab-board-select',
-              value: sessionFilter,
-              onChange: event => { const value = event.target.value; setSessionFilter(value); void load({ sessionId: value, offset: 0 }) },
-            },
-              h('option', { value: '' }, t('registry.allSessions')),
-              ...sessions.map(session => h('option', { key: session.sessionId, value: session.sessionId },
-                `${displayTitle(session.sessionId)} · ${presetOf(session.sessionId) ?? session.card?.extensions?.preset ?? ''}`))),
-            h('select', {
-              className: 'dsh-collab-board-select',
-              value: status,
-              onChange: event => { const value = event.target.value; setStatus(value); void load({ status: value, offset: 0 }) },
-            },
-              h('option', { value: '' }, t('registry.all')),
-              ...['dispatched', 'queued', 'delivered', 'completed', 'failed', 'rejected'].map(value => h('option', { key: value, value }, value))),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset === 0, onClick: () => { void load({ offset: Math.max(0, offset - limit) }) } }, t('registry.prev')),
-            h('span', { className: 'dsh-collab-board-muted' }, `${total === 0 ? 0 : offset + 1}-${Math.min(offset + limit, total)} / ${total}`),
-            h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset + limit >= total, onClick: () => { void load({ offset: offset + limit }) } }, t('registry.next'))),
+          h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
+          h('div', { className: 'dsh-collab-registry-toolbar' },
+            h('div', { className: 'dsh-collab-registry-filters' },
+              h('select', {
+                className: 'dsh-collab-board-select dsh-collab-registry-filter',
+                value: sessionFilter,
+                'aria-label': t('registry.allSessions'),
+                onChange: event => { const value = event.target.value; setSessionFilter(value); void load({ sessionId: value, offset: 0 }) },
+              },
+                h('option', { value: '' }, t('registry.allSessions')),
+                ...sessions.map(session => h('option', { key: session.sessionId, value: session.sessionId },
+                  `${displayTitle(session.sessionId)} · ${presetOf(session.sessionId) ?? session.card?.extensions?.preset ?? ''}`))),
+              h('select', {
+                className: 'dsh-collab-board-select dsh-collab-registry-filter',
+                value: status,
+                'aria-label': t('registry.all'),
+                onChange: event => { const value = event.target.value; setStatus(value); void load({ status: value, offset: 0 }) },
+              },
+                h('option', { value: '' }, t('registry.all')),
+                ...['dispatched', 'queued', 'delivered', 'completed', 'failed', 'rejected'].map(value => h('option', { key: value, value }, value)))),
+            h('div', { className: 'dsh-collab-registry-pagination' },
+              h('span', { className: 'dsh-collab-board-muted' }, `${total === 0 ? 0 : offset + 1}-${Math.min(offset + limit, total)} / ${total}`),
+              h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset === 0, onClick: () => { void load({ offset: Math.max(0, offset - limit) }) } }, t('registry.prev')),
+              h('button', { type: 'button', className: 'dsh-collab-board-button', disabled: offset + limit >= total, onClick: () => { void load({ offset: offset + limit }) } }, t('registry.next')))),
           taskRows) : null)
     }
 
@@ -2060,6 +2066,23 @@ window.__ModuleLoader__.load({
       '.dsh-collab-board-open:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}',
       '.dsh-collab-board-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px}',
       '.dsh-collab-board-notice{margin:0;padding:6px 8px;border:0.5px solid var(--dsw-alias-state-success-primary,var(--dsw-alias-border-l2));border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-primary));font-size:11px;line-height:16px}',
+      '.dsh-collab-registry{--registry-grid:minmax(0,1fr) 78px 64px 68px 68px;gap:10px}',
+      '.dsh-collab-registry-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 0}',
+      '.dsh-collab-registry-summary{display:flex;flex-direction:column;gap:7px;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}',
+      '.dsh-collab-registry-summary-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+      '.dsh-collab-registry-metrics{flex:1 1 180px;min-width:0}',
+      '.dsh-collab-registry-sla{margin:0;line-height:18px}',
+      '.dsh-collab-registry-window{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:11px}',
+      '.dsh-collab-registry-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:2px}',
+      '.dsh-collab-registry-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1 1 200px}',
+      '.dsh-collab-registry-filter{max-width:170px;min-width:0}',
+      '.dsh-collab-registry-pagination{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin-left:auto}',
+      '.dsh-collab-registry-session-row{display:grid;grid-template-columns:var(--registry-grid);align-items:center;gap:8px}',
+      '.dsh-collab-registry-session-row>.dsh-collab-board-row-main{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.dsh-collab-registry-session-row>.dsh-collab-board-id{min-width:0;overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-collab-registry-task-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 64px 68px 68px;align-items:center;gap:8px}',
+      '.dsh-collab-registry-task-row>.dsh-collab-board-row-main,.dsh-collab-registry-task-row>.dsh-collab-board-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '@media (max-width:620px){.dsh-collab-registry{--registry-grid:minmax(0,1fr) 64px 58px 62px}.dsh-collab-registry-session-row>.dsh-collab-board-status:nth-of-type(3),.dsh-collab-registry-task-row>*:nth-child(4){display:none}.dsh-collab-registry-task-row{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 58px 62px}}',
     ].join('')
 
     function isSupervisorSessionSummary(summary, state) {
