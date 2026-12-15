@@ -2224,7 +2224,7 @@ export function apply(ctx, config = {}) {
     const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
     if (op === 'directory') return sessionDirectory.list()
     if (op === 'registry') {
-      if (remoteRegistry === undefined) return { remote: false, sessions: [], tasks: [], total: 0, offset: 0, limit: 20 }
+      if (remoteRegistry === undefined) return { remote: false, mode: registryMode, sessions: [], tasks: [], total: 0, offset: 0, limit: 20 }
       const status = typeof args?.status === 'string' && args.status.length > 0 ? args.status : undefined
       const sessionFilter = typeof args?.sessionId === 'string' && args.sessionId.length > 0 ? args.sessionId : undefined
       const limit = Math.max(1, Math.min(100, Number.isFinite(Number(args?.limit)) ? Number(args.limit) : 20))

@@ -1865,6 +1865,7 @@ window.__ModuleLoader__.load({
         return title === shortId(id) ? id : title
       }
       const [remote, setRemote] = React.useState(false)
+      const [remoteMode, setRemoteMode] = React.useState(null)
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
       const [metrics, setMetrics] = React.useState({ attempts: 0, results: 0, misses: 0, errors: 0 })
@@ -1905,6 +1906,7 @@ window.__ModuleLoader__.load({
         try {
           const value = await invoke({ status: nextStatus || undefined, sessionId: nextSession || undefined, offset: nextOffset, limit, windowMs: nextWindow })
           setRemote(value.remote === true)
+          setRemoteMode(typeof value.mode === 'string' ? value.mode : null)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
           setMetrics(value.metrics ?? { attempts: 0, results: 0, misses: 0, errors: 0 })
@@ -1978,7 +1980,8 @@ window.__ModuleLoader__.load({
             h('option', { value: String(60 * 60 * 1000) }, t('registry.window1h')),
             h('option', { value: String(24 * 60 * 60 * 1000) }, t('registry.window24h')),
             h('option', { value: String(7 * 24 * 60 * 60 * 1000) }, t('registry.window7d')))) : null,
-        remote ? null : h('p', { className: 'dsh-collab-board-muted' }, t('registry.off')),
+        remote || error !== null ? null : h('p', { className: 'dsh-collab-board-muted' },
+          t('registry.off') + (remoteMode === null ? '' : ` (mode=${remoteMode})`)),
         remote ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
           sessionRows) : null,
