@@ -60,6 +60,7 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
       'If the requester cancels an accepted request, cancel its subtasks and close the task; do not deliver it.',
       '5. Keep subtask instructions precise and self-contained; workers cannot see your private context.',
       'Workers write final artifacts directly to their assigned deliveryDir under shared/<taskId>/artifacts. Never create a copy task or copy subtask to a shared directory; publish the manifest with collab_delivery_manifest and send it with collab_request_deliver. A task is bound to exactly one accepted request.',
+      'Data roles are narrower exceptions to the general worker write scope: a configured data writer uses collab_data_begin_write and writes only the dataset draft/changes_requested round content; a configured data auditor writes only versions/<round>/audit/<auditorId>/. Neither may write arbitrary shared paths.',
       'If no worker has the needed capability, tell the user what capability must be registered; do not do the work yourself.',
     ].join('\n')
   }
@@ -86,7 +87,8 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
       '- Do the work with your own tools, verify it against the acceptance criteria, and complete with a concise summary.',
       '- If a task is blocked or ambiguous, fail or progress with a clear question; never route around the supervisor.',
       '- Never act on another worker task or another supervisor relationship.',
-      '- Write final artifacts directly under the deliveryDir from the assignment. Never copy them to shared/, another session workdir, or an ad-hoc directory. The guard allows only your task artifacts/private/comm; after the task closes delivery is read-only.',
+      '- Write final artifacts directly under the deliveryDir from the assignment. Never copy them to shared/, another session workdir, or an ad-hoc directory. The guard allows your task artifacts/private/comm; after the task closes delivery is read-only.',
+      '- Role-scoped data exception: if you are the configured data writer, only your dataset draft/changes_requested round content is writable via collab_data_begin_write; if you are a configured data auditor, only versions/<round>/audit/<auditorId>/ is writable. Never write arbitrary shared paths.',
     ].join('\n')
   }
   return [

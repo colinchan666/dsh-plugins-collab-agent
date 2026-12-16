@@ -194,7 +194,12 @@ tools. It uses task tools to plan/assign/verify; workers execute.
   Windows keeps the original workspace root and relies on the guard.
 - **Managed-worker write scope**: `write`, `edit`, `apply_patch`, and ordinary
   shell write targets are limited to the assigned deliveryDir, `private/`, and
-  `comm/`. The shell extractor covers bash redirections/copy verbs and common
+  `comm/`. Data roles add explicit, narrower exceptions: the configured data
+  writer may write only its dataset's `draft` or `changes_requested` round
+  content after `collab_data_begin_write`, and the configured data auditor may
+  write only `versions/<round>/audit/<auditorId>/` while the round is
+  `pending_audit`. These exceptions never permit arbitrary writes under the
+  shared root. The shell extractor covers bash redirections/copy verbs and common
   PowerShell cmdlets (`Set-Content`, `Add-Content`, `Out-File`, `New-Item`,
   `Copy-Item`, `Move-Item`, `Remove-Item`, `Invoke-WebRequest -OutFile`,
   `[IO.File]::WriteAllText`, and similar). It is conservative, not a complete
@@ -274,6 +279,9 @@ In short:
   that major under `archive/vN/`;
 - the writer writes round content while the round is `draft`; the auditor writes
   only `versions/<round>/audit/<auditorId>/` while the round is `pending_audit`;
+- `collab_data_path` returns `write: true` only when the caller is the configured
+  writer and the resolved round is `draft` or `changes_requested`; the writer
+  must call `collab_data_begin_write` first to create or resume that round;
 - when an auditor resolves a pending round with `collab_data_path`, the response
   includes `auditDir` and `auditWrite: true`; the plugin binds only that
   `audit/<auditorId>/` directory for writing and releases it on approve/reject;

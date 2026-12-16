@@ -1393,7 +1393,7 @@ export function apply(ctx, config = {}) {
   })
   registerTool({
     name: 'collab_data_path',
-    description: 'Resolve a readable shared dataset version path.',
+    description: 'Resolve a readable shared dataset version path and report whether the caller may directly write its draft content or an auditor directory.',
     parameters: {
       type: 'object',
       properties: {
@@ -1440,21 +1440,23 @@ export function apply(ctx, config = {}) {
         throw new Error('dataset is not readable by this session')
       }
       if (dir === undefined) throw new Error('dataset has no readable version')
+      const roundId = version ?? metadata.activeRound
+      const round = metadata.versions.find(item => item.id === roundId)
+      const writerWritable = isWriter && round !== undefined && round.kind === 'round'
+        && (round.status === 'draft' || round.status === 'changes_requested')
       let auditDir
       if (isAuditor) {
-        const roundId = version ?? metadata.activeRound
-        const round = metadata.versions.find(item => item.id === roundId)
         if (round !== undefined && round.kind === 'round' && round.status === 'pending_audit') {
           auditDir = path.join(dir, 'audit', exec.agent.id)
           bindDeliverySandbox(exec.agent.id, auditDir, true)
         }
       }
-      bindDeliverySandbox(exec.agent.id, dir, false)
+      bindDeliverySandbox(exec.agent.id, dir, writerWritable)
       return JSON.stringify({
         datasetName,
         path: dir,
         read: true,
-        write: false,
+        write: writerWritable,
         ...(auditDir === undefined ? {} : { auditDir, auditWrite: true }),
       })
     },
