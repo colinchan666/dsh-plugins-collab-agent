@@ -255,8 +255,8 @@ silently broaden access.
 
 Supervisors own versioned shared datasets. The full model — directory layout,
 roles, and the production/audit workflow — is documented in
-[共享数据框架使用手册](https://github.com/colinchan666/dsh-plugins-collab-agent/blob/main/docs/shared-data-manual.md) (中文) and
-[Shared Data Framework Manual](https://github.com/colinchan666/dsh-plugins-collab-agent/blob/main/docs/shared-data-manual.en.md) (English).
+[Shared Data Framework Manual](https://github.com/colinchan666/dsh-plugins-collab-agent/blob/main/docs/shared-data-manual.en.md)
+(an English-language manual; a Chinese translation is also available).
 
 In short:
 

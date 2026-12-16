@@ -1,6 +1,6 @@
 # DSH Collab Sessions
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.md) | [Chinese](./README.zh-CN.md)
 
 A DeepSeek Harness plugin for **collaboration between sessions**:
 
@@ -305,10 +305,10 @@ would require a DSH core entry-token API.
 - [`dsh-collab-api/README.md`](dsh-collab-api/README.md) — generated
   authorization Remote workspace and build details.
 - [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — per-release changelog.
-- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — 共享数据框架使用手册
-  (中文)：目录设计、数据角色、数据生产流程。
-- [`docs/shared-data-manual.en.md`](docs/shared-data-manual.en.md) — the same
-  manual in English.
+- [`docs/shared-data-manual.en.md`](docs/shared-data-manual.en.md) — Shared Data
+  Framework Manual: directory design, data roles, and production workflow.
+- [`docs/shared-data-manual.md`](docs/shared-data-manual.md) — the Chinese
+  translation of the shared-data manual.
 
 ## Publishing to npm
 
