@@ -11,6 +11,7 @@ test('supervisor and worker prompts expose the current task/subtask contract', (
   assert.match(supervisor, /collab_task_open/u)
   assert.match(supervisor, /collab_subtask_create/u)
   assert.match(supervisor, /worker-b capability/u)
+  assert.match(supervisor, /read, read_image, glob, and grep/u)
   const worker = promptText('session-b', layout, 'collab', { isWorker: () => true })
   assert.match(worker, /FUNCTIONAL WORKER/u)
   assert.match(worker, /collab_subtask_accept/u)
