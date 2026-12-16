@@ -75,7 +75,7 @@ export function createAccessPolicy({
     if (write === true) {
       // The writer owns the round content while it is a draft; the auditor owns
       // only the round's audit directory while it is pending audit.
-      if (isWriter) return round !== undefined && round.status === 'draft' && !inAudit
+      if (isWriter) return round !== undefined && (round.status === 'draft' || round.status === 'changes_requested') && !inAudit
       if (isAuditor) return round !== undefined && round.status === 'pending_audit' && inAudit && relative[4] === sessionId
       return false
     }
@@ -90,6 +90,7 @@ export function createAccessPolicy({
   }
   const deliveryAccessFor = (candidate, write) => {
     if (typeof candidate !== 'string' || candidate.length === 0) return false
+    if (['/dev/null', '/dev/stdout', '/dev/stderr'].includes(candidate)) return true
     const resolved = canonicalPath(path.resolve(selfWorkdir, candidate))
     const shared = parseShared(resolved)
     if (shared === undefined) return false

@@ -49,6 +49,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
           { id: 'v1', kind: 'major', major: 'v1', status: 'published' },
           { id: 'v1.1', kind: 'round', major: 'v1', round: 1, status: 'draft' },
           { id: 'v1.2', kind: 'round', major: 'v1', round: 2, status: 'pending_audit' },
+          { id: 'v1.3', kind: 'round', major: 'v1', round: 3, status: 'changes_requested' },
         ],
       } : undefined,
       supervisorConfig: () => ({ writerSessionId: 'session-writer', auditorSessionId: 'session-auditor' }),
@@ -63,6 +64,7 @@ test('the access policy scopes writer content, auditor audit files and archive r
     const v1 = path.join(base, 'versions', 'v1')
     const draft = path.join(base, 'versions', 'v1.1')
     const pending = path.join(base, 'versions', 'v1.2')
+    const changes = path.join(base, 'versions', 'v1.3')
     const draftAudit = path.join(draft, 'audit', 'session-auditor', 'report.md')
     const pendingAudit = path.join(pending, 'audit', 'session-auditor', 'report.md')
     const archive = path.join(base, 'archive', 'v1', 'v1.1')
@@ -72,6 +74,8 @@ test('the access policy scopes writer content, auditor audit files and archive r
     // writer owns draft round content only
     assert.equal(policy('session-writer').dataAccessFor(draft, true), true)
     assert.equal(policy('session-writer').dataAccessFor(path.join(draft, 'dataset-catalog.json'), true), true)
+    assert.equal(policy('session-writer').dataAccessFor(changes, true), true)
+    assert.equal(policy('session-auditor').dataAccessFor(changes, true), false)
     assert.equal(policy('session-writer').dataAccessFor(v1, true), false)
     assert.equal(policy('session-writer').dataAccessFor(pending, true), false)
     assert.equal(policy('session-writer').dataAccessFor(draftAudit, true), false)
@@ -153,4 +157,21 @@ test('global shared assets are readable by supervisors, writers and auditors onl
     assert.equal(policy('session-writer').sharedAccessDenied([dataSpec], true)?.path, dataSpec)
     assert.equal(policy('session-other').sharedAccessDenied([dataSpec], false)?.path, dataSpec)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a managed worker may write to the null device', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-collab-null-'))
+  try {
+    const policy = createAccessPolicy({
+      sharedRoot: path.join(root, 'shared'), sessionId: 'session-w', selfWorkdir: root, layoutWorkdir: root,
+      tasks: { task: () => undefined, listForWorker: () => [] },
+      requests: { listForRequester: () => [] },
+      isSupervisorSession: () => false, isManagedWorker: () => true,
+    })
+    assert.equal(policy.managedWriteAllowed('/dev/null'), true)
+    assert.equal(policy.managedWriteAllowed('/dev/stdout'), true)
+    assert.equal(policy.managedWriteAllowed(path.join(path.dirname(root), 'outside.txt')), false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

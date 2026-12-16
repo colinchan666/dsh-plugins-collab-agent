@@ -124,6 +124,27 @@ export function createSessionDirectory({
                 }
               } catch { /* best effort */ }
             }
+            // DSH 0.3's replacement for inspectSession: cold sessions expose
+            // projections through an observation lease.
+            if (previous.presetLoaded !== true && typeof sessionQuery?.observeSession === 'function') {
+              let observation
+              try {
+                observation = await bounded(sessionQuery.observeSession(entry.sessionId), 10000)
+                const values = observation?.projections?.values
+                const preset = values?.agentPreset
+                if (typeof preset === 'string') {
+                  previous.preset = preset
+                  previous.presetLoaded = true
+                }
+                const blank = values?.sessionListMetadata?.blank
+                if (typeof blank === 'boolean') {
+                  previous.blank = blank
+                  previous.blankChecked = true
+                }
+              } catch { /* best effort */ } finally {
+                try { observation?.[Symbol.dispose]?.() } catch { /* best effort */ }
+              }
+            }
             metadata.set(entry.sessionId, previous)
           }))
         }
@@ -140,6 +161,17 @@ export function createSessionDirectory({
               for (const record of records) {
                 const id = record?.header?.id ?? record?.sessionId
                 if (typeof id === 'string') corpus.add(id)
+                // DSH 0.3 removed sessionQuery.inspectSession. The persisted
+                // corpus still carries the header, so hydrate old sessions
+                // from it instead of leaving them gray and unpickable.
+                const preset = record?.header?.agentPreset
+                if (typeof id === 'string' && typeof preset === 'string') {
+                  const previous = cached(id) ?? {}
+                  if (previous.presetLoaded !== true) {
+                    metadata.set(id, { ...previous, preset, presetLoaded: true })
+                    version += 1
+                  }
+                }
               }
               for (const entry of registry.list()) {
                 if (corpus.has(entry.sessionId)) continue
