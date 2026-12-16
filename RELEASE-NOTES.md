@@ -1,5 +1,24 @@
 # Release notes
 
+## 1.0.2
+
+### DSH 0.3 compatibility and supervisor read-only access
+
+- Adapt the plugin to DSH 0.3: engines, scoped tool registration, auth API
+  generation, credential keys, package presets, and session metadata.
+- Give supervisor sessions read-only workspace tools (`read`, `read_image`,
+  `glob`, and `grep`) while keeping shell and write tools disabled.
+- Replace the built-in supervisor prompt with the English S0-S6 pipeline prompt.
+- Simplify shared-data permissions: data writers may modify their own
+  `draft`/`changes_requested` round content, data auditors may write only
+  `versions/<round>/audit/<auditorId>/`, and `collab_data_path` reports the
+  writer's direct-write capability accurately.
+- Rework the shared-data panel with dataset cards, collapsible role settings,
+  and separate Files, Rounds, Sharing & Quality, and Settings tabs.
+- Avoid false positives for negated write wording when saving supervisor
+  prompts.
+- Refresh the pnpm lockfile for the DSH 0.3 dependencies.
+
 ## 1.0.1
 
 ### Panel integration and change requests

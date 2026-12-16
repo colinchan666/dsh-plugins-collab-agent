@@ -80,11 +80,11 @@ bundle therefore installs and activates both halves.
 Target release:
 
 ```text
-@xmodelin/dsh-collab-sessions@0.0.18
-@xmodelin/dsh-collab-auth-api@0.0.18
+@xmodelin/dsh-collab-sessions@1.0.2
+@xmodelin/dsh-collab-auth-api@1.0.2
 ```
 
-If `npm view` returns 404 for `0.0.18`, the release is staged and must be
+If `npm view` returns 404 for `1.0.2`, the release is staged and must be
 approved first:
 
 ```sh
@@ -99,13 +99,13 @@ npm view @xmodelin/dsh-collab-auth-api version
 npm view @xmodelin/dsh-collab-sessions version
 ```
 
-Both should print `0.0.18`.
+Both should print `1.0.2`.
 
 1. In DSH open **Plugins** and add an npm package, or install the bundle with
    the plugin manager using this spec:
 
    ```text
-   @xmodelin/dsh-collab-sessions@0.0.18
+   @xmodelin/dsh-collab-sessions@1.0.2
    ```
 
 2. Do **not** separately install or enable `@xmodelin/dsh-collab-auth-api`; its
@@ -404,5 +404,5 @@ DSH, re-sync `dsh-collab/cordis.patch.yml` from the installed
 
 ## Release branch
 
-The current release line is `release-v0.0.18`. Both it and `main` must stay in
+The current release line is `release-v1.0.2`. Both it and `main` must stay in
 sync for plugin-only changes.
