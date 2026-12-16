@@ -215,6 +215,12 @@ export function apply(ctx, config = {}) {
     listAuth: () => {
       void hydrateDirectory()
       return {
+        registry: {
+          mode: registryMode,
+          url: typeof config.registryUrl === 'string' && config.registryUrl.length > 0 ? config.registryUrl : null,
+          namespace: typeof config.registryNamespace === 'string' && config.registryNamespace.length > 0 ? config.registryNamespace : null,
+          dataUrl: remoteDataUrl ?? null,
+        },
         pairs: auth.listPairs().filter(pair => isKnownCollab(pair.a) && isKnownCollab(pair.b)),
         pending: auth.listPending().filter(grant => isKnownCollab(grant.from) && isKnownCollab(grant.to)),
         sessions: sessionDirectory.list().filter(entry => entry.archived !== true && entry.missing !== true && entry.blank !== true && (entry.metadataReady === false || entry.preset === PRESET || entry.preset === SUPERVISOR)),
@@ -2238,11 +2244,15 @@ export function apply(ctx, config = {}) {
 
   /** Management operations used by the UI Remote instead of slash commands. */
   const panel = (sessionId, operation, args) => {
-    if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')
-    const known = collabSessions.has(sessionId) || registry.get(sessionId) !== undefined
-    if (!known) throw new Error('not an initialized collaboration session')
     const op = String(operation ?? '')
-    const supervisor = isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR
+    // The registry is global control-plane data. The UI uses a placeholder
+    // session id so the Remote boundary can serve it without an open Session.
+    if (op !== 'registry') {
+      if (!isSessionId(sessionId)) throw new Error('not an initialized collaboration session')
+      const known = collabSessions.has(sessionId) || registry.get(sessionId) !== undefined
+      if (!known) throw new Error('not an initialized collaboration session')
+    }
+    const supervisor = op === 'registry' ? false : (isSupervisorSession(sessionId) || sessionDirectory.get(sessionId)?.preset === SUPERVISOR)
     if (op === 'directory') return sessionDirectory.list()
     if (op === 'registry') {
       try {
@@ -2302,6 +2312,12 @@ export function apply(ctx, config = {}) {
           limit,
           metrics: { ...remotePollMetrics },
           sla,
+          registry: {
+            mode: registryMode,
+            url: remoteRegistry.url,
+            namespace: remoteRegistry.namespace,
+            dataUrl: remoteDataUrl ?? null,
+          },
         }
       })
     }

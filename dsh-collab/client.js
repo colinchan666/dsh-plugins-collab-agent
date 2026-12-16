@@ -38,6 +38,7 @@ window.__ModuleLoader__.load({
     const DATA_TAB_KIND = 'collabSupervisorData'
     const REGISTRY_TAB_ID = 'collab-registry'
     const REGISTRY_TAB_KIND = 'collabRegistry'
+    const GLOBAL_PANEL_SESSION = 'session-00000000-0000-4000-8000-000000000000'
     let MenuItemButton
     let Button
     let IconCopyOutlineRegular
@@ -71,7 +72,16 @@ window.__ModuleLoader__.load({
       'registry.tab': '远程注册',
       'registry.title': '远程注册中心',
       'registry.sessions': '远程会话',
-      'registry.tasks': '最近任务',
+      'registry.tasks': '本机远程任务',
+      'registry.tabSessions': '会话',
+      'registry.tabTasks': '任务',
+      'registry.tabConnection': '连接',
+      'registry.connection': '连接信息',
+      'registry.mode': '模式',
+      'registry.registryUrl': 'Registry URL',
+      'registry.namespace': 'Namespace',
+      'registry.dataUrl': 'Data Gateway',
+      'registry.adminOpen': '打开管理页',
       'registry.empty': '还没有远程会话。',
       'registry.off': '当前不是 remote 模式，或注册中心不可用。',
       'registry.refresh': '刷新',
@@ -293,7 +303,16 @@ window.__ModuleLoader__.load({
       'registry.tab': 'Remote registry',
       'registry.title': 'Remote registry',
       'registry.sessions': 'Remote sessions',
-      'registry.tasks': 'Recent tasks',
+      'registry.tasks': 'Local remote tasks',
+      'registry.tabSessions': 'Sessions',
+      'registry.tabTasks': 'Tasks',
+      'registry.tabConnection': 'Connection',
+      'registry.connection': 'Connection details',
+      'registry.mode': 'Mode',
+      'registry.registryUrl': 'Registry URL',
+      'registry.namespace': 'Namespace',
+      'registry.dataUrl': 'Data Gateway',
+      'registry.adminOpen': 'Open admin page',
       'registry.empty': 'No remote sessions yet.',
       'registry.off': 'Remote mode is off, or the registry is unavailable.',
       'registry.refresh': 'Refresh',
@@ -1866,6 +1885,8 @@ window.__ModuleLoader__.load({
       }
       const [remote, setRemote] = React.useState(false)
       const [remoteMode, setRemoteMode] = React.useState(null)
+      const [registryInfo, setRegistryInfo] = React.useState(null)
+      const [tab, setTab] = React.useState('sessions')
       const [sessions, setSessions] = React.useState([])
       const [tasks, setTasks] = React.useState([])
       const [metrics, setMetrics] = React.useState({ attempts: 0, results: 0, misses: 0, errors: 0 })
@@ -1908,6 +1929,7 @@ window.__ModuleLoader__.load({
           try { console.info('[collab-registry] response', { remote: value?.remote, mode: value?.mode, sessions: Array.isArray(value?.sessions) ? value.sessions.length : undefined }) } catch { /* diagnostic only */ }
           setRemote(value.remote === true)
           setRemoteMode(typeof value.mode === 'string' ? value.mode : null)
+          setRegistryInfo(value.registry ?? null)
           setSessions(value.sessions ?? [])
           setTasks(value.tasks ?? [])
           setMetrics(value.metrics ?? { attempts: 0, results: 0, misses: 0, errors: 0 })
@@ -1929,7 +1951,8 @@ window.__ModuleLoader__.load({
         if (typeof props.loadDirectory !== 'function') return
         void Promise.resolve(props.loadDirectory()).then(snapshot => {
           if (snapshot !== undefined && snapshot !== null && snapshot.ok !== false) {
-            collabDirectoryStore.applySnapshot(snapshot.sessions, snapshot.ready === true)
+            const value = snapshot.ok === true && snapshot.value !== undefined ? snapshot.value : snapshot
+            collabDirectoryStore.applySnapshot(value.sessions, value.ready === true)
           }
         }).catch(() => {})
       }, [sessionId])
@@ -1985,10 +2008,37 @@ window.__ModuleLoader__.load({
               .replace('{p95}', String(sla.p95)))) : null,
         remote || error !== null ? null : h('p', { className: 'dsh-collab-board-muted' },
           t('registry.off') + (remoteMode === null ? '' : ` (mode=${remoteMode})`)),
-        remote ? h('section', { className: 'dsh-collab-board-section' },
+        remote ? h('div', { className: 'dsh-collab-registry-tabs', role: 'tablist' },
+          ...[['sessions', 'registry.tabSessions'], ['tasks', 'registry.tabTasks'], ['connection', 'registry.tabConnection']].map(([key, label]) =>
+            h('button', {
+              key,
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-collab-registry-tab',
+              'data-active': tab === key ? 'true' : 'false',
+              onClick: () => setTab(key),
+            }, t(label)))) : null,
+        remote && tab === 'sessions' ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.sessions')),
           sessionRows) : null,
-        remote ? h('section', { className: 'dsh-collab-board-section' },
+        remote && tab === 'connection' ? h('section', { className: 'dsh-collab-board-section' },
+          h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.connection')),
+          h('div', { className: 'dsh-collab-registry-info' },
+            ...[
+              ['registry.mode', registryInfo?.mode ?? remoteMode ?? '-'],
+              ['registry.registryUrl', registryInfo?.url ?? '-'],
+              ['registry.namespace', registryInfo?.namespace ?? '-'],
+              ['registry.dataUrl', registryInfo?.dataUrl ?? '-'],
+            ].map(([label, value]) => h('div', { key: label, className: 'dsh-collab-registry-info-row' },
+              h('span', { className: 'dsh-collab-board-muted' }, t(label)),
+              h('code', null, String(value))))),
+          registryInfo?.url ? h('a', {
+            className: 'dsh-collab-board-button',
+            href: `${String(registryInfo.url).replace(/\/+$/u, '')}/admin`,
+            target: '_blank',
+            rel: 'noreferrer noopener',
+          }, t('registry.adminOpen')) : null) : null,
+        remote && tab === 'tasks' ? h('section', { className: 'dsh-collab-board-section' },
           h('h3', { className: 'dsh-collab-board-section-title' }, t('registry.tasks')),
           h('div', { className: 'dsh-collab-registry-toolbar' },
             h('div', { className: 'dsh-collab-registry-filters' },
@@ -2083,6 +2133,13 @@ window.__ModuleLoader__.load({
       '.dsh-collab-registry-task-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 64px 68px 68px;align-items:center;gap:8px}',
       '.dsh-collab-registry-task-row>.dsh-collab-board-row-main,.dsh-collab-registry-task-row>.dsh-collab-board-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '@media (max-width:620px){.dsh-collab-registry{--registry-grid:minmax(0,1fr) 64px 58px 62px}.dsh-collab-registry-session-row>.dsh-collab-board-status:nth-of-type(3),.dsh-collab-registry-task-row>*:nth-child(4){display:none}.dsh-collab-registry-task-row{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 58px 62px}}',
+      '.dsh-collab-registry-tabs{display:flex;align-items:center;gap:4px;padding:2px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-2);align-self:flex-start}',
+      '.dsh-collab-registry-tab{height:26px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}',
+      '.dsh-collab-registry-tab[data-active="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 0.5px var(--dsw-alias-border-l2)}',
+      '.dsh-collab-registry-info{display:flex;flex-direction:column;gap:7px;padding:4px 2px}',
+      '.dsh-collab-registry-info-row{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:baseline}',
+      '.dsh-collab-registry-info-row code{min-width:0;overflow-wrap:anywhere;font-size:11px}',
+      '.dsh-collab-registry-info>a{align-self:flex-start;display:inline-flex;align-items:center;height:26px;padding:0 10px;margin-top:6px;text-decoration:none}',
     ].join('')
 
     function isSupervisorSessionSummary(summary, state) {
@@ -3073,6 +3130,40 @@ window.__ModuleLoader__.load({
           return auth.panel(sessionId, operation, JSON.stringify(payload))
         }
 
+        let remotePanelDisposers = []
+        const registerRemotePanel = () => {
+          if (remotePanelDisposers.length > 0) return
+          const loadDirectory = () => ctx.remote.collabAuth === undefined
+            ? Promise.resolve(undefined)
+            : ctx.remote.collabAuth.list().then(result => result?.ok === true ? result.value : result)
+          remotePanelDisposers = [
+            ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+              name: 'sidebar.panellist',
+              id: 'collab-registry',
+              order: 30,
+              label: () => ctx.locale.bind(NS)('registry.tab'),
+            }, CollabAuthIcon)),
+            ctx.slots.inject('main', () => ctx.slots.register({
+              name: 'main',
+              key: 'collab-registry',
+              locale: NS,
+              inject: () => ({
+                panel: callPanel,
+                sessionId: GLOBAL_PANEL_SESSION,
+                loadDirectory,
+              }),
+            }, CollabRegistryPanel)),
+          ]
+        }
+        ctx.effect(() => () => {
+          for (const dispose of remotePanelDisposers.splice(0)) {
+            try { dispose?.() } catch { /* already disposed */ }
+          }
+        }, 'collab-sessions: remote registry panel')
+        void Promise.resolve(ctx.remote.collabAuth?.list?.()).then(result => {
+          if (result?.ok === true && result.value?.registry?.mode === 'remote') registerRemotePanel()
+        }).catch(() => {})
+
         const panelCommand = async (sessionId, operation, args) => {
           try {
             const result = await callPanel(sessionId, operation, args)
@@ -3209,12 +3300,6 @@ window.__ModuleLoader__.load({
               title: () => t('data.title'),
               guide: dataGuide,
             }),
-            ctx.sidebarRightTabs.register({
-              id: REGISTRY_TAB_ID,
-              kind: REGISTRY_TAB_KIND,
-              priority: 'builtin',
-              title: () => t('registry.tab'),
-            }),
           ]
         }
         ctx.effect(() => {
@@ -3248,18 +3333,6 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
-          key: REGISTRY_TAB_ID,
-          locale: NS,
-          inject: () => ({
-            panel: callPanel,
-            loadDirectory: () => ctx.remote.collabAuth === undefined
-              ? Promise.resolve(undefined)
-              : ctx.remote.collabAuth.list(),
-          }),
-        }, CollabRegistryPanel))
-
-        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
           key: WORKERS_TAB_ID,
           locale: NS,
           inject: () => ({
@@ -3277,12 +3350,6 @@ window.__ModuleLoader__.load({
           }, CollabBoardTabTitle))
         }
 
-        ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-          name: 'sidebar.right.pane.tab.title',
-          key: REGISTRY_TAB_ID,
-          locale: NS,
-        }, CollabRegistryTabTitle))
-
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
           name: 'conversation.session.header.actions',
           id: 'collab-session-id',
@@ -3290,16 +3357,6 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ translate: ctx.locale.bind(NS) }),
         }, CollabSessionIdAction))
-
-        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-          name: 'conversation.session.header.actions',
-          id: 'collab-registry-action',
-          order: 20,
-          locale: NS,
-          inject: () => ({
-            open: sessionId => ctx.sidebarRight.openTab(REGISTRY_TAB_KIND, { params: { sessionId } }),
-          }),
-        }, CollabRegistryAction))
 
         ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
           name: 'conversation.hero.options',

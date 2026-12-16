@@ -35,7 +35,17 @@ export interface SessionDirectoryEntry {
   readonly workspace: string | null
 }
 
+/** Local or remote registry configuration visible to the UI. */
+export interface RegistryInfo {
+  readonly mode: 'local' | 'remote'
+  readonly url: string | null
+  readonly namespace: string | null
+  readonly dataUrl: string | null
+}
+
 export interface AuthSnapshot {
+  /** Current collaboration registry mode and connection details. */
+  readonly registry: RegistryInfo
   /** Fully authorized pairs. */
   readonly pairs: readonly AuthPair[]
   /** Directional grants waiting for the other side. */

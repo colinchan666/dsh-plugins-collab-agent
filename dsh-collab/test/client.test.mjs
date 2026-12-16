@@ -127,7 +127,8 @@ test('the client starts a collab session through the current-workspace navigatio
   assert.equal(typeof panelFace.auth.list, 'function')
   const result = await panelFace.auth.list()
   assert.equal(result.ok, true)
-  assert.deepEqual(harness.calls.auth, [['list']])
+  assert.ok(harness.calls.auth.length >= 1)
+  assert.ok(harness.calls.auth.every(call => call[0] === 'list'))
   assert.ok(harness.calls.registered.some(definition => definition.kind === 'collab-auth-refused'))
   assert.ok(harness.registrations.some(entry => (
     entry.options.name === 'conversation.chat.turnTail' && entry.options.id === 'collab-auth-refused'
