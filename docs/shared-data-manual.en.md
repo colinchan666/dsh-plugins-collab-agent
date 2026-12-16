@@ -326,6 +326,12 @@ versions/v1.1/
   dataset-spec.md   # data spec
 ```
 
+The writer may also call `collab_data_path` to confirm the current round path.
+When the round is `draft` or `changes_requested`, the response has
+`write: true`. `collab_data_path` only resolves an existing round; it never
+creates one. The first write or the next round must start with
+`collab_data_begin_write`.
+
 ```text
 collab_data_submit { datasetName: "team-sales" }
 ```
@@ -464,7 +470,7 @@ the draft open. `collab_data_validate` checks a version without submitting.
 | Tool | Caller | Parameters | Returns |
 |---|---|---|---|
 | `collab_data_list` | any visible session | — | `{ datasets }` |
-| `collab_data_path` | readable session | `datasetName`, optional `version` | `{ datasetName, path, read, write }` |
+| `collab_data_path` | readable session | `datasetName`, optional `version` | `{ datasetName, path, read, write, auditDir?, auditWrite? }` |
 | `collab_data_create` | supervisor | `name`, `displayName?`, `description?`, `freshDate?` | `{ dataset }` |
 | `collab_data_set_prefix` | supervisor | `prefix` | `{ config }` |
 | `collab_data_set_writer` | supervisor | `sessionId` | `{ config }` |
@@ -497,6 +503,16 @@ the draft open. `collab_data_validate` checks a version without submitting.
 2. without `version`:
    - supervisor/writer/auditor: `activeRound` → `currentVersion`;
    - offered worker: `currentVersion`.
+
+Meaning of `write`:
+
+- `true` only when the caller is the configured writer and the resolved round is
+  `draft` or `changes_requested`;
+- `false` otherwise;
+- the path tool only resolves an existing round; a writer must call
+  `collab_data_begin_write` to create the first round or start the next one;
+- for an auditor on a `pending_audit` round, the response also includes
+  `auditDir` and `auditWrite: true`; only that directory is writable.
 
 ---
 

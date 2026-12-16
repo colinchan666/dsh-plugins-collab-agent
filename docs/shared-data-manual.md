@@ -306,6 +306,11 @@ versions/v1.1/
   dataset-spec.md   # 数据说明
 ```
 
+writer 也可以调用 `collab_data_path` 确认当前轮次路径；当轮次为
+`draft` 或 `changes_requested` 时，返回值中的 `write` 为 `true`。但
+`collab_data_path` 只解析已有轮次，不会创建新轮次；首次写入或开启下一轮
+必须调用 `collab_data_begin_write`。
+
 ```text
 collab_data_submit { datasetName: "team-sales" }
 ```
@@ -432,7 +437,7 @@ submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保�
 | 工具 | 调用方 | 参数 | 返回 |
 |---|---|---|---|
 | `collab_data_list` | 任意可见会话 | — | `{ datasets }` |
-| `collab_data_path` | 可读会话 | `datasetName`, 可选 `version` | `{ datasetName, path, read, write }` |
+| `collab_data_path` | 可读会话 | `datasetName`, 可选 `version` | `{ datasetName, path, read, write, auditDir?, auditWrite? }` |
 | `collab_data_create` | supervisor | `name`, `displayName?`, `description?`, `freshDate?` | `{ dataset }` |
 | `collab_data_set_prefix` | supervisor | `prefix` | `{ config }` |
 | `collab_data_set_writer` | supervisor | `sessionId` | `{ config }` |
@@ -465,6 +470,15 @@ submit 时校验；失败返回 `dataset quality check failed: ...`，草稿保�
 2. 未指定 `version`：
    - supervisor/writer/auditor：`activeRound` → `currentVersion`；
    - offered worker：`currentVersion`。
+
+`write` 的语义：
+
+- writer 且解析到的轮次为 `draft` 或 `changes_requested` 时为 `true`；
+- 其他情况为 `false`；
+- 路径工具只解析已有轮次；writer 首次写入或开始下一轮时必须先调用
+  `collab_data_begin_write`；
+- auditor 在 `pending_audit` 轮次还会收到 `auditDir` 和 `auditWrite: true`，
+  仅该目录可写。
 
 ---
 

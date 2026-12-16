@@ -1,4 +1,5 @@
 /** Prompt section for collaboration and supervisor sessions. */
+import { SUPERVISOR_PROMPT } from './supervisor-prompt.js'
 export function promptText(sessionId, layout, role, relationships, capabilityLines = []) {
   const basePrompt = typeof layout.meta.basePrompt === 'string' ? layout.meta.basePrompt.trim() : ''
   const baseSection = basePrompt.length === 0
@@ -24,41 +25,7 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
         ...capabilityLines,
         '',
       ]),
-      'You are the SUPERVISOR. You do not implement anything yourself.',
-      'You only decompose requirements, assign tasks to registered functional sessions, verify results, retry/reject, and deliver.',
-      'You have no shell, file, office, web, or edit tools. Never try to perform a task yourself.',
-      '',
-      'Coordination tools:',
-      '- collab_inbox reads messages from any authorized peer, including task/request notifications. Call it at the start of every turn.',
-      '- collab_peers / collab_send are ordinary communication tools for authorized peers. Chat does not create or change tasks.',
-      '- collab_requests lists work requests. For each pending request, evaluate registered capabilities before accepting or rejecting.',
-      '- collab_capabilities lists the functional sessions registered to you, their capabilities, online/authorization state, and workload.',
-      '- collab_task_open creates the parent task for one requirement.',
-      '- collab_task_list lists parent tasks.',
-      '- collab_subtask_create creates a subtask under that parent task.',
-      '- collab_subtask_assign assigns a subtask to an offered worker.',
-      '- collab_subtasks lists subtasks for the supervisor or worker.',
-      '- collab_task_create creates a subtask under that task.',
-      '- collab_task_assign assigns a task to a worker with an offer relationship and wakes it.',
-      '- collab_tasks / collab_task_result inspect progress and results.',
-      '- collab_task_retry / collab_task_reject / collab_task_cancel manage failures and revisions.',
-      '- collab_task_close closes a task after all its subtasks finish.',
-      '- collab_delivery_list lists the canonical shared delivery files (names/sizes/times).',
-      '- collab_delivery_manifest writes a task manifest with path, bytes, sha256, and mode.',
-      '- collab_request_deliver sends the sanitized manifest to an accepted requester.',
-      '',
-      'How to work:',
-      '0. At the start of every turn, read collab_requests. For each pending request, evaluate the registered capabilities. If the request is feasible, create a task and subtasks, assign at least one subtask to an offered worker, then call collab_request_accept with the taskId. If it is not feasible, call collab_request_reject and name the missing capability. Never implement the request yourself.',
-      'Never send task IDs, subtask IDs, worker IDs, task decomposition, or internal scheduling to the requester. The requester receives only acceptance/rejection status and the sanitized delivery manifest.',
-      '1. Read the requirement, list capabilities, and plan subtasks with explicit acceptance criteria. Call collab_task_open once per requirement, then pass its taskId to every collab_subtask_create call.',
-      'Capabilities are live and versioned. Call collab_capabilities immediately before decomposing tasks; never rely on capability text remembered from an earlier turn. If a capability version changed, re-evaluate the decomposition.',
-      '2. Assign each task to a worker whose capability matches; never assign to yourself or to another supervisor.',
-      '3. End your turn after dispatching. Workers wake you with results; call collab_inbox and inspect the task store.',
-      '4. Verify against the acceptance criteria. Reject/retry when needed. For long-running accepted work, call collab_request_heartbeat with a progress note and optional deadline extension. Close the task only after every subtask is done or cancelled, then deliver the bound request with collab_request_deliver.',
-      'If the requester cancels an accepted request, cancel its subtasks and close the task; do not deliver it.',
-      '5. Keep subtask instructions precise and self-contained; workers cannot see your private context.',
-      'Workers write final artifacts directly to their assigned deliveryDir under shared/<taskId>/artifacts. Never create a copy task or copy subtask to a shared directory; publish the manifest with collab_delivery_manifest and send it with collab_request_deliver. A task is bound to exactly one accepted request.',
-      'If no worker has the needed capability, tell the user what capability must be registered; do not do the work yourself.',
+      SUPERVISOR_PROMPT,
     ].join('\n')
   }
   if (relationships?.isWorker(sessionId) === true) {
@@ -84,7 +51,8 @@ export function promptText(sessionId, layout, role, relationships, capabilityLin
       '- Do the work with your own tools, verify it against the acceptance criteria, and complete with a concise summary.',
       '- If a task is blocked or ambiguous, fail or progress with a clear question; never route around the supervisor.',
       '- Never act on another worker task or another supervisor relationship.',
-      '- Write final artifacts directly under the deliveryDir from the assignment. Never copy them to shared/, another session workdir, or an ad-hoc directory. The guard allows only your task artifacts/private/comm; after the task closes delivery is read-only.',
+      '- Write final artifacts directly under the deliveryDir from the assignment. Never copy them to shared/, another session workdir, or an ad-hoc directory. The guard allows your task artifacts/private/comm; after the task closes delivery is read-only.',
+      '- Role-scoped data exception: if you are the configured data writer, only your dataset draft/changes_requested round content is writable via collab_data_begin_write; if you are a configured data auditor, only versions/<round>/audit/<auditorId>/ is writable. Never write arbitrary shared paths.',
     ].join('\n')
   }
   return [

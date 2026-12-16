@@ -8,6 +8,20 @@ test('supervisor prompts that execute or write are blocked', () => {
   assert.equal(checkPromptConflict({ role: 'supervisor', prompt: '你不实现任何工作，只做分解、派发、验收、交付。不读、不写、不搜其他会话。' }).allowed, true)
 })
 
+test('negated write wording is not treated as a supervisor write instruction', () => {
+  for (const prompt of [
+    '凡涉及文件，一律给可打开的绝对路径链接，不只写文件名。',
+    '只写文件名',
+    '不要写文件，也不要修改文件。',
+    'Do not write files. Never modify files.',
+    'You may use read tools; you cannot write report files.',
+  ]) {
+    assert.equal(checkPromptConflict({ role: 'supervisor', prompt }).allowed, true, prompt)
+  }
+  assert.equal(checkPromptConflict({ role: 'supervisor', prompt: '写文件' }).allowed, false)
+  assert.equal(checkPromptConflict({ role: 'supervisor', prompt: '请写报告文件' }).allowed, false)
+})
+
 test('auditor prompts that modify artifacts are blocked', () => {
   const result = checkPromptConflict({ role: 'auditor', prompt: 'modify artifacts and rerun the backtest' })
   assert.equal(result.allowed, false)

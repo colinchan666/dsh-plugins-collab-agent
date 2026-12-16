@@ -3,8 +3,18 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileStamp, readStateJson, withFileLock, writeJson } from './layout.js'
 
-const WRITE = /\b(?:write|edit|modify|delete|remove|copy|move|patch)\b[\s\S]{0,30}\b(?:file|artifact|report|data|code|script)\b|(?:写|修改|删除|复制|移动|编辑)(?:文件|产物|报告|数据|代码|脚本)/iu
+const WRITE = /\b(?:write|edit|modify|delete|remove|copy|move|patch)\b[\s\S]{0,30}\b(?:file|artifact|report|data|code|script)\b|(?:写|修改|删除|复制|移动|编辑)(?:文件(?!名)|产物|报告|数据|代码|脚本)/iu
 const EXEC = /\b(?:run|execute|rerun)\b[\s\S]{0,20}\b(?:code|script|backtest|command|shell|bash|powershell)\b|(?:运行|执行)(?:回测|代码|脚本|命令|shell|bash|生产)/iu
+const NEGATION_BEFORE = /(?:\b(?:not|never|no|without|avoid|don't|doesn't|didn't|mustn't|shouldn't|cannot|can't)\b[^.;!?\n]{0,24}|(?:不|勿|禁止|避免|严禁|无需|不用|不得|不可|不能|不是|并非|拒绝|防止|只读|不准|不许)[^。；;.!?\n]{0,6})$/iu
+
+function hasAffirmative(text, pattern) {
+  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
+  for (const match of text.matchAll(new RegExp(pattern.source, flags))) {
+    const before = text.slice(Math.max(0, match.index - 32), match.index)
+    if (!NEGATION_BEFORE.test(before)) return true
+  }
+  return false
+}
 const AUDIT = /(?:audit|review|审计|审核|复核)/iu
 
 const finding = (code, severity, message, extra = {}) => ({ code, severity, message, ...extra })
@@ -16,12 +26,12 @@ export function checkPromptConflict({ role, preset, prompt }) {
     ? role
     : (preset === 'supervisor' ? 'supervisor' : 'worker')
   if (!text.trim()) return { allowed: true, requiresApproval: false, findings }
-  if (effectiveRole === 'supervisor' && (WRITE.test(text) || EXEC.test(text))) {
+  if (effectiveRole === 'supervisor' && (hasAffirmative(text, WRITE) || hasAffirmative(text, EXEC))) {
     findings.push(finding('SUPERVISOR_EXECUTION_FORBIDDEN', 'blocking', 'Supervisor prompt asks for execution or writes.'))
   }
   if (effectiveRole === 'auditor') {
     if (/(?:write|edit|modify|delete|remove|copy|move|patch)[\s\S]{0,80}(?:artifact|producer|source\s+data|产物|源数据)/iu.test(text)) findings.push(finding('AUDITOR_WRITE_FORBIDDEN', 'blocking', 'Auditor prompt asks to modify artifacts or source data.'))
-    if (EXEC.test(text)) findings.push(finding('AUDITOR_EXECUTION_FORBIDDEN', 'blocking', 'Auditor prompt asks to execute production work.'))
+    if (hasAffirmative(text, EXEC)) findings.push(finding('AUDITOR_EXECUTION_FORBIDDEN', 'blocking', 'Auditor prompt asks to execute production work.'))
   }
   if (effectiveRole === 'worker' && (
     /(?:audit|review)\s+(?:your|its|their|my)\s+own\s+(?:work|result|results|artifact|artifacts|output)/iu.test(text)
