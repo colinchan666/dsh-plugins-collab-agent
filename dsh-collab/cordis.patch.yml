@@ -157,7 +157,7 @@
         name: 超级会话
         description: >-
           负责拆解需求、把子任务分派给已登记的功能会话、核验结果并完成交付；
-          不提供任何实现类工具。
+          可只读访问工作区文件，不提供写入或实现类工具。
         order: 20
         plugins:
           - id: persona
@@ -172,6 +172,18 @@
               maxBytes: 65536
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
           - id: compaction
